@@ -26,7 +26,7 @@ func AcquireFileLock(path string) (*FileLock, error) {
 		return nil, err
 	}
 	if err := lockFile(f); err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, err
 	}
 	return &FileLock{f: f}, nil
@@ -40,7 +40,7 @@ func TryAcquireFileLock(path string) (*FileLock, error) {
 		return nil, err
 	}
 	if err := tryLockFile(f); err != nil {
-		f.Close()
+		_ = f.Close()
 		if errors.Is(err, unix.EWOULDBLOCK) {
 			return nil, fmt.Errorf("%w: %s", ErrLockBusy, path)
 		}
