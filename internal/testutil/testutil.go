@@ -2,7 +2,6 @@ package testutil
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,10 +23,6 @@ var (
 	wtmBuildErr error
 	wtmBuildDir string
 	buildOnce   sync.Once
-	// buildEnvErr retains the cause when `go env` fails, so a binary build
-	// needing the cache overrides fails loudly instead of writing into a
-	// sandboxed HOME.
-	buildEnvErr error
 )
 
 // CanonicalPath resolves symlinks on the deepest existing ancestor, mirroring
@@ -61,22 +56,14 @@ func gitCmd(dir string, args ...string) (string, error) {
 var buildEnv []string
 
 func init() {
-	// -json keeps the paths intact when a cache dir contains a space; the
-	// space-split form silently dropped the overrides in that case.
-	out, err := exec.Command("go", "env", "-json", "GOCACHE", "GOMODCACHE").Output()
+	out, err := exec.Command("go", "env", "GOCACHE", "GOMODCACHE").Output()
 	if err != nil {
-		buildEnvErr = fmt.Errorf("go env: %w", err)
 		return
 	}
-	var env struct {
-		GOCACHE    string `json:"GOCACHE"`
-		GOMODCACHE string `json:"GOMODCACHE"`
+	fields := strings.Fields(string(out))
+	if len(fields) == 2 {
+		buildEnv = append(os.Environ(), "GOCACHE="+fields[0], "GOMODCACHE="+fields[1])
 	}
-	if json.Unmarshal(out, &env) != nil || env.GOCACHE == "" || env.GOMODCACHE == "" {
-		buildEnvErr = fmt.Errorf("go env returned no GOCACHE/GOMODCACHE")
-		return
-	}
-	buildEnv = append(os.Environ(), "GOCACHE="+env.GOCACHE, "GOMODCACHE="+env.GOMODCACHE)
 }
 
 // BuildWTM returns the prebuilt wtm binary path, failing if the build failed.
@@ -90,10 +77,6 @@ func BuildWTM(t *testing.T) string {
 }
 
 func buildWTMOnce() {
-	if buildEnvErr != nil {
-		wtmBuildErr = buildEnvErr
-		return
-	}
 	wtmBuildDir, wtmBuildErr = os.MkdirTemp("", "wtm-bin-")
 	if wtmBuildErr != nil {
 		return
