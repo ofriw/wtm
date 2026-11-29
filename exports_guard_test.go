@@ -280,7 +280,7 @@ var allowlistedTestOnlyExports = map[string]exportExemption{
 		reason: "used by ui progress and harness/cli tests", refPkgs: []string{"cli", "harness", "ui"},
 	},
 	"ui.RenderCells": {
-		reason: "used by cli render tests", refPkgs: []string{"cli"},
+		reason: "used by cli render tests and ui grid tests", refPkgs: []string{"cli", "ui"},
 	},
 	"ui.RenderTable": {
 		reason: "used by cli render tests", refPkgs: []string{"cli"},
