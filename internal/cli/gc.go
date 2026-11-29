@@ -348,8 +348,7 @@ func pickerGrid(candidates []core.Worktree, ctx core.ColumnContext, budget int) 
 	cols := core.PickerColumns()
 	headers := core.ColumnHeaders(cols)
 	rows := core.GridRows(cols, candidates, ctx)
-	policy := core.NewGridPolicy(headers)
-	headers, rows, widths, aligns := ui.SizedGrid(headers, rows, budget, core.ColumnRightAligns(cols), policy)
+	headers, _, rows, widths, aligns := ui.SizedGrid(headers, nil, rows, budget, core.ColumnRightAligns(cols), core.GridPolicy(headers))
 	header, body := ui.RenderGrid(headers, rows, widths, aligns)
 	return header, body, widths
 }

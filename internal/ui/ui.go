@@ -17,10 +17,10 @@ import (
 )
 
 // ui.go — generic table rendering, color resolution and the interactive
-// pickers. It does not know the domain schema: headers, capability headers
-// and state words arrive as data. Domain styling that colors specific
-// status/state cells lives in internal/cli/status_cmd.go; ui only applies the
-// caller-supplied renderer.
+// pickers. It does not know the domain schema: column IDs, capability headers
+// and state words arrive as data (see core.ColumnID* and core.StateWord*).
+// Domain styling that colors specific status/state cells lives in
+// internal/cli/status_cmd.go; ui only applies the caller-supplied renderer.
 
 // WarnPrefix labels every non-fatal disclosure line, wherever it is emitted.
 const WarnPrefix = "warning: "
@@ -49,20 +49,19 @@ const (
 	ColorNever  = "never"
 )
 
-// cellRenderer renders one plain cell value into its colored form. printTable
-// calls it only when the profile supports styling, so it may always decorate.
-type cellRenderer func(header, value string) string
+// cellRenderer renders one plain cell value into its colored form. It keys off
+// the column's stable ID (not its display header) so styling survives header
+// renames. PrintTable calls it only when the profile supports styling, so it
+// may always decorate.
+type cellRenderer func(id, value string) string
 
-// GridPolicy carries the shrink policy a grid needs beyond its own rows:
-// elision priority and floors from the caller's column registry, plus the
-// predicate that identifies capability headers so dropped --wide columns can
-// be disclosed. It is built by core.NewGridPolicy; consumers must pass one,
-// so omitting the width-fitting inputs is a compile error, not silent
-// degradation.
-type GridPolicy struct {
-	Priority         []string
-	Floors           map[string]int
-	CapabilityHeader func(string) bool
+// Policy bundles the shrink-policy inputs a grid needs: the elision priority
+// and floors (derived from the caller's column registry) plus capHeader, which
+// identifies capability headers so dropped --wide columns can be disclosed.
+type Policy struct {
+	Priority  []string
+	Floors    map[string]int
+	CapHeader func(string) bool
 }
 
 // PrintTable renders a width-fitted table. Deterministic output is a test
@@ -70,13 +69,14 @@ type GridPolicy struct {
 // and middle-elided here — never by the table resizer, whose end-elision and
 // shrink-column choice we cannot observe or pin. Styles are applied only when
 // the resolved profile supports them; NoTTY output stays pure ASCII so pipes,
-// --json and goldens remain byte-stable. policy carries the shrink policy from
-// the caller's column registry; see SizedGrid.
-func PrintTable(headers []string, rows [][]string, colorMode string, render cellRenderer, rightAlign []string, policy GridPolicy) {
-	headers, rows, widths, aligns := SizedGrid(headers, rows, WidthBudget(), rightAlign, policy)
+// --json and goldens remain byte-stable. p carries the shrink policy from the
+// caller's column registry and the capability-header identifier for the drop
+// disclosure.
+func PrintTable(headers, ids []string, rows [][]string, colorMode string, render cellRenderer, rightAlign []string, p Policy) {
+	headers, ids, rows, widths, aligns := SizedGrid(headers, ids, rows, WidthBudget(), rightAlign, p)
 	profile := resolveColorProfile(colorMode)
 	if profile > colorprofile.NoTTY && render != nil {
-		headers, rows = RenderCells(headers, rows, render)
+		headers, rows = RenderCells(headers, ids, rows, render)
 	}
 	header, body := RenderGrid(headers, rows, widths, aligns)
 	writeTable(GridString(header, body), profile)
@@ -84,15 +84,14 @@ func PrintTable(headers []string, rows [][]string, colorMode string, render cell
 
 // SizedGrid resolves a grid against a width budget: columns are sized, then
 // middle-elided, and alignment is resolved from the plain headers before
-// elision. The returned widths and aligns stay index-aligned to the kept
-// headers and rows. policy is required and carries the shrink priority, floors,
-// and the capability-header predicate (see GridPolicy).
-func SizedGrid(headers []string, rows [][]string, budget int, rightAlign []string, policy GridPolicy) ([]string, [][]string, []int, []lipgloss.Position) {
-	widths := ColumnWidths(headers, rows, budget, policy.Priority, policy.Floors)
-	headers, rows, widths = dropZeroColumns(headers, rows, widths, policy.CapabilityHeader)
+// elision. ids is pruned in lockstep with headers/rows, so renderers always
+// see ids aligned to the kept columns.
+func SizedGrid(headers, ids []string, rows [][]string, budget int, rightAlign []string, p Policy) ([]string, []string, [][]string, []int, []lipgloss.Position) {
+	widths := ColumnWidths(headers, rows, budget, p.Priority, p.Floors, p.CapHeader)
+	headers, ids, rows, widths = dropZeroColumns(headers, ids, rows, widths, p.CapHeader)
 	aligns := ColumnAligns(headers, rightAlign)
 	headers, rows = elideCells(headers, rows, widths)
-	return headers, rows, widths, aligns
+	return headers, ids, rows, widths, aligns
 }
 
 // RenderGrid splits a rendered grid into its header line ("" when headers is
@@ -173,8 +172,14 @@ func truthy(v string) bool {
 }
 
 // RenderCells bolds the header row and renders each body cell through render.
-// Widths are measured on plain text before styling; render must be non-nil.
-func RenderCells(headers []string, rows [][]string, render cellRenderer) ([]string, [][]string) {
+// It runs after elision so widths are measured on plain text. ids parallels
+// headers and is what render receives. When render is non-nil, ids must have
+// exactly len(headers) entries; a nil or short ids here panics with a clear
+// message instead of an index-out-of-range.
+func RenderCells(headers, ids []string, rows [][]string, render cellRenderer) ([]string, [][]string) {
+	if render != nil && len(ids) != len(headers) {
+		panic(fmt.Sprintf("ui.RenderCells: render set but ids length %d != headers length %d", len(ids), len(headers)))
+	}
 	styled := make([]string, len(headers))
 	for i, h := range headers {
 		styled[i] = lipgloss.NewStyle().Bold(true).Render(h)
@@ -183,7 +188,7 @@ func RenderCells(headers []string, rows [][]string, render cellRenderer) ([]stri
 	for r, row := range rows {
 		cells := make([]string, len(row))
 		for i, c := range row {
-			cells[i] = render(headers[i], c)
+			cells[i] = render(ids[i], c)
 		}
 		out[r] = cells
 	}
@@ -268,7 +273,7 @@ func middleElide(s string, w int) string {
 // is dropped whole, never elided to a useless sliver. priority/floors derive
 // from the caller's column registry, so --wide capability columns participate
 // alongside the core columns.
-func ColumnWidths(headers []string, rows [][]string, budget int, priority []string, floors map[string]int) []int {
+func ColumnWidths(headers []string, rows [][]string, budget int, priority []string, floors map[string]int, capHeader func(string) bool) []int {
 	widths := NaturalWidths(headers, rows)
 	if budget <= 0 || LineWidth(widths) <= budget {
 		return widths
@@ -305,10 +310,10 @@ func shrinkToFloors(headers []string, widths []int, priority []string, floors ma
 // Capability columns dropped from a narrow --wide view are disclosed on stderr
 // (stdout stays machine-clean for pipes and goldens), so a missing column reads
 // as hidden, not absent. capHeader identifies those columns.
-func dropZeroColumns(headers []string, rows [][]string, widths []int, capHeader func(string) bool) ([]string, [][]string, []int) {
+func dropZeroColumns(headers, ids []string, rows [][]string, widths []int, capHeader func(string) bool) ([]string, []string, [][]string, []int) {
 	keep := positiveWidthColumns(widths)
 	if len(keep) == len(widths) {
-		return headers, rows, widths
+		return headers, ids, rows, widths
 	}
 	var hidden []string
 	for i, h := range headers {
@@ -323,7 +328,13 @@ func dropZeroColumns(headers []string, rows [][]string, widths []int, capHeader 
 	for r, row := range rows {
 		out[r] = selectStrings(row, keep)
 	}
-	return selectStrings(headers, keep), out, selectInts(widths, keep)
+	// ids parallels headers; nil stays nil so a caller without per-cell ids
+	// passes nil render as well (RenderCells requires ids when render is set).
+	var idOut []string
+	if ids != nil {
+		idOut = selectStrings(ids, keep)
+	}
+	return selectStrings(headers, keep), idOut, out, selectInts(widths, keep)
 }
 
 func positiveWidthColumns(widths []int) []int {

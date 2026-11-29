@@ -3,12 +3,12 @@ package ui
 import (
 	"testing"
 
-	testutil "wtm/internal/testutil"
+	. "wtm/internal/testutil"
 )
 
 // TestPrintJSON pins the machine-output contract: indented JSON on stdout.
 func TestPrintJSON(t *testing.T) {
-	out := testutil.CaptureStdout(t, func() {
+	out := CaptureStdout(t, func() {
 		if err := PrintJSON(map[string]any{"a": 1}); err != nil {
 			t.Errorf("PrintJSON: %v", err)
 		}
