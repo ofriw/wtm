@@ -313,8 +313,8 @@ func checkTempProcessSnapshots() error {
 // returns the lock so another acquirer can take it.
 func TestFileLockHandleContention(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "l.lock")
+	var a *fs.FileLock
 	a, err := fs.AcquireFileLock(path)
-	var _ *fs.FileLock = a // pin the exported handle type
 	if err != nil {
 		t.Fatal(err)
 	}
