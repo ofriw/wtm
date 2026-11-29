@@ -123,6 +123,9 @@ var allowlistedTestOnlyExports = map[string]exportExemption{
 	"core.ColumnRegistry": {
 		reason: "pinned by cli status and core table tests", refPkgs: []string{"cli", "core"},
 	},
+	"core.ColumnIDPath": {
+		reason: "pinned by cli status-render tests (stable column-ID vocabulary)", refPkgs: []string{"cli"},
+	},
 	"core.ColumnRegistryFor": {
 		reason: "used by harness capability tests", refPkgs: []string{"harness"},
 	},
