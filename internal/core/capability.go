@@ -89,7 +89,7 @@ func assertNoDuplicateCapabilities(caps []Capability) {
 				panic(fmt.Sprintf("wtm: duplicate capability id %q", a.ID))
 			case a.Token == b.Token:
 				panic(fmt.Sprintf("wtm: duplicate capability token %q", a.Token))
-			case strings.ToUpper(a.ID) == strings.ToUpper(b.ID):
+			case strings.ToUpper(a.ID) == strings.ToUpper(b.ID): //nolint:staticcheck // deliberate: mirrors Column header rendering (ToUpper); see func comment
 				panic(fmt.Sprintf("wtm: duplicate capability header %q", strings.ToUpper(a.ID)))
 			}
 		}
