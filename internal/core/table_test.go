@@ -89,10 +89,9 @@ func assertWithin(t *testing.T, widths []int, budget int) {
 }
 
 func widthsFor(headers []string, rows [][]string, budget int) []int {
-	p := GridPolicy(headers)
-	return ui.ColumnWidths(headers, rows, budget, p.Priority, p.Floors, p.CapHeader)
+	policy := NewGridPolicy(headers)
+	return ui.ColumnWidths(headers, rows, budget, policy.Priority, policy.Floors)
 }
-
 
 // TestCellTemp pins the shared TEMP cell: a dash for permanent worktrees, the
 // compact remaining window while active, "expired" once the window has passed.

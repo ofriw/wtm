@@ -182,7 +182,6 @@ func (c Capability) wideText(s CapState, inUse bool) string {
 // from the registry so the schema never grows by hand.
 func (c Capability) Column() WorktreeColumn {
 	return WorktreeColumn{
-		ID:     c.ID,
 		Header: strings.ToUpper(c.ID),
 		Cell: func(w Worktree, ctx ColumnContext) string {
 			return c.wideText(w.Caps[c.ID], Applicable(ctx.Active, c.ID))
