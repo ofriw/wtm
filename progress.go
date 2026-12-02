@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
+
+	"wtm/internal/fs"
 
 	bubblesprogress "charm.land/bubbles/v2/progress"
 	"charm.land/bubbles/v2/spinner"
@@ -74,16 +74,6 @@ var errInterrupted = errors.New("interrupted")
 // interruptGrace bounds the teardown join for work that ignores cancellation.
 // Tests inject a shorter grace via progressOptions, so this is a const.
 const interruptGrace = 2 * time.Second
-
-// childCtx is the run's kill scope for git/cp (see childCommand): one renderer.
-var childCtx atomic.Pointer[context.Context]
-
-func childCommand(name string, args ...string) *exec.Cmd {
-	if c := childCtx.Load(); c != nil {
-		return exec.CommandContext(*c, name, args...)
-	}
-	return exec.Command(name, args...)
-}
 
 // progress is the worker's nil-safe handle. Every method no-ops on a nil
 // receiver, so call sites stay unconditional whether the renderer is running.
@@ -326,7 +316,7 @@ func runPlainProgress(out io.Writer, work func(*progress) error) error {
 // work result proves the user interrupted.
 func runProgressProgram(out io.Writer, opts progressOptions, work func(*progress) error) error {
 	ctx, cancel := newProgressContext()
-	defer childCtx.Store(nil)
+	defer fs.ChildCtx.Store(nil)
 	defer cancel()
 	workErr, events := feedProgress(ctx, work)
 	if v := maybeDrainSilentRun(out, opts.delay, workErr, events); v.done {
@@ -349,7 +339,7 @@ func runProgressProgram(out io.Writer, opts progressOptions, work func(*progress
 // must fail loudly instead of sharing a parent's kill scope.
 func newProgressContext() (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.Background())
-	if !childCtx.CompareAndSwap(nil, &ctx) {
+	if !fs.ChildCtx.CompareAndSwap(nil, &ctx) {
 		panic("progress: nested renderer")
 	}
 	return ctx, cancel

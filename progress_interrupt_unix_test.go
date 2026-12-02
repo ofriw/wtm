@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"wtm/internal/fs"
 )
 
 func TestProgressInterruptRunIsBounded(t *testing.T) {
@@ -46,9 +48,9 @@ func interruptUntilKill(t *testing.T, res <-chan error, what string) error {
 
 func TestChildCommandDiesOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	childCtx.Store(&ctx)
-	defer childCtx.Store(nil)
-	cmd := childCommand("sleep", "30")
+	fs.ChildCtx.Store(&ctx)
+	defer fs.ChildCtx.Store(nil)
+	cmd := fs.ChildCommand("sleep", "30")
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start child: %v", err)
 	}
