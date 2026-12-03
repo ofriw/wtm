@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+
+	wtmfs "wtm/internal/fs"
 )
 
 // fs.go — the only file with filesystem helpers.
@@ -100,7 +102,7 @@ func clonePlatform(src, dst string) error {
 	default:
 		return fmt.Errorf("no reflink support on %s", runtime.GOOS)
 	}
-	return childCommand("cp", args...).Run()
+	return wtmfs.ChildCommand("cp", args...).Run()
 }
 
 // copyTree mirrors a tree. Live daemon sidecars never cross over: a copied
