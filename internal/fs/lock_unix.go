@@ -17,6 +17,7 @@ func lockFile(f *os.File) error {
 	return unix.Flock(int(f.Fd()), unix.LOCK_EX)
 }
 
+// UnlockFile releases the exclusive advisory lock taken by lockFile.
 func UnlockFile(f *os.File) error {
 	return unix.Flock(int(f.Fd()), unix.LOCK_UN)
 }

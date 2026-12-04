@@ -109,7 +109,7 @@ func Run(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(stdout.String()), nil
 }
 
-// Worktrees lists all Worktrees of the repo containing dir, main first.
+// Worktrees lists all worktrees of the repo containing dir, main first.
 func Worktrees(dir string) ([]Worktree, error) {
 	out, err := Run(dir, "worktree", "list", "--porcelain")
 	if err != nil {
