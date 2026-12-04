@@ -266,17 +266,6 @@ func withStdout(t *testing.T, stdout *os.File, fn func()) {
 func captureStdout(t *testing.T, fn func()) string { return capture(t, &os.Stdout, fn) }
 func captureStderr(t *testing.T, fn func()) string { return capture(t, &os.Stderr, fn) }
 
-// mustSymlink skips when the host (or git on Windows) cannot create symlinks.
-func mustSymlink(t *testing.T, target, link string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
-	}
-}
-
 // childTerminalEnv keeps CLI fixtures independent of the invoking terminal.
 // Explicit overrides remain available for environment-precedence contracts.
 func childTerminalEnv(overrides []string) []string {

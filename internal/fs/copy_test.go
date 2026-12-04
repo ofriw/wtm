@@ -13,19 +13,9 @@ import (
 // and direct sidecar removal. Exercises the same pitfalls as the root-level
 // composition test, at the primitive boundary.
 
-func mustSymlink(t *testing.T, target, link string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
-	}
-}
-
 func TestCopyLink(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "link")
-	mustSymlink(t, "target-file", src)
+	testutil.MustSymlink(t, "target-file", src)
 
 	dst := filepath.Join(t.TempDir(), "out", "link")
 	if err := copyLink(src, dst); err != nil {
@@ -37,7 +27,7 @@ func TestCopyLink(t *testing.T) {
 
 	// Dangling targets must survive without dereferencing.
 	dangle := filepath.Join(t.TempDir(), "dangle")
-	mustSymlink(t, "does-not-exist", dangle)
+	testutil.MustSymlink(t, "does-not-exist", dangle)
 	dst2 := filepath.Join(t.TempDir(), "d2")
 	if err := copyLink(dangle, dst2); err != nil {
 		t.Fatalf("copyLink dangling: %v", err)
@@ -88,7 +78,7 @@ func TestCopyTree(t *testing.T) {
 		src := t.TempDir()
 		dst := filepath.Join(t.TempDir(), "dst")
 		testutil.WriteFile(t, filepath.Join(src, "a.txt"), "A", 0o644)
-		mustSymlink(t, "a.txt", filepath.Join(src, "link"))
+		testutil.MustSymlink(t, "a.txt", filepath.Join(src, "link"))
 		if err := copyTree(src, dst); err != nil {
 			t.Fatalf("copyTree: %v", err)
 		}

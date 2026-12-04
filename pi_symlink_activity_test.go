@@ -23,7 +23,7 @@ func hiddenSessionDirectory(t *testing.T) string {
 	// Updating an existing session leaves its containing directory old.
 	testutil.WriteFile(t, file, "{}\n{}\n", 0o600)
 	link := filepath.Join(piAgent.configDir(), "sessions", "hidden")
-	mustSymlink(t, target, link)
+	testutil.MustSymlink(t, target, link)
 	return link
 }
 
@@ -88,7 +88,7 @@ func TestPiSymlinkFileRetainsTargetAge(t *testing.T) {
 				t.Fatal(err)
 			}
 			link := filepath.Join(piAgent.configDir(), "sessions", "linked.jsonl")
-			mustSymlink(t, target, link)
+			testutil.MustSymlink(t, target, link)
 			_, unverified, err := indexSessionsStrict(nil)
 			if err != nil || len(unverified) != 1 || !unverified[0].ModTime.Equal(age) {
 				t.Fatalf("file symlink target age = %+v, %v; want %v", unverified, err, age)

@@ -68,7 +68,7 @@ func TestSharedSessionSafetyFileSymlinkAge(t *testing.T) {
 			t.Fatal(err)
 		}
 		link := filepath.Join(a.configDir(), a.sessionSubdir, "linked.jsonl")
-		mustSymlink(t, target, link)
+		testutil.MustSymlink(t, target, link)
 		requireSessionEvidence(t, link, age)
 	})
 }
@@ -78,7 +78,7 @@ func TestSharedSessionSafetyDirectoryAndDanglingLinks(t *testing.T) {
 		root := filepath.Join(a.configDir(), a.sessionSubdir)
 		for _, target := range []string{t.TempDir(), filepath.Join(t.TempDir(), "missing")} {
 			link := filepath.Join(root, fmt.Sprintf("link-%d", len(target)))
-			mustSymlink(t, target, link)
+			testutil.MustSymlink(t, target, link)
 			requireSessionEvidence(t, link, time.Time{})
 			if err := os.Remove(link); err != nil {
 				t.Fatal(err)

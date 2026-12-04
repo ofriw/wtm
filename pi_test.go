@@ -97,7 +97,7 @@ func TestIndexPiSessions(t *testing.T) {
 
 	t.Run("symlinked worktree path still matches", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "wtlink")
-		mustSymlink(t, wt, link)
+		testutil.MustSymlink(t, wt, link)
 		p := mkSession(t, link, "s2", time.Now())
 		idx := mustIndexSessions(t)
 		if !idxContains(idx, wt, p) {
@@ -139,7 +139,7 @@ func TestIndexSessionsSymlinkedRoot(t *testing.T) {
 	if err := os.MkdirAll(real, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	mustSymlink(t, real, sessions)
+	testutil.MustSymlink(t, real, sessions)
 
 	p := mkSession(t, wt, "s1", time.Now())
 	want, err := filepath.EvalSymlinks(p)

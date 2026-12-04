@@ -48,7 +48,7 @@ func TestSharedSessionSafetyReplacedIndexedFile(t *testing.T) {
 		}
 		target := filepath.Join(t.TempDir(), "foreign.jsonl")
 		testutil.WriteFile(t, target, "{}\n", 0o600)
-		mustSymlink(t, target, p)
+		testutil.MustSymlink(t, target, p)
 		if _, err := sessionLastUsed(owner, idx, true, nil); err == nil {
 			t.Fatal("indexed transcript replaced by a symlink must stop removal checks")
 		}
@@ -61,7 +61,7 @@ func TestSharedSessionSafetySymlinkedRoot(t *testing.T) {
 		if err := os.RemoveAll(root); err != nil {
 			t.Fatal(err)
 		}
-		mustSymlink(t, t.TempDir(), root)
+		testutil.MustSymlink(t, t.TempDir(), root)
 		owner := t.TempDir()
 		p := safetySession(t, a, "owned", fmt.Sprintf("{\"cwd\":%q}\n", owner), time.Now())
 		resolved, err := filepath.EvalSymlinks(p)

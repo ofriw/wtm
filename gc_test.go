@@ -292,7 +292,7 @@ func TestGCByPath(t *testing.T) {
 
 	t.Run("accepts a path through a symlinked ancestor", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "linkroot")
-		mustSymlink(t, root, link)
+		testutil.MustSymlink(t, root, link)
 		got, err := gcByPath(wts, []string{filepath.Join(link, "stale")}, ttl, now)
 		if err != nil {
 			t.Fatalf("gcByPath(symlinked): %v", err)

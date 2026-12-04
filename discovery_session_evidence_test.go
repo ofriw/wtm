@@ -44,7 +44,7 @@ func unknownAgeSession(t *testing.T, a agent, name string, age time.Time) string
 	if err := os.Remove(p); err != nil {
 		t.Fatal(err)
 	}
-	mustSymlink(t, filepath.Join(t.TempDir(), "missing"), p)
+	testutil.MustSymlink(t, filepath.Join(t.TempDir(), "missing"), p)
 	return p
 }
 

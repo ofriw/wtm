@@ -132,6 +132,19 @@ func FsDropExcluded(m map[string]string) {
 	}
 }
 
+// MustSymlink creates link pointing at target, skipping when the host cannot
+// create symlinks. Shared by root and leaf tests so the skip policy lives in
+// one place.
+func MustSymlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+}
+
 // RequireBtimeEnv turns the birth-time skip into a failure on filesystems that
 // must record birth times (macOS APFS), so the birth-time path is proven in CI.
 const RequireBtimeEnv = "WTM_REQUIRE_BTIME"

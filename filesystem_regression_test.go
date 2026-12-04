@@ -41,7 +41,7 @@ func TestCanonical(t *testing.T) {
 			t.Fatal(err)
 		}
 		link := filepath.Join(base, "link")
-		mustSymlink(t, real, link)
+		testutil.MustSymlink(t, real, link)
 		got := fs.Canonical(filepath.Join(link, "gone"))
 		if want := filepath.Join(fs.Canonical(real), "gone"); got != want {
 			t.Fatalf("canonical = %q, want %q", got, want)

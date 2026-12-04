@@ -51,7 +51,7 @@ func TestPurgeRejectsReplacedFileLink(t *testing.T) {
 		}
 		keep := filepath.Join(t.TempDir(), "unrelated.jsonl")
 		testutil.WriteFile(t, keep, fmt.Sprintf("{\"cwd\":%q}\n", owner), 0o600)
-		mustSymlink(t, keep, p)
+		testutil.MustSymlink(t, keep, p)
 		requirePurgeRefused(t, owner, idx, keep)
 	})
 }
@@ -81,7 +81,7 @@ func redirectSessionBoundary(t *testing.T, owner, p, boundary string) string {
 	keep := filepath.Join(target, rel)
 	// Same-owner data cannot authorize deletion through a replaced boundary.
 	testutil.WriteFile(t, keep, fmt.Sprintf("{\"cwd\":%q}\n", owner), 0o600)
-	mustSymlink(t, target, boundary)
+	testutil.MustSymlink(t, target, boundary)
 	return keep
 }
 
@@ -110,7 +110,7 @@ func TestPurgeSupportsIndexedRootSymlink(t *testing.T) {
 		if err := os.RemoveAll(root); err != nil {
 			t.Fatal(err)
 		}
-		mustSymlink(t, t.TempDir(), root)
+		testutil.MustSymlink(t, t.TempDir(), root)
 		owner, p, idx := purgeSafetyFixture(t, a)
 		assertOwnedSessionPurged(t, owner, idx, p)
 		if _, err := os.Lstat(root); err != nil {

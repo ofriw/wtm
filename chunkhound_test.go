@@ -206,7 +206,7 @@ func TestPatchDatabasePath(t *testing.T) {
 
 	t.Run("symlinked prefix still rewritten", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "srclink")
-		mustSymlink(t, rawSrc, link)
+		testutil.MustSymlink(t, rawSrc, link)
 		body := `{"database":{"path":` + chJSONString(t, filepath.Join(link, "sub", "db")) + `}}`
 		if got := chDBPath(t, chRunPatch(t, srcRoot, dstRoot, body)); got != wantInside {
 			t.Fatalf("path = %q, want %q", got, wantInside)

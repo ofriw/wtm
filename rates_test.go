@@ -1545,7 +1545,7 @@ func TestRatesRefreshKeepsCacheFileMode(t *testing.T) {
 // effect, never the same error twice.
 func TestRatesRefreshStatFailureKeepsCachePath(t *testing.T) {
 	path := isolatedRatesCache(t)
-	mustSymlink(t, filepath.Base(path), path)
+	testutil.MustSymlink(t, filepath.Base(path), path)
 	_, causeErr := os.Stat(path) // the loop the loader trips over
 	var lerr error
 	stderr := captureStderr(t, func() {
