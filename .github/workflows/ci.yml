@@ -77,7 +77,7 @@ jobs:
         # APFS records birth times; some Linux mounts do not, so require the
         # positive assertion only where the filesystem supports it. The root
         # creation proofs run under the same flag: AGE through the full
-        # worktreeCreated -> fileBirthTime composition, not just fileBirthTime.
+        # worktreeCreated -> fs.FileBirthTime composition, not just fs.FileBirthTime.
         # A skip here is a coverage loss, not a pass (same policy as
         # WTM_REQUIRE_RACE).
         if: matrix.runner == 'macos-15'

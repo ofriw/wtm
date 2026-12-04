@@ -330,7 +330,7 @@ type Upstream struct {
 
 // Present reports whether an upstream is configured; the zero value is "none".
 // A local-branch upstream (branch.X.remote=".") also counts as present: status
-// shows the configured truth, while gc deletes only what onRemote() allows.
+// shows the configured truth, while gc deletes only what OnRemote() allows.
 func (u Upstream) Present() bool { return u.Remote != "" && u.Ref != "" }
 
 // OnRemote reports whether the upstream branch lives on a git remote, i.e. is
