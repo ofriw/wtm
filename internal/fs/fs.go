@@ -220,6 +220,7 @@ func ReadControlFile(path string) ([]byte, error) {
 	return readCapped(f, path, MaxControlFileBytes)
 }
 
+// ReadJSON reads path through ReadControlFile and unmarshals JSON into v.
 func ReadJSON(path string, v any) error {
 	b, err := ReadControlFile(path)
 	if err != nil {
