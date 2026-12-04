@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"wtm/internal/fs"
 )
 
 // usage_report.go — the usage report loader and attribution. Session reads,
@@ -168,7 +169,7 @@ func (c *proofCache) sink() warnSink {
 // refs keep their index order; descendant refs follow in cwd order so dedupe
 // stays deterministic.
 func sessionsUnder(wtPath string, idx sessionIndex) []sessionRef {
-	root := canonical(wtPath)
+	root := fs.Canonical(wtPath)
 	refs := slices.Clone(idx[root])
 	var cwds []string
 	for cwd := range idx {
@@ -205,7 +206,7 @@ type worktreePartitions map[string][]sessionRef
 func partitionSessions(wts []worktree, idx sessionIndex) worktreePartitions {
 	roots := make([]string, len(wts))
 	for i, w := range wts {
-		roots[i] = canonical(w.Path)
+		roots[i] = fs.Canonical(w.Path)
 	}
 	parts := make(worktreePartitions, len(roots))
 	rootSet := make(map[string]bool, len(roots))
@@ -507,7 +508,7 @@ func markTailPartial(u *worktreeUsage, tailLost map[string]bool) {
 }
 
 func readUsage(a agent, path string) (sessionParse, error) {
-	f, err := openRegularFile(path)
+	f, err := fs.OpenRegularFile(path)
 	if err != nil {
 		return sessionParse{}, err
 	}

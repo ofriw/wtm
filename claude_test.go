@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 // claude_test.go — Tier-1 contracts for the Claude Code harness descriptor
@@ -56,10 +58,10 @@ func TestCopyHarnessClaude(t *testing.T) {
 	if b, _ := os.ReadFile(claudeFile("tracked.txt")); string(b) != "from-dst" {
 		t.Fatalf("dst-tracked file overwritten: %q", b)
 	}
-	if exists(claudeFile("plain.txt")) {
+	if fs.Exists(claudeFile("plain.txt")) {
 		t.Fatal("src-unignored file must not be copied")
 	}
-	if exists(claudeFile("worktrees")) {
+	if fs.Exists(claudeFile("worktrees")) {
 		t.Fatal(".claude/worktrees must never be seeded")
 	}
 }
@@ -94,13 +96,13 @@ func TestIndexAndPurgeClaudeSessions(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("purged %d, want 2", n)
 	}
-	if exists(filepath.Dir(p1)) {
+	if fs.Exists(filepath.Dir(p1)) {
 		t.Fatalf("group dir survived: %s", filepath.Dir(p1))
 	}
-	if exists(sub) {
+	if fs.Exists(sub) {
 		t.Fatalf("nested session survived recursive purge: %s", sub)
 	}
-	if !exists(keep) {
+	if !fs.Exists(keep) {
 		t.Fatalf("other worktree session was purged: %s", keep)
 	}
 }
@@ -124,10 +126,10 @@ func TestPurgeSessionsSharedGroup(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("purged %d, want 1", n)
 	}
-	if exists(fa) {
+	if fs.Exists(fa) {
 		t.Fatalf("purged worktree's file survived: %s", fa)
 	}
-	if !exists(fb) {
+	if !fs.Exists(fb) {
 		t.Fatalf("shared group must keep the other worktree's session: %s", fb)
 	}
 }
@@ -141,7 +143,7 @@ func TestBuildWorktreeClaude(t *testing.T) {
 			if rel != "" {
 				writeFile(t, filepath.Join(root, rel), "{}", 0o644)
 			}
-			w := buildWorktree(gworktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
+			w := buildWorktree(git.GWorktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 			want := capAbsent
 			if rel != "" {
 				want = capPresent
@@ -156,7 +158,7 @@ func TestBuildWorktreeClaude(t *testing.T) {
 	t.Run("corrupt settings still wired", func(t *testing.T) {
 		root := t.TempDir()
 		writeFile(t, filepath.Join(root, claudeSettingsFile), "{not json", 0o644)
-		w := buildWorktree(gworktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
+		w := buildWorktree(git.GWorktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 		if w.Caps["claude"] != capPresent {
 			t.Fatalf("corrupt settings: claude = %v, want present", w.Caps["claude"])
 		}

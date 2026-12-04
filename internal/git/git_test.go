@@ -1,4 +1,4 @@
-package main
+package git
 
 import (
 	"os"
@@ -6,39 +6,20 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // git_test.go — Tier-1 contracts for git.go. Every fixture drives the real git
-// binary through the production git() wrapper; no mocks or stubs.
-
-// gitTestCommit creates the initial commit every ref-seeding fixture needs.
-func gitTestCommit(t *testing.T, repo string) {
-	t.Helper()
-	writeFile(t, filepath.Join(repo, "seed.txt"), "seed\n", 0o644)
-	gitCommit(t, repo, "seed", "seed.txt")
-}
-
-// gitTestBranch points a local branch ref at HEAD.
-func gitTestBranch(t *testing.T, repo, branch string) {
-	t.Helper()
-	mustGit(t, repo, "update-ref", "refs/heads/"+branch, "HEAD")
-}
-
-// gitTestRemoteHead makes refs/remotes/<remote>/HEAD a symref to
-// refs/remotes/<remote>/<branch> using local refs only (no network).
-func gitTestRemoteHead(t *testing.T, repo, remote, branch string) {
-	t.Helper()
-	target := "refs/remotes/" + remote + "/" + branch
-	mustGit(t, repo, "update-ref", target, "HEAD")
-	mustGit(t, repo, "symbolic-ref", "refs/remotes/"+remote+"/HEAD", target)
-}
+// binary through the production Git() wrapper; no mocks or stubs.
 
 // gitTestRepoRoot fails the test on error so callers can compare paths.
 func gitTestRepoRoot(t *testing.T, dir string) string {
 	t.Helper()
-	root, err := repoRoot(dir)
+	root, err := RepoRoot(dir)
 	if err != nil {
-		t.Fatalf("repoRoot(%s): %v", dir, err)
+		t.Fatalf("RepoRoot(%s): %v", dir, err)
 	}
 	return root
 }
@@ -46,7 +27,7 @@ func gitTestRepoRoot(t *testing.T, dir string) string {
 type parseCase struct {
 	name string
 	in   string
-	want []gworktree
+	want []GWorktree
 }
 
 func parseWorktreeCases() []parseCase {
@@ -57,7 +38,7 @@ func parseWorktreeCases() []parseCase {
 HEAD 1111111111111111111111111111111111111111
 branch refs/heads/main
 `,
-			want: []gworktree{{Path: "/repo/main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
+			want: []GWorktree{{Path: "/repo/main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
 		},
 		{
 			name: "main and linked, Main only on first",
@@ -69,7 +50,7 @@ worktree /repo/linked
 HEAD 2222222222222222222222222222222222222222
 branch refs/heads/feature
 `,
-			want: []gworktree{
+			want: []GWorktree{
 				{Path: "/repo/main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true},
 				{Path: "/repo/linked", HEAD: "2222222222222222222222222222222222222222", Branch: "feature"},
 			},
@@ -80,7 +61,7 @@ branch refs/heads/feature
 HEAD 3333333333333333333333333333333333333333
 detached
 `,
-			want: []gworktree{{Path: "/repo/detached", HEAD: "3333333333333333333333333333333333333333", Main: true}},
+			want: []GWorktree{{Path: "/repo/detached", HEAD: "3333333333333333333333333333333333333333", Main: true}},
 		},
 		{
 			name: "bare",
@@ -88,7 +69,7 @@ detached
 HEAD 4444444444444444444444444444444444444444
 bare
 `,
-			want: []gworktree{{Path: "/repo/bare", HEAD: "4444444444444444444444444444444444444444", Bare: true, Main: true}},
+			want: []GWorktree{{Path: "/repo/bare", HEAD: "4444444444444444444444444444444444444444", Bare: true, Main: true}},
 		},
 		{
 			name: "locked without reason",
@@ -97,7 +78,7 @@ HEAD 5555555555555555555555555555555555555555
 branch refs/heads/locked
 locked
 `,
-			want: []gworktree{{Path: "/repo/locked", HEAD: "5555555555555555555555555555555555555555", Branch: "locked", Locked: true, Main: true}},
+			want: []GWorktree{{Path: "/repo/locked", HEAD: "5555555555555555555555555555555555555555", Branch: "locked", Locked: true, Main: true}},
 		},
 		{
 			name: "locked with reason",
@@ -106,7 +87,7 @@ HEAD 5555555555555555555555555555555555555555
 branch refs/heads/locked
 locked user reason
 `,
-			want: []gworktree{{Path: "/repo/locked", HEAD: "5555555555555555555555555555555555555555", Branch: "locked", Locked: true, Main: true}},
+			want: []GWorktree{{Path: "/repo/locked", HEAD: "5555555555555555555555555555555555555555", Branch: "locked", Locked: true, Main: true}},
 		},
 		{
 			name: "prunable",
@@ -115,12 +96,12 @@ HEAD 6666666666666666666666666666666666666666
 branch refs/heads/dead
 prunable gitdir file points to non-existent location
 `,
-			want: []gworktree{{Path: "/repo/prunable", HEAD: "6666666666666666666666666666666666666666", Branch: "dead", Prunable: true, Main: true}},
+			want: []GWorktree{{Path: "/repo/prunable", HEAD: "6666666666666666666666666666666666666666", Branch: "dead", Prunable: true, Main: true}},
 		},
 		{
 			name: "CRLF line endings",
 			in:   "worktree /repo/main\r\nHEAD 1\r\nbranch refs/heads/main\r\n\r\nworktree /repo/linked\r\nHEAD 2\r\nbranch refs/heads/x\r\n",
-			want: []gworktree{
+			want: []GWorktree{
 				{Path: "/repo/main", HEAD: "1", Branch: "main", Main: true},
 				{Path: "/repo/linked", HEAD: "2", Branch: "x"},
 			},
@@ -135,7 +116,7 @@ branch refs/heads/main
 
 
 `,
-			want: []gworktree{{Path: "/repo/main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
+			want: []GWorktree{{Path: "/repo/main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
 		},
 		{
 			name: "path containing spaces",
@@ -143,7 +124,7 @@ branch refs/heads/main
 HEAD 1111111111111111111111111111111111111111
 branch refs/heads/main
 `,
-			want: []gworktree{{Path: "/repo/my main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
+			want: []GWorktree{{Path: "/repo/my main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
 		},
 		{
 			name: "empty input yields nil",
@@ -172,33 +153,33 @@ type defaultBranchCase struct {
 
 func defaultBranchCases() []defaultBranchCase {
 	return []defaultBranchCase{
-		{"origin HEAD symref", func(t *testing.T, r string) { gitTestRemoteHead(t, r, "origin", "trunk") }, "trunk", "origin"},
-		{"non-origin remote", func(t *testing.T, r string) { gitTestRemoteHead(t, r, "upstream", "release") }, "release", "upstream"},
+		{"origin HEAD symref", func(t *testing.T, r string) { testutil.GitTestRemoteHead(t, r, "origin", "trunk") }, "trunk", "origin"},
+		{"non-origin remote", func(t *testing.T, r string) { testutil.GitTestRemoteHead(t, r, "upstream", "release") }, "release", "upstream"},
 		{"origin preferred over other remotes", func(t *testing.T, r string) {
-			gitTestRemoteHead(t, r, "origin", "main")
-			gitTestRemoteHead(t, r, "upstream", "release")
+			testutil.GitTestRemoteHead(t, r, "origin", "main")
+			testutil.GitTestRemoteHead(t, r, "upstream", "release")
 		}, "main", "origin"},
 		{"origin preferred over earlier-sorting remote", func(t *testing.T, r string) {
-			gitTestRemoteHead(t, r, "fork-5", "release")
-			gitTestRemoteHead(t, r, "origin", "trunk")
+			testutil.GitTestRemoteHead(t, r, "fork-5", "release")
+			testutil.GitTestRemoteHead(t, r, "origin", "trunk")
 		}, "trunk", "origin"},
-		{"local main", func(t *testing.T, r string) { gitTestBranch(t, r, "main") }, "main", ""},
+		{"local main", func(t *testing.T, r string) { testutil.GitTestBranch(t, r, "main") }, "main", ""},
 		{"local master beats develop and trunk", func(t *testing.T, r string) {
-			gitTestBranch(t, r, "master")
-			gitTestBranch(t, r, "develop")
-			gitTestBranch(t, r, "trunk")
+			testutil.GitTestBranch(t, r, "master")
+			testutil.GitTestBranch(t, r, "develop")
+			testutil.GitTestBranch(t, r, "trunk")
 		}, "master", ""},
 		{"local develop beats trunk", func(t *testing.T, r string) {
-			gitTestBranch(t, r, "develop")
-			gitTestBranch(t, r, "trunk")
+			testutil.GitTestBranch(t, r, "develop")
+			testutil.GitTestBranch(t, r, "trunk")
 		}, "develop", ""},
-		{"local trunk", func(t *testing.T, r string) { gitTestBranch(t, r, "trunk") }, "trunk", ""},
+		{"local trunk", func(t *testing.T, r string) { testutil.GitTestBranch(t, r, "trunk") }, "trunk", ""},
 		{"init.defaultBranch config", func(t *testing.T, r string) {
-			mustGit(t, r, "config", "init.defaultBranch", "custom")
+			testutil.MustGit(t, r, "config", "init.defaultBranch", "custom")
 		}, "custom", ""},
 		{"main worktree branch fallback", nil, "work", ""},
 		{"no candidate falls back to main", func(t *testing.T, r string) {
-			mustGit(t, r, "checkout", "-q", "--detach")
+			testutil.MustGit(t, r, "checkout", "-q", "--detach")
 		}, "main", ""},
 	}
 }
@@ -206,14 +187,14 @@ func defaultBranchCases() []defaultBranchCase {
 func TestDefaultBranchPrecedence(t *testing.T) {
 	for _, tc := range defaultBranchCases() {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := initRepo(t, "work")
-			gitTestCommit(t, repo)
+			repo := testutil.InitRepo(t, "work")
+			testutil.GitTestCommit(t, repo)
 			if tc.seed != nil {
 				tc.seed(t, repo)
 			}
-			name, remote := defaultBranch(repo)
+			name, remote := DefaultBranch(repo)
 			if name != tc.wantName || remote != tc.wantRemote {
-				t.Fatalf("defaultBranch() = (%q,%q), want (%q,%q)", name, remote, tc.wantName, tc.wantRemote)
+				t.Fatalf("DefaultBranch() = (%q,%q), want (%q,%q)", name, remote, tc.wantName, tc.wantRemote)
 			}
 		})
 	}
@@ -226,24 +207,24 @@ func TestRemoteDefaultRef(t *testing.T) {
 		want string
 	}{
 		{"no remote HEAD", nil, ""},
-		{"origin HEAD", func(t *testing.T, r string) { gitTestRemoteHead(t, r, "origin", "main") }, "refs/remotes/origin/main"},
-		{"non-origin HEAD", func(t *testing.T, r string) { gitTestRemoteHead(t, r, "upstream", "release") }, "refs/remotes/upstream/release"},
+		{"origin HEAD", func(t *testing.T, r string) { testutil.GitTestRemoteHead(t, r, "origin", "main") }, "refs/remotes/origin/main"},
+		{"non-origin HEAD", func(t *testing.T, r string) { testutil.GitTestRemoteHead(t, r, "upstream", "release") }, "refs/remotes/upstream/release"},
 		{"origin HEAD wins over later remotes", func(t *testing.T, r string) {
-			gitTestRemoteHead(t, r, "origin", "main")
-			gitTestRemoteHead(t, r, "upstream", "release")
+			testutil.GitTestRemoteHead(t, r, "origin", "main")
+			testutil.GitTestRemoteHead(t, r, "upstream", "release")
 		}, "refs/remotes/origin/main"},
 		{"origin HEAD wins over earlier-sorting remotes", func(t *testing.T, r string) {
-			gitTestRemoteHead(t, r, "fork-5", "develop")
-			gitTestRemoteHead(t, r, "origin", "main")
+			testutil.GitTestRemoteHead(t, r, "fork-5", "develop")
+			testutil.GitTestRemoteHead(t, r, "origin", "main")
 		}, "refs/remotes/origin/main"},
 		{"non-symbolic HEAD is ignored", func(t *testing.T, r string) {
-			mustGit(t, r, "update-ref", "refs/remotes/origin/HEAD", "HEAD")
+			testutil.MustGit(t, r, "update-ref", "refs/remotes/origin/HEAD", "HEAD")
 		}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := initRepo(t, "work")
-			gitTestCommit(t, repo)
+			repo := testutil.InitRepo(t, "work")
+			testutil.GitTestCommit(t, repo)
 			if tc.seed != nil {
 				tc.seed(t, repo)
 			}
@@ -261,37 +242,37 @@ func TestBaseRefForDefault(t *testing.T) {
 		want string
 	}{
 		{"remote-tracking preferred over local", func(t *testing.T, r string) {
-			gitTestRemoteHead(t, r, "origin", "main")
-			gitTestBranch(t, r, "main")
+			testutil.GitTestRemoteHead(t, r, "origin", "main")
+			testutil.GitTestBranch(t, r, "main")
 		}, "refs/remotes/origin/main"},
 		{"origin remote-tracking beats earlier-sorting remote", func(t *testing.T, r string) {
-			gitTestRemoteHead(t, r, "fork-5", "main")
-			gitTestRemoteHead(t, r, "origin", "trunk")
+			testutil.GitTestRemoteHead(t, r, "fork-5", "main")
+			testutil.GitTestRemoteHead(t, r, "origin", "trunk")
 		}, "refs/remotes/origin/trunk"},
-		{"local branch without remote", func(t *testing.T, r string) { gitTestBranch(t, r, "main") }, "refs/heads/main"},
-		{"non-origin remote-tracking", func(t *testing.T, r string) { gitTestRemoteHead(t, r, "upstream", "trunk") }, "refs/remotes/upstream/trunk"},
+		{"local branch without remote", func(t *testing.T, r string) { testutil.GitTestBranch(t, r, "main") }, "refs/heads/main"},
+		{"non-origin remote-tracking", func(t *testing.T, r string) { testutil.GitTestRemoteHead(t, r, "upstream", "trunk") }, "refs/remotes/upstream/trunk"},
 		{"literal name when nothing resolves", func(t *testing.T, r string) {
-			mustGit(t, r, "checkout", "-q", "--detach")
+			testutil.MustGit(t, r, "checkout", "-q", "--detach")
 		}, "main"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := initRepo(t, "work")
-			gitTestCommit(t, repo)
+			repo := testutil.InitRepo(t, "work")
+			testutil.GitTestCommit(t, repo)
 			tc.seed(t, repo)
-			name, remote := defaultBranch(repo)
-			if got := baseRefForDefault(repo, name, remote); got != tc.want {
-				t.Fatalf("baseRefForDefault() = %q, want %q", got, tc.want)
+			name, remote := DefaultBranch(repo)
+			if got := BaseRefForDefault(repo, name, remote); got != tc.want {
+				t.Fatalf("BaseRefForDefault() = %q, want %q", got, tc.want)
 			}
 		})
 	}
 }
 
 func TestRefExists(t *testing.T) {
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
-	mustGit(t, repo, "tag", "v1")
-	gitTestRemoteHead(t, repo, "origin", "main")
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
+	testutil.MustGit(t, repo, "tag", "v1")
+	testutil.GitTestRemoteHead(t, repo, "origin", "main")
 
 	cases := []struct {
 		name string
@@ -306,18 +287,18 @@ func TestRefExists(t *testing.T) {
 		{"missing tag", "refs/tags/nope", false},
 	}
 	for _, tc := range cases {
-		if got := refExists(repo, tc.ref); got != tc.want {
-			t.Fatalf("refExists(%s) = %v, want %v", tc.ref, got, tc.want)
+		if got := RefExists(repo, tc.ref); got != tc.want {
+			t.Fatalf("RefExists(%s) = %v, want %v", tc.ref, got, tc.want)
 		}
 	}
-	if refExists(t.TempDir(), "HEAD") {
+	if RefExists(t.TempDir(), "HEAD") {
 		t.Fatal("refExists must be false outside a repository")
 	}
 }
 
 func TestIsIgnored(t *testing.T) {
-	repo := initRepo(t, "main")
-	writeFile(t, filepath.Join(repo, ".gitignore"), "ignored.txt\nbuild/\n", 0o644)
+	repo := testutil.InitRepo(t, "main")
+	testutil.WriteFile(t, filepath.Join(repo, ".gitignore"), "ignored.txt\nbuild/\n", 0o644)
 
 	cases := []struct {
 		rel  string
@@ -328,21 +309,21 @@ func TestIsIgnored(t *testing.T) {
 		{"other.txt", false},
 	}
 	for _, tc := range cases {
-		if got := isIgnored(repo, tc.rel); got != tc.want {
-			t.Fatalf("isIgnored(%q) = %v, want %v", tc.rel, got, tc.want)
+		if got := IsIgnored(repo, tc.rel); got != tc.want {
+			t.Fatalf("IsIgnored(%q) = %v, want %v", tc.rel, got, tc.want)
 		}
 	}
-	if isIgnored(t.TempDir(), "x") {
+	if IsIgnored(t.TempDir(), "x") {
 		t.Fatal("isIgnored must be false outside a repository")
 	}
 }
 
 func TestWorktreeAddThenRemove(t *testing.T) {
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	wt := filepath.Join(filepath.Dir(repo), "linked")
 
-	if err := worktreeAdd(repo, wt, "feature", "refs/heads/main", false); err != nil {
+	if err := WorktreeAdd(repo, wt, "feature", "refs/heads/main", false); err != nil {
 		t.Fatalf("worktreeAdd: %v", err)
 	}
 	info, err := os.Stat(filepath.Join(wt, ".git"))
@@ -352,13 +333,13 @@ func TestWorktreeAddThenRemove(t *testing.T) {
 	if info.IsDir() {
 		t.Fatal("linked worktree .git must be a file, not a directory")
 	}
-	if !refExists(repo, "refs/heads/feature") {
+	if !RefExists(repo, "refs/heads/feature") {
 		t.Fatal("feature branch was not created")
 	}
-	if _, err := git(wt, "rev-parse", "--abbrev-ref", "@{upstream}"); err == nil {
+	if _, err := Git(wt, "rev-parse", "--abbrev-ref", "@{upstream}"); err == nil {
 		t.Fatal("--no-track must leave no upstream")
 	}
-	if err := worktreeRemove(repo, wt); err != nil {
+	if err := WorktreeRemove(repo, wt); err != nil {
 		t.Fatalf("worktreeRemove: %v", err)
 	}
 	if _, err := os.Stat(wt); !os.IsNotExist(err) {
@@ -369,97 +350,73 @@ func TestWorktreeAddThenRemove(t *testing.T) {
 // worktreeDirty must mirror git's removal predicate: ignored files do not block
 // `worktree remove`, non-ignored untracked files do.
 func TestWorktreeDirty(t *testing.T) {
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
-	if worktreeDirty(repo) {
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
+	if WorktreeDirty(repo) {
 		t.Fatal("fresh repo must be clean")
 	}
-	writeFile(t, filepath.Join(repo, ".gitignore"), "ignored.txt\n", 0o644)
-	gitCommit(t, repo, "ignore", ".gitignore")
-	writeFile(t, filepath.Join(repo, "ignored.txt"), "x", 0o644)
-	if worktreeDirty(repo) {
+	testutil.WriteFile(t, filepath.Join(repo, ".gitignore"), "ignored.txt\n", 0o644)
+	testutil.GitCommit(t, repo, "ignore", ".gitignore")
+	testutil.WriteFile(t, filepath.Join(repo, "ignored.txt"), "x", 0o644)
+	if WorktreeDirty(repo) {
 		t.Fatal("ignored file must not count as dirty")
 	}
-	writeFile(t, filepath.Join(repo, "untracked.txt"), "x", 0o644)
-	if !worktreeDirty(repo) {
+	testutil.WriteFile(t, filepath.Join(repo, "untracked.txt"), "x", 0o644)
+	if !WorktreeDirty(repo) {
 		t.Fatal("untracked non-ignored file must count as dirty")
 	}
 }
 
 func TestRepoRootFromLinkedWorktree(t *testing.T) {
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	linked := filepath.Join(filepath.Dir(repo), "linked")
-	gitWorktreeAdd(t, repo, linked, "feature", "refs/heads/main")
+	testutil.GitWorktreeAdd(t, repo, linked, "feature", "refs/heads/main")
 
-	want := canonical(repo)
-	if got := canonical(gitTestRepoRoot(t, repo)); got != want {
-		t.Fatalf("repoRoot(main) = %q, want %q", got, want)
+	want := fs.Canonical(repo)
+	if got := fs.Canonical(gitTestRepoRoot(t, repo)); got != want {
+		t.Fatalf("RepoRoot(main) = %q, want %q", got, want)
 	}
-	if got := canonical(gitTestRepoRoot(t, linked)); got != want {
-		t.Fatalf("repoRoot(linked) = %q, want %q", got, want)
+	if got := fs.Canonical(gitTestRepoRoot(t, linked)); got != want {
+		t.Fatalf("RepoRoot(linked) = %q, want %q", got, want)
 	}
 }
 
 func TestGitErrorIsExplicit(t *testing.T) {
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 
-	out, err := git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+	out, err := Git(repo, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil || out != "main" {
 		t.Fatalf("git rev-parse = (%q,%v), want (main,nil)", out, err)
 	}
-	_, err = git(repo, "rev-parse", "--verify", "refs/heads/missing")
+	_, err = Git(repo, "rev-parse", "--verify", "refs/heads/missing")
 	if err == nil {
 		t.Fatal("expected error for missing ref")
 	}
 	if !strings.Contains(err.Error(), "git rev-parse") {
 		t.Fatalf("error must name the command: %v", err)
 	}
-	_, err = git(repo, "definitely-not-a-subcommand")
+	_, err = Git(repo, "definitely-not-a-subcommand")
 	if err == nil || !strings.Contains(err.Error(), "definitely-not-a-subcommand") {
 		t.Fatalf("error must quote the failing invocation: %v", err)
 	}
 }
 
-// gitTestUpstreamFixture seeds a repo with a local bare origin: a real remote
-// that needs no network.
-func gitTestUpstreamFixture(t *testing.T) (repo, origin string) {
-	t.Helper()
-	repo = initRepo(t, "main")
-	gitTestCommit(t, repo)
-	origin = filepath.Join(filepath.Dir(repo), "origin.git")
-	mustGit(t, repo, "init", "-q", "--bare", "-b", "main", origin)
-	mustGit(t, repo, "remote", "add", "origin", origin)
-	mustGit(t, repo, "push", "-q", "origin", "main")
-	return repo, origin
-}
-
-// remoteHasBranch reports whether a branch still exists on a remote, checked
-// from workDir so a local bare origin needs no network.
-func remoteHasBranch(t *testing.T, workDir, remote, branch string) bool {
-	t.Helper()
-	out, err := git(workDir, "ls-remote", "--heads", remote, "refs/heads/"+branch)
-	if err != nil {
-		t.Fatalf("ls-remote: %v", err)
-	}
-	return out != ""
-}
-
 func TestBranchUpstreams(t *testing.T) {
-	repo, _ := gitTestUpstreamFixture(t)
-	gitTestBranch(t, repo, "tracked")
-	mustGit(t, repo, "push", "-q", "origin", "tracked:tracked")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/tracked", "tracked")
-	gitTestBranch(t, repo, "local-only")
+	repo, _ := testutil.GitTestUpstreamFixture(t)
+	testutil.GitTestBranch(t, repo, "tracked")
+	testutil.MustGit(t, repo, "push", "-q", "origin", "tracked:tracked")
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/tracked", "tracked")
+	testutil.GitTestBranch(t, repo, "local-only")
 
-	ups, err := branchUpstreams(repo)
+	ups, err := BranchUpstreams(repo)
 	if err != nil {
 		t.Fatalf("branchUpstreams: %v", err)
 	}
 	got, ok := ups["tracked"]
-	want := upstream{Short: "origin/tracked", Remote: "origin", Ref: "refs/heads/tracked"}
-	if !ok || got != want || !got.present() {
+	want := Upstream{Short: "origin/tracked", Remote: "origin", Ref: "refs/heads/tracked"}
+	if !ok || got != want || !got.Present() {
 		t.Fatalf("tracked upstream = %+v (ok=%v), want %+v", got, ok, want)
 	}
 	if _, ok := ups["local-only"]; ok {
@@ -472,11 +429,11 @@ func TestBranchUpstreams(t *testing.T) {
 // reported by for-each-ref's upstream atoms at all, so it has no map entry —
 // status shows "-" and gc can never select it for deletion.
 func TestBranchUpstreamsDanglingRemote(t *testing.T) {
-	repo, _ := gitTestUpstreamFixture(t)
-	gitTestBranch(t, repo, "dangling")
-	mustGit(t, repo, "config", "branch.dangling.remote", "origin")
+	repo, _ := testutil.GitTestUpstreamFixture(t)
+	testutil.GitTestBranch(t, repo, "dangling")
+	testutil.MustGit(t, repo, "config", "branch.dangling.remote", "origin")
 
-	ups, err := branchUpstreams(repo)
+	ups, err := BranchUpstreams(repo)
 	if err != nil {
 		t.Fatalf("branchUpstreams: %v", err)
 	}
@@ -486,21 +443,21 @@ func TestBranchUpstreamsDanglingRemote(t *testing.T) {
 }
 
 func TestDeleteRemoteBranch(t *testing.T) {
-	repo, origin := gitTestUpstreamFixture(t)
-	gitTestBranch(t, repo, "doomed")
-	mustGit(t, repo, "push", "-q", "origin", "doomed:doomed")
+	repo, origin := testutil.GitTestUpstreamFixture(t)
+	testutil.GitTestBranch(t, repo, "doomed")
+	testutil.MustGit(t, repo, "push", "-q", "origin", "doomed:doomed")
 
-	if err := deleteRemoteBranch(repo, "origin", "refs/heads/doomed"); err != nil {
+	if err := DeleteRemoteBranch(repo, "origin", "refs/heads/doomed"); err != nil {
 		t.Fatalf("deleteRemoteBranch: %v", err)
 	}
-	if remoteHasBranch(t, repo, origin, "doomed") {
+	if testutil.RemoteHasBranch(t, repo, origin, "doomed") {
 		t.Fatal("remote branch doomed survived deletion")
 	}
 
-	mustGit(t, origin, "config", "receive.denyDeletes", "true")
-	gitTestBranch(t, repo, "protected")
-	mustGit(t, repo, "push", "-q", "origin", "protected:protected")
-	if err := deleteRemoteBranch(repo, "origin", "refs/heads/protected"); err == nil {
+	testutil.MustGit(t, origin, "config", "receive.denyDeletes", "true")
+	testutil.GitTestBranch(t, repo, "protected")
+	testutil.MustGit(t, repo, "push", "-q", "origin", "protected:protected")
+	if err := DeleteRemoteBranch(repo, "origin", "refs/heads/protected"); err == nil {
 		t.Fatal("deleteRemoteBranch succeeded despite receive.denyDeletes")
 	}
 }
@@ -509,15 +466,15 @@ func TestDeleteRemoteBranch(t *testing.T) {
 // remote delete idempotent: present reports true, absent reports false, and
 // neither is an error.
 func TestRemoteRefExists(t *testing.T) {
-	repo, _ := gitTestUpstreamFixture(t)
-	gitTestBranch(t, repo, "present")
-	mustGit(t, repo, "push", "-q", "origin", "present:present")
+	repo, _ := testutil.GitTestUpstreamFixture(t)
+	testutil.GitTestBranch(t, repo, "present")
+	testutil.MustGit(t, repo, "push", "-q", "origin", "present:present")
 
-	if ok, err := remoteRefExists(repo, "origin", "refs/heads/present"); err != nil || !ok {
-		t.Fatalf("remoteRefExists(present) = %v,%v, want true,nil", ok, err)
+	if ok, err := RemoteRefExists(repo, "origin", "refs/heads/present"); err != nil || !ok {
+		t.Fatalf("RemoteRefExists(present) = %v,%v, want true,nil", ok, err)
 	}
-	if ok, err := remoteRefExists(repo, "origin", "refs/heads/absent"); err != nil || ok {
-		t.Fatalf("remoteRefExists(absent) = %v,%v, want false,nil", ok, err)
+	if ok, err := RemoteRefExists(repo, "origin", "refs/heads/absent"); err != nil || ok {
+		t.Fatalf("RemoteRefExists(absent) = %v,%v, want false,nil", ok, err)
 	}
 }
 
@@ -525,24 +482,24 @@ func TestRemoteRefExists(t *testing.T) {
 // ls-remote is an error, never a silent "absent" — otherwise gc would hide a
 // remote outage and leave the branch behind.
 func TestRemoteRefExistsUnreachableRemote(t *testing.T) {
-	repo, _ := gitTestUpstreamFixture(t)
-	mustGit(t, repo, "remote", "set-url", "origin", filepath.Join(repo, "no-such.git"))
-	ok, err := remoteRefExists(repo, "origin", "refs/heads/main")
+	repo, _ := testutil.GitTestUpstreamFixture(t)
+	testutil.MustGit(t, repo, "remote", "set-url", "origin", filepath.Join(repo, "no-such.git"))
+	ok, err := RemoteRefExists(repo, "origin", "refs/heads/main")
 	if err == nil || ok {
-		t.Fatalf("remoteRefExists(unreachable) = %v,%v, want false,error", ok, err)
+		t.Fatalf("RemoteRefExists(unreachable) = %v,%v, want false,error", ok, err)
 	}
 }
 
 // TestRemoteDefaultBranchRef pins the guard input: the remote HEAD symref maps
 // to a local ref name, and an unknown remote yields "" (never a guess).
 func TestRemoteDefaultBranchRef(t *testing.T) {
-	repo := initRepo(t, "work")
-	gitTestCommit(t, repo)
-	if got := remoteDefaultBranchRef(repo, "origin"); got != "" {
+	repo := testutil.InitRepo(t, "work")
+	testutil.GitTestCommit(t, repo)
+	if got := RemoteDefaultBranchRef(repo, "origin"); got != "" {
 		t.Fatalf("no remote HEAD = %q, want empty", got)
 	}
-	gitTestRemoteHead(t, repo, "origin", "main")
-	if got := remoteDefaultBranchRef(repo, "origin"); got != "refs/heads/main" {
+	testutil.GitTestRemoteHead(t, repo, "origin", "main")
+	if got := RemoteDefaultBranchRef(repo, "origin"); got != "refs/heads/main" {
 		t.Fatalf("origin HEAD = %q, want refs/heads/main", got)
 	}
 }

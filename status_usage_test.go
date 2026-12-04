@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
 )
 
 // status_usage_test.go — status-level contracts for cost and active time: the
@@ -643,7 +644,7 @@ func TestStatusPartialDerivedValuesAreMarked(t *testing.T) {
 	writeFile(t, good, `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"input":100,"output":10,"cacheRead":20,"cost":{"total":1}}}}
 {"type":"message","timestamp":"2026-01-01T00:00:10Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 `, 0o644)
-	idx := sessionIndex{canonical(dir): {
+	idx := sessionIndex{fs.Canonical(dir): {
 		{path: filepath.Join(dir, "missing.jsonl"), harness: piAgent.name},
 		{path: good, harness: piAgent.name},
 	}}
@@ -694,7 +695,7 @@ func TestStatusPartialDerivedValuesAreMarked(t *testing.T) {
 // with the partial flag, never as no usage.
 func TestLoadUsageKeepsAllUnreadable(t *testing.T) {
 	dir := t.TempDir()
-	ws := workspace{wts: []worktree{{Path: dir}}, idx: sessionIndex{canonical(dir): {
+	ws := workspace{wts: []worktree{{Path: dir}}, idx: sessionIndex{fs.Canonical(dir): {
 		{path: filepath.Join(dir, "missing.jsonl"), harness: "pi"},
 	}}}
 	captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
@@ -732,7 +733,7 @@ func TestBuildUsagePricesHarnesses(t *testing.T) {
 `, 0o644)
 	cat := testRates(t)
 	wt := dir
-	idx := sessionIndex{canonical(wt): {
+	idx := sessionIndex{fs.Canonical(wt): {
 		{path: piFile, harness: "pi"},
 		{path: claudeFile, harness: "claude"},
 	}}
@@ -756,7 +757,7 @@ func TestBuildUsageMissingCatalogIsUnknown(t *testing.T) {
 	claudeFile := filepath.Join(dir, "claude.jsonl")
 	writeFile(t, claudeFile, `{"type":"assistant","timestamp":"2026-01-01T00:00:02Z","requestId":"r","message":{"id":"x","model":"m1","usage":{"input_tokens":100,"service_tier":"standard"}}}
 `, 0o644)
-	idx := sessionIndex{canonical(dir): {{path: claudeFile, harness: "claude"}}}
+	idx := sessionIndex{fs.Canonical(dir): {{path: claudeFile, harness: "claude"}}}
 	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -855,7 +856,7 @@ func TestBuildUsageUnionsOverlappingSessions(t *testing.T) {
 	writeFile(t, b, `{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 {"type":"message","timestamp":"2026-01-01T00:00:20Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 `, 0o644)
-	idx := sessionIndex{canonical(dir): {{path: a, harness: "pi"}, {path: b, harness: "pi"}}}
+	idx := sessionIndex{fs.Canonical(dir): {{path: a, harness: "pi"}, {path: b, harness: "pi"}}}
 	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -876,7 +877,7 @@ func TestBuildUsageUnreadableSessionIsUnknown(t *testing.T) {
 	writeFile(t, spanned, `{"type":"message","timestamp":"2026-01-01T00:00:10Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 {"type":"message","timestamp":"2026-01-01T00:00:20Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 `, 0o644)
-	idx := sessionIndex{canonical(dir): {
+	idx := sessionIndex{fs.Canonical(dir): {
 		{path: filepath.Join(dir, "missing.jsonl"), harness: "pi"},
 		{path: good, harness: "pi"},
 		{path: spanned, harness: "pi"},
@@ -1543,7 +1544,7 @@ func TestLoadUsageUsesReportInstant(t *testing.T) {
 `, 0o644)
 	ws := workspace{
 		wts: []worktree{{Path: dir}},
-		idx: sessionIndex{canonical(dir): {{path: session, harness: piAgent.name}}},
+		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
 	}
 	if err := ws.loadUsage(nil, report); err != nil {
 		t.Fatalf("loadUsage: %v", err)

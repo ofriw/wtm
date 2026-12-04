@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+	"wtm/internal/fs"
 )
 
 // pi_usage.go — the Pi.dev usage parser. Pi prices its own records (cost.total),
@@ -274,7 +275,7 @@ func (s *piParseState) consumePiRecord(line []byte) {
 		s.dropped++
 		s.unsupported[rec.Type]++
 	}
-	at, atOK := transcriptTimestamp(rec.Timestamp)
+	at, atOK := fs.TranscriptTimestamp(rec.Timestamp)
 	s.current, s.provider = appendPiRecord(&s.events, &rec, s.current, s.provider, s.spawnAt, &s.dropped)
 	if atOK {
 		if a, ok := piActivityFromRecord(&rec, at); ok {
@@ -296,7 +297,7 @@ func (s *piParseState) consumePiActivity(line []byte) {
 	if rec.Timestamp == "" {
 		return
 	}
-	at, ok := transcriptTimestamp(rec.Timestamp)
+	at, ok := fs.TranscriptTimestamp(rec.Timestamp)
 	if !ok {
 		s.dropped++
 		return
@@ -399,7 +400,7 @@ func applyPiModelChange(rec *piUsageRecord, current, provider string) (string, s
 // it by type. A record with no usable timestamp cannot be placed on the
 // activity or cost timeline, so it drops; the count discloses that loss.
 func appendPiBilledRecord(events *[]usageEvent, rec *piUsageRecord, current, provider string, spawnAt map[string]time.Time, dropped *int) (string, string) {
-	at, ok := transcriptTimestamp(rec.Timestamp)
+	at, ok := fs.TranscriptTimestamp(rec.Timestamp)
 	if !ok {
 		*dropped++
 		return current, provider

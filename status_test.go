@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 // status_test.go — Tier-1 contracts for status, workspace and activity.
@@ -245,9 +248,9 @@ func TestWorktreeCreated(t *testing.T) {
 
 	gitEntry := filepath.Join(dir, ".git")
 	writeFile(t, gitEntry, "gitdir: /elsewhere\n", 0o644)
-	birth := fileBirthTime(gitEntry)
+	birth := fs.FileBirthTime(gitEntry)
 	if birth.IsZero() {
-		if os.Getenv(requireBtimeEnv) != "" {
+		if os.Getenv(testutil.RequireBtimeEnv) != "" {
 			t.Fatal("filesystem records no birth time, but WTM_REQUIRE_BTIME requires one")
 		}
 		t.Log("filesystem records no birth time; AGE is unknown here")
@@ -295,8 +298,8 @@ func TestDiscover(t *testing.T) {
 	now := time.Now()
 	repo := initRepo(t, "main")
 	gitTestCommit(t, repo)
-	linkedA := canonical(filepath.Join(filepath.Dir(repo), "linked-a"))
-	linkedB := canonical(filepath.Join(filepath.Dir(repo), "linked-b"))
+	linkedA := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked-a"))
+	linkedB := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked-b"))
 	gitWorktreeAdd(t, repo, linkedA, "feat-a", "refs/heads/main")
 	gitWorktreeAdd(t, repo, linkedB, "feat-b", "refs/heads/main")
 
@@ -320,7 +323,7 @@ func TestDiscover(t *testing.T) {
 	if err != nil {
 		t.Fatalf("discover: %v", err)
 	}
-	wantOrder := []string{canonical(repo), linkedA, linkedB}
+	wantOrder := []string{fs.Canonical(repo), linkedA, linkedB}
 	if len(wts) != len(wantOrder) {
 		t.Fatalf("discover returned %d worktrees, want %d", len(wts), len(wantOrder))
 	}
@@ -387,7 +390,7 @@ func TestDiscoverUpstreamsUnavailableReachesNotice(t *testing.T) {
 // mcpConfigFiles as the SSOT. Pinning the exact light-up pairs catches a swap
 // that an "either capability" check would miss.
 func TestBuildWorktreeMCPFiles(t *testing.T) {
-	empty := buildWorktree(gworktree{Path: t.TempDir(), Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
+	empty := buildWorktree(git.GWorktree{Path: t.TempDir(), Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 	for _, c := range capabilities() {
 		if empty.Caps[c.id] != capAbsent {
 			t.Fatalf("empty root: %s = %v, want absent", c.id, empty.Caps[c.id])
@@ -403,7 +406,7 @@ func TestBuildWorktreeMCPFiles(t *testing.T) {
 			}
 			root := t.TempDir()
 			writeFile(t, filepath.Join(root, rel), "{}", 0o644)
-			w := buildWorktree(gworktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
+			w := buildWorktree(git.GWorktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 			for _, c := range []string{"mcp", "pi"} {
 				wantState := capAbsent
 				if slices.Contains(want, c) {
@@ -539,7 +542,7 @@ func TestPrintStatusTableFits(t *testing.T) {
 	wts := []worktree{{
 		Path:   filepath.Join(home, "very", "long", "checkout", "that", "never", "ends", "repo"),
 		Branch: "feature/a-rather-long-branch-name", LastUsed: time.Now(),
-		Upstream: upstream{Short: "origin/feature/a-rather-long-branch-name", Remote: "origin", Ref: "refs/heads/x"},
+		Upstream: git.Upstream{Short: "origin/feature/a-rather-long-branch-name", Remote: "origin", Ref: "refs/heads/x"},
 		Caps:     map[string]capState{"chunkhound": capPresent, "mcp": capPresent},
 	}}
 	out := captureStdout(t, func() {
@@ -1015,7 +1018,7 @@ func TestPrintStatusJSON(t *testing.T) {
 	last := time.Date(2021, 2, 3, 4, 5, 6, 0, time.UTC)
 	wts := []worktree{
 		{Path: "/detached", LastUsed: last, Caps: map[string]capState{"chunkhound": capPartial, "mcp": capPresent, "pi": capPresent, "claude": capPresent}},
-		{Path: "/main", Branch: "main", Main: true, Temp: true, TempCreated: now, TempTTL: ttl, Caps: map[string]capState{"chunkhound": capPartial}, Upstream: upstream{Short: "origin/main", Remote: "origin", Ref: "refs/heads/main"}},
+		{Path: "/main", Branch: "main", Main: true, Temp: true, TempCreated: now, TempTTL: ttl, Caps: map[string]capState{"chunkhound": capPartial}, Upstream: git.Upstream{Short: "origin/main", Remote: "origin", Ref: "refs/heads/main"}},
 	}
 	out := captureStdout(t, func() {
 		if err := printStatusJSON(wts, now, ttl, ""); err != nil {
@@ -1167,7 +1170,7 @@ func TestBuildWorktreeInvalidTempTTL(t *testing.T) {
 	rec := temps[w.Path]
 	rec.TTL = "bogus"
 	temps[w.Path] = rec
-	w = worktree{Path: canonical(path), Branch: w.Branch}
+	w = worktree{Path: fs.Canonical(path), Branch: w.Branch}
 	warnings := captureStderr(t, func() { applyTempRecord(&w, temps, nil) })
 	if !strings.Contains(warnings, "treating as permanent") {
 		t.Fatalf("invalid TTL must warn: %s", warnings)

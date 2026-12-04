@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/git"
 )
 
 func strictActivityFixture(t *testing.T) (string, tempStore) {
@@ -100,7 +101,7 @@ func TestStrictActivityRejectsGitLogFailure(t *testing.T) {
 // only fails on Unix.
 func TestStrictActivityRejectsGitFileListingFailure(t *testing.T) {
 	repo, store := strictActivityFixture(t)
-	dir, err := gitPrivateDir(repo)
+	dir, err := git.GitPrivateDir(repo)
 	if err != nil {
 		t.Fatal(err)
 	}

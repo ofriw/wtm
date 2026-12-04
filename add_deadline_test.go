@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
 )
 
 func TestAddJSONDeadlineMatchesRegistryUnderContention(t *testing.T) {
@@ -56,7 +57,7 @@ func awaitAddCheckout(t *testing.T, gitFile string) {
 
 func assertPersistedAddDeadline(t *testing.T, res addResult) {
 	t.Helper()
-	rec := mustReadTempStore(t)[canonical(res.Path)]
+	rec := mustReadTempStore(t)[fs.Canonical(res.Path)]
 	// Recompute from the recorded creation time, not the parent clock: a
 	// backward NTP step between record and check is not a contract violation.
 	deadline := rec.CreatedAt.Add(1500 * time.Millisecond)

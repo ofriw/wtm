@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 func tempSafetyFixture(t *testing.T) (string, string, worktree) {
@@ -12,7 +14,7 @@ func tempSafetyFixture(t *testing.T) (string, string, worktree) {
 	sandbox(t)
 	repo := initRepo(t, "main")
 	gitTestCommit(t, repo)
-	linked := canonical(filepath.Join(filepath.Dir(repo), "temp-safety"))
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "temp-safety"))
 	gitWorktreeAdd(t, repo, linked, "tmp/safety", "refs/heads/main")
 	seedTempRecord(t, linked, "tmp/safety", "1h", tempNow)
 	return repo, linked, discovered(t, repo, linked)
@@ -30,7 +32,7 @@ func TestGCRejectsChangedTempIdentity(t *testing.T) {
 			if len(res.Skipped) != 1 {
 				t.Fatalf("%s drift must skip: result=%+v", change, res)
 			}
-			if !exists(linked) || !refExists(repo, "refs/heads/tmp/safety") {
+			if !fs.Exists(linked) || !git.RefExists(repo, "refs/heads/tmp/safety") {
 				t.Fatal("changed checkout or original branch was removed")
 			}
 		})
@@ -55,7 +57,7 @@ func TestGCTempBranchDeletionFailure(t *testing.T) {
 	if err == nil || len(res.Failed) != 1 || !strings.Contains(res.Failed[0].Error, "delete branch tmp/safety") {
 		t.Fatalf("branch failure: result=%+v error=%v", res, err)
 	}
-	if exists(linked) || !exists(other) || !refExists(repo, "refs/heads/"+w.Branch) {
+	if fs.Exists(linked) || !fs.Exists(other) || !git.RefExists(repo, "refs/heads/"+w.Branch) {
 		t.Fatal("branch deletion failure changed the wrong checkout or removed the branch")
 	}
 	assertRemovedTempRecord(t, linked)
@@ -79,7 +81,7 @@ func TestTempCleanupFailurePreservesLocalBranch(t *testing.T) {
 			if len(res.Removed) != 1 || len(res.Failed) != 1 || res.DeletedBranch != "" || len(res.DeletedBranches) != 0 {
 				t.Fatalf("cleanup failure result=%+v", res)
 			}
-			if exists(linked) || !refExists(repo, "refs/heads/feat") {
+			if fs.Exists(linked) || !git.RefExists(repo, "refs/heads/feat") {
 				t.Fatal("cleanup failure did not preserve the local recovery branch")
 			}
 			assertRemovedTempRecord(t, linked)
@@ -136,7 +138,7 @@ func TestGCTempPromotedBeforeRemovalSkips(t *testing.T) {
 	if len(res.Failed) != 0 {
 		t.Fatalf("failed = %v, want none after promote", res.Failed)
 	}
-	if !exists(linked) || !refExists(repo, "refs/heads/tmp/safety") {
+	if !fs.Exists(linked) || !git.RefExists(repo, "refs/heads/tmp/safety") {
 		t.Fatal("promoted worktree or branch was removed")
 	}
 }

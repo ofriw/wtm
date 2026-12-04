@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"time"
+	"wtm/internal/fs"
+)
 
 // status.go — the status command entry point and usage orchestration. The
 // table, detail block and JSON contract live in status_table.go,
@@ -156,7 +159,7 @@ func (ws *workspace) parseUsage(cat catalog, subs subscriptions, now time.Time, 
 	if len(ws.wts) == 0 {
 		return nil
 	}
-	usages := mapParallel(len(ws.wts), scanWorkers, func(i int) usageResult {
+	usages := fs.MapParallel(len(ws.wts), fs.ScanWorkers, func(i int) usageResult {
 		return ws.usageResultFor(i, cat, subs, now, p, parts, budget)
 	})
 	return ws.emitUsageResults(usages, p)
@@ -171,7 +174,7 @@ func (ws *workspace) usageResultFor(i int, cat catalog, subs subscriptions, now 
 	}
 	path := ws.wts[i].Path
 	p.detail(displayPath(path))
-	u, warnings, err := buildUsageSessionsReport(path, parts[canonical(path)], cat, subs, now, budget)
+	u, warnings, err := buildUsageSessionsReport(path, parts[fs.Canonical(path)], cat, subs, now, budget)
 	p.advance(1)
 	// Keep a total loss so the loss reads as unknown, never as no usage.
 	if u.hasEvents() || u.partial {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"wtm/internal/fs"
 )
 
 // Keep the fixture idle without changing the binary's clock or removal paths.
@@ -17,7 +18,7 @@ func gcTempTUIFixture(t *testing.T) (string, worktree, string) {
 	branch := "tmp/gc-consent"
 	mustGit(t, path, "branch", "-m", branch)
 	seedTempRecord(t, path, branch, "1h", gcTUISeedTime())
-	return repo, discovered(t, repo, canonical(path)), session
+	return repo, discovered(t, repo, fs.Canonical(path)), session
 }
 
 // Consent keys follow the complete branch disclosure, not merely the picker.

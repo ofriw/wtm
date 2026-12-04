@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"wtm/internal/fs"
 )
 
 const defaultUnusedDays = 90
@@ -79,7 +80,7 @@ func decodeSettings(data []byte, p string) (settings, error) {
 	return s, nil
 }
 
-// loadSettings reads settings.json. The guarded read (readControlFile) lets a
+// loadSettings reads settings.json. The guarded read (fs.ReadControlFile) lets a
 // concurrent `config set` atomically replace the file; its handle shares delete
 // on Windows (open_windows.go), and POSIX rename preserves open handles.
 func loadSettings() (settings, string, error) {
@@ -87,7 +88,7 @@ func loadSettings() (settings, string, error) {
 	if err != nil {
 		return settings{}, "", err
 	}
-	data, err := readControlFile(p)
+	data, err := fs.ReadControlFile(p)
 	if os.IsNotExist(err) {
 		return defaultSettings(), p, nil
 	}
@@ -122,14 +123,14 @@ func cmdConfigSet(val string) error {
 
 // writeSettings serializes the whole read-merge-write under the settings lock so
 // concurrent writers cannot lose an update (read-then-replace). Reader safety is
-// separate: reads go through readControlFile (openNoBlock), whose handle shares
+// separate: reads go through fs.ReadControlFile (fs.OpenNoBlock), whose handle shares
 // delete, so they never block the rename.
 func writeSettings(p, val string) error {
 	lock, err := settingsLockPath()
 	if err != nil {
 		return err
 	}
-	return withFileLock(lock, func() error {
+	return fs.WithFileLock(lock, func() error {
 		return writeSettingsLocked(p, val)
 	})
 }
@@ -153,14 +154,14 @@ func writeSettingsLocked(p, val string) error {
 	if err != nil {
 		return err
 	}
-	// writeFileAtomic creates the directory itself, so no MkdirAll here: a
+	// fs.WriteFileAtomic creates the directory itself, so no MkdirAll here: a
 	// truncated settings file would break every command that reads it.
-	return writeFileAtomic(p, append(data, '\n'), 0o600)
+	return fs.WriteFileAtomic(p, append(data, '\n'), 0o600)
 }
 
 func readSettingsMapUnlocked(p string) (map[string]json.RawMessage, error) {
 	m := map[string]json.RawMessage{}
-	if data, err := readControlFile(p); err == nil {
+	if data, err := fs.ReadControlFile(p); err == nil {
 		if err := json.Unmarshal(data, &m); err != nil {
 			return nil, fmt.Errorf("%s: %w", p, err)
 		}
@@ -181,7 +182,7 @@ func cmdConfigGet(g *globals) error {
 		return err
 	}
 	if g.json {
-		return printJSON(struct {
+		return fs.PrintJSON(struct {
 			Path      string `json:"path"`
 			UnusedTTL string `json:"unusedTTL"`
 		}{p, s.UnusedTTL})

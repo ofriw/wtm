@@ -1,6 +1,8 @@
-// Package fs exposes process helpers shared by git/cp call sites. It stays
-// dependency-free so leaf packages (future internal/git, internal/fs content)
-// can reuse it without importing ui.
+// Package fs holds the filesystem primitives and OS-specific helpers (atomic
+// writes, locks, rename, birth time, attempt dir, parallel pool, time parsing)
+// plus the process helpers shared by git/cp call sites. As a leaf package it
+// imports only the standard library plus the documented x/sys exception, so
+// internal/git can reuse it without importing ui.
 package fs
 
 import (

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package fs
 
 import (
 	"os"
@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// fileBirthTime reports the filesystem creation time. Windows stamps every
+// FileBirthTime reports the filesystem creation time. Windows stamps every
 // entry with one, so it is the worktree creation fact on this platform.
-func fileBirthTime(path string) time.Time {
+func FileBirthTime(path string) time.Time {
 	info, err := os.Stat(path)
 	if err != nil {
 		return time.Time{}

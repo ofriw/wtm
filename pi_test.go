@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
 )
 
 // pi_test.go — Tier-1 contracts for pi.go against the real agent-dir layout
@@ -73,7 +74,7 @@ func mustIndexSessions(t *testing.T) sessionIndex {
 
 // idxContains reports whether idx maps canonical(wt) to a ref holding p.
 func idxContains(idx sessionIndex, wt, p string) bool {
-	for _, r := range idx[canonical(wt)] {
+	for _, r := range idx[fs.Canonical(wt)] {
 		if r.path == p {
 			return true
 		}
@@ -89,7 +90,7 @@ func TestIndexPiSessions(t *testing.T) {
 		p := mkSession(t, wt, "s1", time.Now())
 		idx := mustIndexSessions(t)
 		if !idxContains(idx, wt, p) {
-			t.Fatalf("index[%s] = %v, want %s", canonical(wt), idx[canonical(wt)], p)
+			t.Fatalf("index[%s] = %v, want %s", fs.Canonical(wt), idx[fs.Canonical(wt)], p)
 		}
 	})
 
@@ -99,10 +100,10 @@ func TestIndexPiSessions(t *testing.T) {
 		p := mkSession(t, link, "s2", time.Now())
 		idx := mustIndexSessions(t)
 		if !idxContains(idx, wt, p) {
-			t.Fatalf("index(real) = %v, want %s", idx[canonical(wt)], p)
+			t.Fatalf("index(real) = %v, want %s", idx[fs.Canonical(wt)], p)
 		}
 		if !idxContains(idx, link, p) {
-			t.Fatalf("index(link) = %v, want %s", idx[canonical(link)], p)
+			t.Fatalf("index(link) = %v, want %s", idx[fs.Canonical(link)], p)
 		}
 	})
 
@@ -115,7 +116,7 @@ func TestIndexPiSessions(t *testing.T) {
 		if !idxContains(idx, wt, filepath.Join(base, "loose.jsonl")) {
 			t.Fatalf("recursive walk must index a loose jsonl session")
 		}
-		for _, r := range idx[canonical(wt)] {
+		for _, r := range idx[fs.Canonical(wt)] {
 			if strings.HasSuffix(r.path, "notes.txt") {
 				t.Fatalf("non-session entry returned: %s", r.path)
 			}
@@ -146,7 +147,7 @@ func TestIndexSessionsSymlinkedRoot(t *testing.T) {
 	}
 	idx := mustIndexSessions(t)
 	if !idxContains(idx, wt, want) {
-		t.Fatalf("symlinked root: index[%s] = %v, want %s", canonical(wt), idx[canonical(wt)], want)
+		t.Fatalf("symlinked root: index[%s] = %v, want %s", fs.Canonical(wt), idx[fs.Canonical(wt)], want)
 	}
 }
 
@@ -182,14 +183,14 @@ func TestPurgePiSessions(t *testing.T) {
 		t.Fatalf("purged %d, want 2", n)
 	}
 	for _, p := range []string{p1, p2} {
-		if exists(p) {
+		if fs.Exists(p) {
 			t.Fatalf("session file survived: %s", p)
 		}
-		if exists(filepath.Dir(p)) {
+		if fs.Exists(filepath.Dir(p)) {
 			t.Fatalf("emptied session dir survived: %s", filepath.Dir(p))
 		}
 	}
-	if !exists(keep) {
+	if !fs.Exists(keep) {
 		t.Fatalf("other worktree session was purged: %s", keep)
 	}
 }
@@ -217,7 +218,7 @@ func TestCopyPiHarnessMCP(t *testing.T) {
 				if err := copyHarness(src, dst); err != nil {
 					t.Fatalf("absent src no-op: %v", err)
 				}
-				if exists(dstFile) {
+				if fs.Exists(dstFile) {
 					t.Fatalf("absent source must not create %s", rel)
 				}
 
@@ -229,7 +230,7 @@ func TestCopyPiHarnessMCP(t *testing.T) {
 				if b, _ := os.ReadFile(dstFile); string(b) != "SRC" {
 					t.Fatalf("%s %s = %q, want SRC", rel, tag, b)
 				}
-				if got := exists(filepath.Join(dst, ".pi", "note.txt")); got != ignored {
+				if got := fs.Exists(filepath.Join(dst, ".pi", "note.txt")); got != ignored {
 					t.Fatalf("gated control copied=%v, want %v", got, ignored)
 				}
 
@@ -283,7 +284,7 @@ func TestCopyPiHarnessPI(t *testing.T) {
 	if b, _ := os.ReadFile(piFile("tracked.txt")); string(b) != "from-dst" {
 		t.Fatalf("dst-tracked file overwritten: %q", b)
 	}
-	if exists(piFile("plain.txt")) {
+	if fs.Exists(piFile("plain.txt")) {
 		t.Fatal("src-unignored file must not be copied")
 	}
 }

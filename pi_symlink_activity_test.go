@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 func hiddenSessionDirectory(t *testing.T) string {
@@ -47,7 +49,7 @@ func TestPiSymlinkDirectoryBlocksIdleGC(t *testing.T) {
 	link := hiddenSessionDirectory(t)
 	res, notices, err := cleanupHiddenSession(t, repo, w, idx)
 	assertTempStore(t, before)
-	if !exists(w.Path) || !exists(session) || !refExists(repo, "refs/heads/"+w.Branch) {
+	if !fs.Exists(w.Path) || !fs.Exists(session) || !git.RefExists(repo, "refs/heads/"+w.Branch) {
 		t.Fatal("unknown-age session directory must preserve checkout, sessions and branch")
 	}
 	// Unknown age fails closed as a skip, not a failure: the checkout is safe.

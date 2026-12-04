@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
 )
 
 // usage_integration_test.go — loader→pricer→cell contracts the unit tables do
@@ -27,7 +28,7 @@ func usageIndex(t *testing.T, dir, name, harness, line string) sessionIndex {
 	t.Helper()
 	p := filepath.Join(dir, name)
 	writeFile(t, p, line+"\n", 0o644)
-	return sessionIndex{canonical(dir): {{path: p, harness: harness}}}
+	return sessionIndex{fs.Canonical(dir): {{path: p, harness: harness}}}
 }
 
 // TestBuildUsageClaudeUnclassifiedCacheWriteIsEstimated pins the end-to-end
@@ -91,7 +92,7 @@ func TestBuildUsageCrossHarnessPartialIsUnknown(t *testing.T) {
 	dir := t.TempDir()
 	readable := filepath.Join(dir, "c.jsonl")
 	writeFile(t, readable, claudeUsageLine(`{"input_tokens":1000000}`)+"\n", 0o644)
-	idx := sessionIndex{canonical(dir): {
+	idx := sessionIndex{fs.Canonical(dir): {
 		{path: filepath.Join(dir, "missing.jsonl"), harness: piAgent.name},
 		{path: readable, harness: claudeAgent.name},
 	}}
@@ -156,7 +157,7 @@ func TestBuildUsageActivityOrderIndependent(t *testing.T) {
 			if order == "ba" {
 				refs[0], refs[1] = refs[1], refs[0]
 			}
-			u, err := buildUsageForTest(dir, sessionIndex{canonical(dir): refs}, nil, subscriptions{})
+			u, err := buildUsageForTest(dir, sessionIndex{fs.Canonical(dir): refs}, nil, subscriptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -182,7 +183,7 @@ func TestBuildUsageDedupesPiForkAcrossSessionFiles(t *testing.T) {
 	pathB := filepath.Join(dir, "b.jsonl")
 	writeFile(t, pathA, piUsageLine(1.5)+"\n", 0o644)
 	writeFile(t, pathB, piUsageLine(1.5)+"\n", 0o644)
-	idx := sessionIndex{canonical(dir): {
+	idx := sessionIndex{fs.Canonical(dir): {
 		{path: pathA, harness: piAgent.name},
 		{path: pathB, harness: piAgent.name},
 	}}
@@ -222,7 +223,7 @@ func TestBuildUsageCorruptDuplicateLosesToValidSibling(t *testing.T) {
 			af, bf := filepath.Join(dir, "a.jsonl"), filepath.Join(dir, "b.jsonl")
 			writeFile(t, af, tc.a+"\n", 0o644)
 			writeFile(t, bf, tc.b+"\n", 0o644)
-			idx := sessionIndex{canonical(dir): {
+			idx := sessionIndex{fs.Canonical(dir): {
 				{path: af, harness: tc.harness},
 				{path: bf, harness: tc.harness},
 			}}
@@ -246,7 +247,7 @@ func TestBuildUsageCorruptDuplicateLosesToValidSibling(t *testing.T) {
 // must still taint the total instead of reading as no usage.
 func TestBuildUsageAllUnreadableIsUnknown(t *testing.T) {
 	dir := t.TempDir()
-	idx := sessionIndex{canonical(dir): {
+	idx := sessionIndex{fs.Canonical(dir): {
 		{path: filepath.Join(dir, "missing.jsonl"), harness: piAgent.name},
 	}}
 	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
@@ -272,7 +273,7 @@ func TestBuildUsageDedupesTurnAcrossSessionFiles(t *testing.T) {
 	pathB := filepath.Join(dir, "b.jsonl")
 	writeFile(t, pathA, claudeUsageLine(`{"input_tokens":100000}`)+"\n", 0o644)
 	writeFile(t, pathB, claudeUsageLine(`{"input_tokens":100000}`)+"\n", 0o644)
-	idx := sessionIndex{canonical(dir): {
+	idx := sessionIndex{fs.Canonical(dir): {
 		{path: pathA, harness: claudeAgent.name},
 		{path: pathB, harness: claudeAgent.name},
 	}}
@@ -308,7 +309,7 @@ func TestBuildUsageDedupesProviderVariantTurns(t *testing.T) {
 			if order == "ba" {
 				refs[0], refs[1] = refs[1], refs[0]
 			}
-			u, err := buildUsageForTest(dir, sessionIndex{canonical(dir): refs}, nil, subscriptions{})
+			u, err := buildUsageForTest(dir, sessionIndex{fs.Canonical(dir): refs}, nil, subscriptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -378,7 +379,7 @@ func TestBuildUsageBadTimestampWarnsAndPartials(t *testing.T) {
 	writeFile(t, session, piUsageLine(1.5)+"\n"+bad+"\n", 0o644)
 	ws := workspace{
 		wts: []worktree{{Path: dir}},
-		idx: sessionIndex{canonical(dir): {{path: session, harness: piAgent.name}}},
+		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 	if got := strings.Count(errOut, warnPrefix); got != 1 {
@@ -403,7 +404,7 @@ func TestBuildUsageOversizedRecordWarnsAndPartials(t *testing.T) {
 	writeFile(t, session, big+"\n"+piUsageLine(1.5)+"\n", 0o644)
 	ws := workspace{
 		wts: []worktree{{Path: dir}},
-		idx: sessionIndex{canonical(dir): {{path: session, harness: piAgent.name}}},
+		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 	if !strings.Contains(errOut, "oversized") {
@@ -428,7 +429,7 @@ func TestBuildUsageOversizedUnbilledRecordDoesNotTaint(t *testing.T) {
 	writeFile(t, session, big+"\n"+piUsageLine(1.5)+"\n", 0o644)
 	ws := workspace{
 		wts: []worktree{{Path: dir}},
-		idx: sessionIndex{canonical(dir): {{path: session, harness: piAgent.name}}},
+		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 	if errOut != "" {
@@ -453,7 +454,7 @@ func TestBuildUsageProvenPiPlusEstimatedClaudeAsksNoOverageLegend(t *testing.T) 
 	claudePath := filepath.Join(dir, "c.jsonl")
 	writeFile(t, piPath, piProviderLine("openai-codex", 1)+"\n", 0o644)
 	writeFile(t, claudePath, claudeUsageLine(`{"input_tokens":1000,"cache_creation_input_tokens":100}`)+"\n", 0o644)
-	idx := sessionIndex{canonical(dir): {
+	idx := sessionIndex{fs.Canonical(dir): {
 		{path: piPath, harness: piAgent.name},
 		{path: claudePath, harness: claudeAgent.name},
 	}}
@@ -484,7 +485,7 @@ func TestLoadUsagePiOnlyNeedsNoRatesCatalog(t *testing.T) {
 	writeFile(t, path, piProviderLine("", 1.5)+"\n", 0o644)
 	ws := workspace{
 		wts: []worktree{{Path: dir}},
-		idx: sessionIndex{canonical(dir): {{path: path, harness: piAgent.name}}},
+		idx: sessionIndex{fs.Canonical(dir): {{path: path, harness: piAgent.name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 	if strings.Contains(errOut, "claude cost unavailable") {
@@ -748,7 +749,7 @@ func TestBuildUsageCorruptTierLosesToValidTierSibling(t *testing.T) {
 	af, bf := filepath.Join(dir, "a.jsonl"), filepath.Join(dir, "b.jsonl")
 	writeFile(t, af, piTierLine(-1)+"\n", 0o644)
 	writeFile(t, bf, piTierLine(1)+"\n", 0o644)
-	idx := sessionIndex{canonical(dir): {
+	idx := sessionIndex{fs.Canonical(dir): {
 		{path: af, harness: piAgent.name},
 		{path: bf, harness: piAgent.name},
 	}}
@@ -819,7 +820,7 @@ func TestPiUsageTailLossKeepsCompletedRecords(t *testing.T) {
 	cut := "\n" + `{"type":"message","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"hel`
 	p := filepath.Join(dir, "s.jsonl")
 	writeFile(t, p, good+cut, 0o644)
-	idx := sessionIndex{canonical(dir): {{path: p, harness: piAgent.name}}}
+	idx := sessionIndex{fs.Canonical(dir): {{path: p, harness: piAgent.name}}}
 	u, err := buildUsageForTest(dir, idx, nil, loadSubscriptions(false))
 	if err == nil {
 		t.Fatal("tail loss must still disclose the dropped record")
@@ -846,7 +847,7 @@ func TestPiUsageTailLossKeepsCompletedRecords(t *testing.T) {
 // keeps completed records; a file-open failure keeps today's whole-session drop.
 func TestPiUsageOpenFailureStillDropsSession(t *testing.T) {
 	dir := t.TempDir()
-	idx := sessionIndex{canonical(dir): {{path: filepath.Join(dir, "missing.jsonl"), harness: piAgent.name}}}
+	idx := sessionIndex{fs.Canonical(dir): {{path: filepath.Join(dir, "missing.jsonl"), harness: piAgent.name}}}
 	u, err := buildUsageForTest(dir, idx, nil, loadSubscriptions(false))
 	if err == nil {
 		t.Fatal("open failure must surface an error")

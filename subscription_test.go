@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
 )
 
 // subscription_test.go — the subscription proof and its two-price display. Every
@@ -35,7 +36,7 @@ func piUsageWorktree(t *testing.T, sessions ...string) worktreeUsage {
 		writeFile(t, path, body, 0o644)
 		refs = append(refs, sessionRef{path: path, harness: piAgent.name})
 	}
-	u, err := buildUsageForTest(dir, sessionIndex{canonical(dir): refs}, nil, loadSubscriptions(false))
+	u, err := buildUsageForTest(dir, sessionIndex{fs.Canonical(dir): refs}, nil, loadSubscriptions(false))
 	if err != nil {
 		t.Fatalf("buildUsageForTest: %v", err)
 	}
@@ -1163,7 +1164,7 @@ func TestClaudeAccountOversizedWarns(t *testing.T) {
 		t.Fatal(err)
 	}
 	subs := loadSubscriptions(true)
-	if subs.claude || !errors.Is(subs.claudeErr, errFileTooLarge) {
+	if subs.claude || !errors.Is(subs.claudeErr, fs.ErrFileTooLarge) {
 		t.Fatalf("proof = %v, err = %v; want no proof and errFileTooLarge", subs.claude, subs.claudeErr)
 	}
 	dir, idx := claudeWorktreeDir(t)
@@ -1325,7 +1326,7 @@ func TestUsageReportCarriesWorktreeWarnings(t *testing.T) {
 		t.Fatalf("seed settings directory: %v", err)
 	}
 	parts := partitionSessions([]worktree{{Path: dir}}, idx)
-	u, warnings, err := buildUsageSessionsReport(dir, parts[canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), nil)
+	u, warnings, err := buildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), nil)
 	if err != nil {
 		t.Fatalf("buildUsageForReport: %v", err)
 	}

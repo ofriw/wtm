@@ -1,9 +1,9 @@
 //go:build !darwin && !linux && !windows
 
-package main
+package fs
 
 import "time"
 
-// fileBirthTime reports no creation mark on platforms without a reliable birth
+// FileBirthTime reports no creation mark on platforms without a reliable birth
 // time, so AGE reads "-" instead of guessing from mtime.
-func fileBirthTime(string) time.Time { return time.Time{} }
+func FileBirthTime(string) time.Time { return time.Time{} }

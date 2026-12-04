@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 // temp_test.go — Tier-1 contracts for temp.go: TTL parsing, the idle-window
@@ -48,11 +50,11 @@ func seedTempRecord(t *testing.T, path, branch, ttl string, createdAt time.Time)
 	t.Helper()
 	rec := tempRecord{CreatedAt: createdAt, TTL: ttl, Branch: branch}
 	var err error
-	if _, gitErr := gitPrivateDir(path); gitErr == nil {
-		_, err = addTempRecord(canonical(path), rec)
+	if _, gitErr := git.GitPrivateDir(path); gitErr == nil {
+		_, err = addTempRecord(fs.Canonical(path), rec)
 	} else {
 		rec.Identity = fixtureTempIdentity
-		err = storeTempFixture(canonical(path), rec)
+		err = storeTempFixture(fs.Canonical(path), rec)
 	}
 	if err != nil {
 		t.Fatalf("seedTempRecord(%q): %v", path, err)
@@ -293,10 +295,10 @@ func TestReconcileTempStore(t *testing.T) {
 		t.Fatalf("reconcileTempStore: %v", err)
 	}
 	store := mustReadTempStore(t)
-	if _, ok := store[canonical(gone)]; ok {
+	if _, ok := store[fs.Canonical(gone)]; ok {
 		t.Fatalf("missing checkout survived reconcile: %+v", store)
 	}
-	if _, ok := store[canonical(keep)]; !ok {
+	if _, ok := store[fs.Canonical(keep)]; !ok {
 		t.Fatalf("existing checkout dropped by reconcile: %+v", store)
 	}
 }
@@ -307,7 +309,7 @@ func TestReconcileDropsNonCanonicalKeys(t *testing.T) {
 	sandbox(t)
 	keep := initRepo(t, "tmp/keep")
 	seedTempRecord(t, keep, "tmp/keep", "1h", tempTestTime)
-	stale := canonical(keep) + string(os.PathSeparator) + "."
+	stale := fs.Canonical(keep) + string(os.PathSeparator) + "."
 	if err := storeTempFixture(stale, fixtureRecord("tmp/keep")); err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +320,7 @@ func TestReconcileDropsNonCanonicalKeys(t *testing.T) {
 	if _, ok := store[stale]; ok {
 		t.Fatalf("non-canonical key survived reconcile: %+v", store)
 	}
-	if _, ok := store[canonical(keep)]; !ok {
+	if _, ok := store[fs.Canonical(keep)]; !ok {
 		t.Fatalf("canonical record dropped by reconcile: %+v", store)
 	}
 }
@@ -344,8 +346,8 @@ func TestPromoteMissingCheckoutClearsStaleRecord(t *testing.T) {
 // Malformed records must not become proven absence during mutation.
 func TestDecodeTempStoreRejectsInvalidEntry(t *testing.T) {
 	sandbox(t)
-	good := canonical(filepath.Join(t.TempDir(), "good"))
-	bad := canonical(filepath.Join(t.TempDir(), "bad"))
+	good := fs.Canonical(filepath.Join(t.TempDir(), "good"))
+	bad := fs.Canonical(filepath.Join(t.TempDir(), "bad"))
 	data, err := json.Marshal(tempStore{
 		good: {CreatedAt: tempTestTime, TTL: "1h", Branch: "tmp/good", Identity: fixtureTempIdentity},
 		bad:  {CreatedAt: tempTestTime, TTL: "bogus", Branch: "tmp/bad", Identity: fixtureTempIdentity},

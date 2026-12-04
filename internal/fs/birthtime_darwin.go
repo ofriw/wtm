@@ -1,6 +1,6 @@
 //go:build darwin
 
-package main
+package fs
 
 import (
 	"os"
@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// fileBirthTime reports the filesystem creation time. Darwin records it in
+// FileBirthTime reports the filesystem creation time. Darwin records it in
 // Stat_t.Birthtimespec; a path that cannot be stat'ed has no mark.
-func fileBirthTime(path string) time.Time {
+func FileBirthTime(path string) time.Time {
 	info, err := os.Stat(path)
 	if err != nil {
 		return time.Time{}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"wtm/internal/fs"
 )
 
 // Promotion removes registry permission and private Git identity metadata.
@@ -76,7 +77,7 @@ func explainPromoteMiss(root string, wts []worktree, branch string, cause error)
 
 func printPromoteResult(g *globals, res promoteResult) error {
 	if g.json {
-		return printJSON(res)
+		return fs.PrintJSON(res)
 	}
 	verb := "promoted"
 	if !res.Promoted {

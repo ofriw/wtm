@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"wtm/internal/fs"
+
 	"golang.org/x/sys/unix"
 )
 
@@ -32,7 +34,7 @@ func assertRefusedQuickly(t *testing.T, read func() error) {
 	go func() { done <- read() }()
 	select {
 	case err := <-done:
-		if !errors.Is(err, errNotRegularFile) {
+		if !errors.Is(err, fs.ErrNotRegularFile) {
 			t.Fatalf("read = %v, want errNotRegularFile", err)
 		}
 	case <-time.After(2 * time.Second):
@@ -44,7 +46,7 @@ func TestReadControlFileRejectsFIFO(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	mkfifo(t, path)
 	assertRefusedQuickly(t, func() error {
-		_, err := readControlFile(path)
+		_, err := fs.ReadControlFile(path)
 		return err
 	})
 }
@@ -58,7 +60,7 @@ func TestReadControlFileRejectsSymlinkToFIFO(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRefusedQuickly(t, func() error {
-		_, err := readControlFile(link)
+		_, err := fs.ReadControlFile(link)
 		return err
 	})
 }
@@ -101,7 +103,7 @@ func TestReadControlFileAllowsSymlinkToRegularFile(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	b, err := readControlFile(link)
+	b, err := fs.ReadControlFile(link)
 	if err != nil || string(b) != `{"ok":true}` {
 		t.Fatalf("symlinked control file = (%q, %v), want the target body", b, err)
 	}
@@ -115,7 +117,7 @@ func TestReadControlFileRejectsSymlinkToDevice(t *testing.T) {
 	}
 	// A device opens cleanly, so only a check on the handle can refuse it.
 	assertRefusedQuickly(t, func() error {
-		_, err := readControlFile(link)
+		_, err := fs.ReadControlFile(link)
 		return err
 	})
 }
@@ -131,7 +133,7 @@ func TestReadControlFileRefusesFIFODespiteWriter(t *testing.T) {
 	}
 	defer func() { _ = writer.Close() }()
 	assertRefusedQuickly(t, func() error {
-		_, err := readControlFile(path)
+		_, err := fs.ReadControlFile(path)
 		return err
 	})
 }
@@ -177,13 +179,13 @@ func TestValidMCPConfigRejectsFIFO(t *testing.T) {
 func TestReadControlFileCapsSymlinkTarget(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.json")
-	writeFile(t, target, strings.Repeat("a", maxControlFileBytes+1), 0o600)
+	writeFile(t, target, strings.Repeat("a", fs.MaxControlFileBytes+1), 0o600)
 	link := filepath.Join(dir, "settings.json")
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	_, err := readControlFile(link)
-	if !errors.Is(err, errFileTooLarge) {
+	_, err := fs.ReadControlFile(link)
+	if !errors.Is(err, fs.ErrFileTooLarge) {
 		t.Fatalf("oversized symlink target = %v, want errFileTooLarge", err)
 	}
 }
@@ -233,8 +235,8 @@ func TestControlStoresRejectOversizedFile(t *testing.T) {
 	for _, tc := range controlStores() {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(wtmHome(t), tc.file)
-			writeFile(t, path, strings.Repeat("a", maxControlFileBytes+1), 0o600)
-			if err := tc.read(); !errors.Is(err, errFileTooLarge) {
+			writeFile(t, path, strings.Repeat("a", fs.MaxControlFileBytes+1), 0o600)
+			if err := tc.read(); !errors.Is(err, fs.ErrFileTooLarge) {
 				t.Fatalf("%s = %v, want errFileTooLarge", tc.file, err)
 			}
 		})

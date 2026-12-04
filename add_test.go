@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 // add_test.go — Tier-1 contracts for add.go. Fixtures that exercise indexing
@@ -42,7 +44,7 @@ func addResultOf(t *testing.T, g *globals, args ...string) addResult {
 // addTarget is the derived sibling directory for a branch: the project prefix
 // is the main worktree's directory name (initRepo names it "repo").
 func addTarget(repo, branch string) string {
-	return canonical(filepath.Join(filepath.Dir(repo), "repo-"+slugify(branch)))
+	return fs.Canonical(filepath.Join(filepath.Dir(repo), "repo-"+slugify(branch)))
 }
 
 // TestIndexSeedSkipsWithoutChunkHound pins ChunkHound's optionality: a binary
@@ -114,13 +116,13 @@ func TestAddDefaults(t *testing.T) {
 	if res.Base != "refs/heads/main" {
 		t.Fatalf("base = %q, want refs/heads/main", res.Base)
 	}
-	if res.Source != canonical(repo) {
-		t.Fatalf("source = %q, want %q", res.Source, canonical(repo))
+	if res.Source != fs.Canonical(repo) {
+		t.Fatalf("source = %q, want %q", res.Source, fs.Canonical(repo))
 	}
 	if res.Indexed {
 		t.Fatal("--no-index must report Indexed=false")
 	}
-	if !exists(filepath.Join(target, ".git")) || !refExists(repo, "refs/heads/feature-x") {
+	if !fs.Exists(filepath.Join(target, ".git")) || !git.RefExists(repo, "refs/heads/feature-x") {
 		t.Fatal("worktree checkout and branch must both exist")
 	}
 }
@@ -140,7 +142,7 @@ func TestAddNormalizesBranch(t *testing.T) {
 			if res.Branch != tc.branch || res.Path != target {
 				t.Fatalf("normalize %q = branch %q path %q, want %q %q", tc.in, res.Branch, res.Path, tc.branch, target)
 			}
-			if !refExists(repo, "refs/heads/"+tc.branch) {
+			if !git.RefExists(repo, "refs/heads/"+tc.branch) {
 				t.Fatalf("branch %q not created", tc.branch)
 			}
 		})
@@ -209,7 +211,7 @@ func TestAddStartPointInvalidUsesUsageInBothModes(t *testing.T) {
 			if !isUsage(err) || !strings.Contains(err.Error(), "is not a commit") {
 				t.Fatalf("add %s bad start-point = %v, want a usage refusal", tc.name, err)
 			}
-			if exists(addTarget(repo, tc.branch)) || refExists(repo, "refs/heads/"+tc.branch) != tc.attach {
+			if fs.Exists(addTarget(repo, tc.branch)) || git.RefExists(repo, "refs/heads/"+tc.branch) != tc.attach {
 				t.Fatal("rejected start-point must write nothing")
 			}
 		})
@@ -219,7 +221,7 @@ func TestAddStartPointInvalidUsesUsageInBothModes(t *testing.T) {
 func TestAddFromSource(t *testing.T) {
 	sandbox(t)
 	repo := addTestRepo(t)
-	src := canonical(filepath.Join(filepath.Dir(repo), "src"))
+	src := fs.Canonical(filepath.Join(filepath.Dir(repo), "src"))
 	gitWorktreeAdd(t, repo, src, "src-branch", "refs/heads/main")
 	writeFile(t, filepath.Join(src, chunkhoundConfigFile), `{"src":true}`, 0o644)
 	target := addTarget(repo, "wt-from")
@@ -240,7 +242,7 @@ func TestAddFromSource(t *testing.T) {
 func TestAddSeedsFromStartPointWorktree(t *testing.T) {
 	sandbox(t)
 	repo := addTestRepo(t)
-	base := canonical(filepath.Join(filepath.Dir(repo), "wt-base"))
+	base := fs.Canonical(filepath.Join(filepath.Dir(repo), "wt-base"))
 	gitWorktreeAdd(t, repo, base, "base-branch", "refs/heads/main")
 	writeFile(t, filepath.Join(base, chunkhoundConfigFile), `{"from":"base"}`, 0o644)
 
@@ -269,8 +271,8 @@ func TestAddStartPointWithoutWorktreeWarns(t *testing.T) {
 	errOut := captureStderr(t, func() {
 		res = addResultOf(t, &globals{root: repo}, "wt-fallback", "refs/heads/topic", "--no-index")
 	})
-	if res.Source != canonical(repo) {
-		t.Fatalf("source = %q, want main worktree fallback %q", res.Source, canonical(repo))
+	if res.Source != fs.Canonical(repo) {
+		t.Fatalf("source = %q, want main worktree fallback %q", res.Source, fs.Canonical(repo))
 	}
 	if !strings.Contains(errOut, "no usable worktree for refs/heads/topic") {
 		t.Fatalf("fallback must be disclosed, got stderr %q", errOut)
@@ -290,8 +292,8 @@ func TestAddAttachFallbackWarnsWithoutReembed(t *testing.T) {
 	errOut := captureStderr(t, func() {
 		res = addResultOf(t, &globals{root: repo}, "feature/attach", "--no-index")
 	})
-	if res.Source != canonical(repo) {
-		t.Fatalf("source = %q, want main worktree %q", res.Source, canonical(repo))
+	if res.Source != fs.Canonical(repo) {
+		t.Fatalf("source = %q, want main worktree %q", res.Source, fs.Canonical(repo))
 	}
 	if !strings.Contains(errOut, "branch refs/heads/feature/attach is not checked out") {
 		t.Fatalf("attach fallback must name the branch ref, got %q", errOut)
@@ -412,8 +414,8 @@ func TestAddAttachEqualTreeDoesNotClaimStaleIndex(t *testing.T) {
 // over a differing tree claims staleness.
 func TestWarnSeedSourceText(t *testing.T) {
 	src := t.TempDir()
-	fallback := "no usable worktree for refs/heads/x; seeding from " + canonical(src)
-	attach := "branch refs/heads/x is not checked out; seeding from " + canonical(src)
+	fallback := "no usable worktree for refs/heads/x; seeding from " + fs.Canonical(src)
+	attach := "branch refs/heads/x is not checked out; seeding from " + fs.Canonical(src)
 	stale := "; the copied ChunkHound index is stale: indexing was skipped"
 	cases := []struct {
 		name    string
@@ -485,7 +487,7 @@ func TestAddFromMissing(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("add --from missing = %v, want not-found error", err)
 	}
-	if exists(target) {
+	if fs.Exists(target) {
 		t.Fatalf("missing --from must not create %s", target)
 	}
 }
@@ -495,10 +497,10 @@ func TestAddNoTrack(t *testing.T) {
 	repo := addTestRepo(t)
 	target := addTarget(repo, "wt-notrack")
 	res := addResultOf(t, &globals{root: repo}, "wt-notrack", "--no-index")
-	if _, err := git(target, "rev-parse", "--abbrev-ref", "@{upstream}"); err == nil {
+	if _, err := git.Git(target, "rev-parse", "--abbrev-ref", "@{upstream}"); err == nil {
 		t.Fatal("--no-track must leave no upstream")
 	}
-	if _, err := git(target, "config", "--get", "branch."+res.Branch+".remote"); err == nil {
+	if _, err := git.Git(target, "config", "--get", "branch."+res.Branch+".remote"); err == nil {
 		t.Fatal("--no-track must leave no branch remote config")
 	}
 }
@@ -506,21 +508,21 @@ func TestAddNoTrack(t *testing.T) {
 func TestAddExistingPathFails(t *testing.T) {
 	sandbox(t)
 	repo := addTestRepo(t)
-	target := canonical(filepath.Join(filepath.Dir(repo), "taken"))
+	target := fs.Canonical(filepath.Join(filepath.Dir(repo), "taken"))
 	writeFile(t, filepath.Join(target, "keep.txt"), "keep", 0o644)
 	err := addWorktree(&globals{root: repo}, "taken", addOptions{path: target, noIndex: true})
 	if err == nil {
 		t.Fatal("add into an existing non-empty path must fail")
 	}
-	if !exists(filepath.Join(target, "keep.txt")) {
+	if !fs.Exists(filepath.Join(target, "keep.txt")) {
 		t.Fatal("existing target content must survive")
 	}
-	if wts, err := worktrees(repo); err != nil || len(wts) != 1 {
+	if wts, err := git.Worktrees(repo); err != nil || len(wts) != 1 {
 		t.Fatalf("failed add must leave only the main worktree, got %v (err %v)", wts, err)
 	}
 	// WHY: git creates the branch ref BEFORE validating the path, so a failed
 	// add leaves a dangling branch that add.go does not roll back. Pin reality.
-	if !refExists(repo, "refs/heads/taken") {
+	if !git.RefExists(repo, "refs/heads/taken") {
 		t.Fatal("git is expected to create the branch before failing on the path")
 	}
 }
@@ -529,7 +531,7 @@ func TestAddExistingPathFails(t *testing.T) {
 func TestAddPathOverride(t *testing.T) {
 	sandbox(t)
 	repo := addTestRepo(t)
-	target := canonical(filepath.Join(filepath.Dir(repo), "custom-dir"))
+	target := fs.Canonical(filepath.Join(filepath.Dir(repo), "custom-dir"))
 	res := addResultOf(t, &globals{root: repo}, "feature/override", "--path", target, "--no-index")
 	if res.Path != target || res.Branch != "feature/override" {
 		t.Fatalf("path/branch = (%q,%q), want (%q,feature/override)", res.Path, res.Branch, target)
@@ -546,7 +548,7 @@ func TestAddRefusesNestedPath(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "refusing to create a worktree inside") {
 		t.Fatalf("nested add = %v, want refusal", err)
 	}
-	if exists(nested) {
+	if fs.Exists(nested) {
 		t.Fatal("nested worktree must not be created")
 	}
 }
@@ -588,18 +590,18 @@ func TestAddAttachesExistingBranch(t *testing.T) {
 	if got := mustGit(t, target, "rev-parse", "--abbrev-ref", "HEAD"); got != "feature/attach" {
 		t.Fatalf("checkout is not on the existing branch: %q", got)
 	}
-	if !exists(filepath.Join(target, ".mcp.json")) {
+	if !fs.Exists(filepath.Join(target, ".mcp.json")) {
 		t.Fatal("attach must seed the agent harness like a new branch")
 	}
-	if !exists(filepath.Join(target, "attach.txt")) {
+	if !fs.Exists(filepath.Join(target, "attach.txt")) {
 		t.Fatal("attach must check out the branch tree")
 	}
 	// Attachment must write no branch config: the upstream survives because
 	// worktree add runs without -b/--track.
-	if got, err := git(repo, "config", "--get", "branch.feature/attach.remote"); err != nil || got != "origin" {
+	if got, err := git.Git(repo, "config", "--get", "branch.feature/attach.remote"); err != nil || got != "origin" {
 		t.Fatalf("upstream remote = (%q,%v), want origin", got, err)
 	}
-	if got, err := git(repo, "config", "--get", "branch.feature/attach.merge"); err != nil || got != "refs/heads/feature/attach" {
+	if got, err := git.Git(repo, "config", "--get", "branch.feature/attach.merge"); err != nil || got != "refs/heads/feature/attach" {
 		t.Fatalf("upstream merge = (%q,%v), want refs/heads/feature/attach", got, err)
 	}
 }
@@ -608,7 +610,7 @@ func TestAddAttachesExistingBranch(t *testing.T) {
 func TestAddAttachRejectsCheckedOutBranch(t *testing.T) {
 	sandbox(t)
 	repo := addTestRepo(t)
-	busy := canonical(filepath.Join(filepath.Dir(repo), "busy"))
+	busy := fs.Canonical(filepath.Join(filepath.Dir(repo), "busy"))
 	gitWorktreeAdd(t, repo, busy, "feature/busy", "refs/heads/main")
 
 	err := addWorktree(&globals{root: repo}, "feature/busy", addOptions{noIndex: true})
@@ -618,7 +620,7 @@ func TestAddAttachRejectsCheckedOutBranch(t *testing.T) {
 	if err := addWorktree(&globals{root: repo}, "main", addOptions{noIndex: true}); err == nil || isUsage(err) || !strings.Contains(err.Error(), "at the main worktree") {
 		t.Fatalf("add on the main worktree's branch = %v, want non-usage main-worktree guidance", err)
 	}
-	if exists(addTarget(repo, "feature/busy")) {
+	if fs.Exists(addTarget(repo, "feature/busy")) {
 		t.Fatal("rejected attach must not create a checkout")
 	}
 }
@@ -666,7 +668,7 @@ func TestAddAttachStartPoint(t *testing.T) {
 			if got := mustGit(t, repo, "rev-parse", "refs/heads/feature/attach"); got != tip {
 				t.Fatalf("branch moved to %s, want %s", got, tip)
 			}
-			if exists(addTarget(repo, "feature/attach")) {
+			if fs.Exists(addTarget(repo, "feature/attach")) {
 				t.Fatal("rejected attach must not create a checkout")
 			}
 		})
@@ -677,19 +679,19 @@ func TestAddAttachStartPoint(t *testing.T) {
 func TestAddAttachRejectsOccupiedPath(t *testing.T) {
 	sandbox(t)
 	repo, tip := attachRepo(t)
-	target := canonical(filepath.Join(filepath.Dir(repo), "taken-attach"))
+	target := fs.Canonical(filepath.Join(filepath.Dir(repo), "taken-attach"))
 	writeFile(t, filepath.Join(target, "keep.txt"), "keep", 0o644)
 
 	if err := addWorktree(&globals{root: repo}, "feature/attach", addOptions{path: target, noIndex: true}); err == nil {
 		t.Fatal("attach into an occupied path must fail")
 	}
-	if !exists(filepath.Join(target, "keep.txt")) {
+	if !fs.Exists(filepath.Join(target, "keep.txt")) {
 		t.Fatal("occupied path content must survive")
 	}
 	if got := mustGit(t, repo, "rev-parse", "refs/heads/feature/attach"); got != tip {
 		t.Fatalf("branch moved to %s, want %s", got, tip)
 	}
-	if wts, err := worktrees(repo); err != nil || len(wts) != 1 {
+	if wts, err := git.Worktrees(repo); err != nil || len(wts) != 1 {
 		t.Fatalf("failed attach must leave only the main worktree, got %v (err %v)", wts, err)
 	}
 }
@@ -722,13 +724,13 @@ func TestRollbackAddBranchOwnership(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := addTestRepo(t)
-			path := canonical(filepath.Join(filepath.Dir(repo), "wt"))
+			path := fs.Canonical(filepath.Join(filepath.Dir(repo), "wt"))
 			gitWorktreeAdd(t, repo, path, "feature/keep", "refs/heads/main")
 			err := rollbackAdd(repo, path, "feature/keep", tc.attached, errors.New("seed failed"))
-			if err == nil || exists(path) {
+			if err == nil || fs.Exists(path) {
 				t.Fatalf("rollback = %v, want the seed error with a removed checkout", err)
 			}
-			if kept := refExists(repo, "refs/heads/feature/keep"); kept != tc.attached {
+			if kept := git.RefExists(repo, "refs/heads/feature/keep"); kept != tc.attached {
 				t.Fatalf("branch survived = %v, want %v", kept, tc.attached)
 			}
 			if tc.attached && !strings.Contains(err.Error(), "left untouched") {
@@ -813,7 +815,7 @@ func TestAddTempRefusesExistingBranch(t *testing.T) {
 		if err == nil || isUsage(err) || !strings.Contains(err.Error(), "refusing --temp for existing branch") {
 			t.Fatalf("cmdAdd(%v) = %v, want a non-usage temp refusal", args, err)
 		}
-		if exists(target) {
+		if fs.Exists(target) {
 			t.Fatalf("refused temp add created %s", target)
 		}
 	}
@@ -874,7 +876,7 @@ func TestAttachedTempBranchIsPermanent(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if !exists(res.Path) || !refExists(repo, "refs/heads/tmp/keep") {
+	if !fs.Exists(res.Path) || !git.RefExists(repo, "refs/heads/tmp/keep") {
 		t.Fatal("gc collected an attached tmp/ branch that must be permanent")
 	}
 }
@@ -963,10 +965,10 @@ func TestSeedBadRootGuardKeepsPartialWorktree(t *testing.T) {
 	if !strings.Contains(err.Error(), "partial worktree kept") {
 		t.Fatalf("error = %v, want the partial-worktree-kept contract", err)
 	}
-	if !exists(target) {
+	if !fs.Exists(target) {
 		t.Fatalf("dirty partial worktree must be kept: %s", target)
 	}
-	if !refExists(repo, "refs/heads/wt-badguard") {
+	if !git.RefExists(repo, "refs/heads/wt-badguard") {
 		t.Fatal("branch must remain after a kept partial worktree")
 	}
 }
@@ -1024,13 +1026,13 @@ func TestAddDerivedTargetRefusesNesting(t *testing.T) {
 	sandbox(t)
 	repo := initRepo(t, "main")
 	gitTestCommit(t, repo)
-	outer := canonical(filepath.Join(filepath.Dir(repo), "outer"))
+	outer := fs.Canonical(filepath.Join(filepath.Dir(repo), "outer"))
 	gitWorktreeAdd(t, repo, outer, "outer", "refs/heads/main")
-	nested := canonical(filepath.Join(outer, "nested"))
+	nested := fs.Canonical(filepath.Join(outer, "nested"))
 	gitWorktreeAdd(t, repo, nested, "nested", "refs/heads/main")
 	t.Chdir(nested)
 
-	wts, err := worktrees(repo)
+	wts, err := git.Worktrees(repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1059,7 +1061,7 @@ func linkedMainFixture(t *testing.T) (repo, linked string) {
 	repo = initRepo(t, "work")
 	gitTestCommit(t, repo)
 	gitTestBranch(t, repo, "main")
-	linked = canonical(filepath.Join(filepath.Dir(repo), "wt-main"))
+	linked = fs.Canonical(filepath.Join(filepath.Dir(repo), "wt-main"))
 	mustGit(t, repo, "worktree", "add", "-q", linked, "main")
 	writeFile(t, filepath.Join(linked, chunkhoundConfigFile), `{"from":"main-linked"}`, 0o644)
 	return repo, linked
@@ -1074,7 +1076,7 @@ func advanceWorktree(t *testing.T, dir, name, content, msg string) {
 
 func assertAddSeed(t *testing.T, res addResult, base, src, marker string) {
 	t.Helper()
-	if res.Base != base || canonical(res.Source) != canonical(src) {
+	if res.Base != base || fs.Canonical(res.Source) != fs.Canonical(src) {
 		t.Fatalf("seed = (%q,%q), want (%q,%q)", res.Base, res.Source, base, src)
 	}
 	b, err := os.ReadFile(filepath.Join(res.Path, chunkhoundConfigFile))
@@ -1168,7 +1170,7 @@ func TestAddDefaultSourceFollowsCheckedOutDefaultBranch(t *testing.T) {
 		repo, linked := linkedMainFixture(t)
 		gitTestRemoteHead(t, repo, "origin", "main")
 		advanceWorktree(t, linked, "local.txt", "local", "local main")
-		from := canonical(filepath.Join(filepath.Dir(repo), "from-src"))
+		from := fs.Canonical(filepath.Join(filepath.Dir(repo), "from-src"))
 		if err := os.MkdirAll(from, 0o755); err != nil {
 			t.Fatal(err)
 		}

@@ -13,6 +13,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // testutil_test.go — hermetic fixtures shared by every Tier-1/Tier-3 test.
@@ -21,7 +24,7 @@ import (
 // (t.Setenv/t.Chdir forbid it).
 
 // testGitDate pins commit identity/time so worktreeLastUsed is reproducible.
-const testGitDate = "2020-01-01T00:00:00+00:00"
+const testGitDate = testutil.GitTestDate
 
 var (
 	wtmBinPath  string
@@ -69,14 +72,9 @@ func buildWTM(t *testing.T) string {
 	return wtmBinPath
 }
 
-// mustGit runs git through the production wrapper and fails the test on error.
 func mustGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := git(dir, args...)
-	if err != nil {
-		t.Fatalf("git %s: %v", strings.Join(args, " "), err)
-	}
-	return out
+	return testutil.MustGit(t, dir, args...)
 }
 
 // gitWorktrees returns git's worktree listing with all paths normalized to
@@ -93,7 +91,7 @@ func gitWorktrees(t *testing.T, repo string) string {
 func worktreeListed(t *testing.T, repo, wt string) (bool, string) {
 	t.Helper()
 	list := gitWorktrees(t, repo)
-	return strings.Contains(list, filepath.ToSlash(canonical(wt))), list
+	return strings.Contains(list, filepath.ToSlash(fs.Canonical(wt))), list
 }
 
 // assertWorktreeListed asserts that git worktree list registers wt.
@@ -118,7 +116,7 @@ func assertWorktreeNotListed(t *testing.T, repo, wt string) {
 // use one separator spelling: git emits forward slashes on Windows, while
 // t.TempDir paths use backslashes.
 func mentionsPath(text, path string) bool {
-	return strings.Contains(filepath.ToSlash(text), filepath.ToSlash(canonical(path)))
+	return strings.Contains(filepath.ToSlash(text), filepath.ToSlash(fs.Canonical(path)))
 }
 
 // assertErrorNamesPath pins that err names path.
@@ -142,41 +140,44 @@ func setHomeEnv(t *testing.T, home string) {
 	}
 }
 
-// initRepo creates a repo named "repo" inside a per-test temp dir so sibling
-// worktrees live under the same cleaned-up tree.
 func initRepo(t *testing.T, branch string) string {
 	t.Helper()
-	t.Setenv("GIT_AUTHOR_NAME", "wtm")
-	t.Setenv("GIT_AUTHOR_EMAIL", "wtm@example.com")
-	t.Setenv("GIT_COMMITTER_NAME", "wtm")
-	t.Setenv("GIT_COMMITTER_EMAIL", "wtm@example.com")
-	t.Setenv("GIT_AUTHOR_DATE", testGitDate)
-	t.Setenv("GIT_COMMITTER_DATE", testGitDate)
-	// Neutralize host git config so user/system state cannot leak into assertions.
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "empty-gitconfig"))
-	repo := filepath.Join(t.TempDir(), "repo")
-	if err := os.MkdirAll(repo, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	mustGit(t, repo, "init", "-q", "-b", branch)
-	mustGit(t, repo, "config", "user.name", "wtm")
-	mustGit(t, repo, "config", "user.email", "wtm@example.com")
-	mustGit(t, repo, "config", "core.autocrlf", "false")
-	mustGit(t, repo, "config", "core.filemode", "false")
-	mustGit(t, repo, "config", "commit.gpgsign", "false")
-	return repo
+	return testutil.InitRepo(t, branch)
 }
 
 func gitCommit(t *testing.T, repo, msg string, paths ...string) {
 	t.Helper()
-	mustGit(t, repo, append([]string{"add", "--"}, paths...)...)
-	mustGit(t, repo, "commit", "-q", "-m", msg)
+	testutil.GitCommit(t, repo, msg, paths...)
 }
 
 func gitWorktreeAdd(t *testing.T, repo, path, branch, start string) {
 	t.Helper()
-	mustGit(t, repo, "worktree", "add", "-b", branch, path, start)
+	testutil.GitWorktreeAdd(t, repo, path, branch, start)
+}
+
+func gitTestCommit(t *testing.T, repo string) {
+	t.Helper()
+	testutil.GitTestCommit(t, repo)
+}
+
+func gitTestBranch(t *testing.T, repo, branch string) {
+	t.Helper()
+	testutil.GitTestBranch(t, repo, branch)
+}
+
+func gitTestRemoteHead(t *testing.T, repo, remote, branch string) {
+	t.Helper()
+	testutil.GitTestRemoteHead(t, repo, remote, branch)
+}
+
+func gitTestUpstreamFixture(t *testing.T) (repo, origin string) {
+	t.Helper()
+	return testutil.GitTestUpstreamFixture(t)
+}
+
+func remoteHasBranch(t *testing.T, workDir, remote, branch string) bool {
+	t.Helper()
+	return testutil.RemoteHasBranch(t, workDir, remote, branch)
 }
 
 type sandboxEnv struct {
@@ -237,12 +238,7 @@ func setTTL(t *testing.T, ttl string) {
 
 func writeFile(t *testing.T, path, content string, mode os.FileMode) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), mode); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, path, content, mode)
 }
 
 // mkSession writes a Pi session header pointing at wtPath and pins its mtime.

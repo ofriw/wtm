@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"time"
+	"wtm/internal/fs"
 )
 
 // status_json.go — the status machine contract: the JSON shape, its optional
@@ -118,7 +119,7 @@ func printStatusJSON(wts []worktree, now time.Time, ttl time.Duration, current s
 	for _, w := range wts {
 		out = append(out, jsonWorktreeFrom(w, now, ttl, active, current))
 	}
-	return printJSON(out)
+	return fs.PrintJSON(out)
 }
 
 // jsonWorktreeFrom projects one worktree into the machine contract.

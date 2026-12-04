@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"testing"
+	"wtm/internal/fs"
 )
 
 // Permanent cleanup consumes discovery's ownership index without a second scan.
@@ -24,11 +25,11 @@ func TestGCCleanupReusesDiscoverySessionIndex(t *testing.T) {
 func assertIndexedCleanupPaths(t *testing.T, removed []string, retained string) {
 	t.Helper()
 	for _, path := range removed {
-		if exists(path) {
+		if fs.Exists(path) {
 			t.Fatalf("cleanup retained %s", path)
 		}
 	}
-	if !exists(retained) {
+	if !fs.Exists(retained) {
 		t.Fatal("cleanup removed unverified session")
 	}
 }

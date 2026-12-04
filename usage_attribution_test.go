@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
 )
 
 // usage_attribution_test.go — a session belongs to the worktree that contains
@@ -25,11 +26,11 @@ func refPaths(refs []sessionRef) []string {
 
 func TestSessionsUnderIncludesAllDescendants(t *testing.T) {
 	base := t.TempDir()
-	root := canonical(filepath.Join(base, "repo"))
-	sub := canonical(filepath.Join(root, "website"))
-	nested := canonical(filepath.Join(root, "nested"))
-	deep := canonical(filepath.Join(nested, "deep"))
-	other := canonical(filepath.Join(base, "other"))
+	root := fs.Canonical(filepath.Join(base, "repo"))
+	sub := fs.Canonical(filepath.Join(root, "website"))
+	nested := fs.Canonical(filepath.Join(root, "nested"))
+	deep := fs.Canonical(filepath.Join(nested, "deep"))
+	other := fs.Canonical(filepath.Join(base, "other"))
 	idx := sessionIndex{
 		root:   {{path: "root"}},
 		sub:    {{path: "sub"}},
@@ -49,8 +50,8 @@ func TestSessionsUnderIncludesAllDescendants(t *testing.T) {
 
 func TestSessionsUnderIgnoresSiblingPrefix(t *testing.T) {
 	base := t.TempDir()
-	root := canonical(filepath.Join(base, "repo"))
-	sibling := canonical(filepath.Join(base, "repo-feature"))
+	root := fs.Canonical(filepath.Join(base, "repo"))
+	sibling := fs.Canonical(filepath.Join(base, "repo-feature"))
 	idx := sessionIndex{root: {{path: "root"}}, sibling: {{path: "sibling"}}}
 	got := refPaths(sessionsUnder(root, idx))
 	if want := []string{"root"}; !slices.Equal(got, want) {
@@ -63,11 +64,11 @@ func TestSessionsUnderIgnoresSiblingPrefix(t *testing.T) {
 // never double-counts them.
 func TestPartitionSessionsDeepestOwner(t *testing.T) {
 	base := t.TempDir()
-	root := canonical(filepath.Join(base, "repo"))
-	sub := canonical(filepath.Join(root, "website"))
-	nested := canonical(filepath.Join(root, "nested"))
-	deep := canonical(filepath.Join(nested, "deep"))
-	other := canonical(filepath.Join(base, "other"))
+	root := fs.Canonical(filepath.Join(base, "repo"))
+	sub := fs.Canonical(filepath.Join(root, "website"))
+	nested := fs.Canonical(filepath.Join(root, "nested"))
+	deep := fs.Canonical(filepath.Join(nested, "deep"))
+	other := fs.Canonical(filepath.Join(base, "other"))
 	idx := sessionIndex{
 		root:   {{path: "root"}},
 		sub:    {{path: "sub"}},
@@ -107,8 +108,8 @@ func writeTurnSession(t *testing.T, dir, name, cwd, start, end string, cost floa
 
 func TestSessionLastUsedCountsDescendant(t *testing.T) {
 	base := t.TempDir()
-	root := canonical(filepath.Join(base, "repo"))
-	sub := canonical(filepath.Join(root, "website"))
+	root := fs.Canonical(filepath.Join(base, "repo"))
+	sub := fs.Canonical(filepath.Join(root, "website"))
 	dir := t.TempDir()
 	exact := filepath.Join(dir, "exact.jsonl")
 	descendant := filepath.Join(dir, "descendant.jsonl")
@@ -134,8 +135,8 @@ func TestSessionLastUsedCountsDescendant(t *testing.T) {
 
 func TestBuildUsageForCountsDescendantSessions(t *testing.T) {
 	base := t.TempDir()
-	root := canonical(filepath.Join(base, "repo"))
-	sub := canonical(filepath.Join(root, "website"))
+	root := fs.Canonical(filepath.Join(base, "repo"))
+	sub := fs.Canonical(filepath.Join(root, "website"))
 	sessions := t.TempDir()
 	rootRef := writeTurnSession(t, sessions, "root.jsonl", root, "2026-01-01T00:00:00Z", "2026-01-01T00:05:00Z", 1)
 	subRef := writeTurnSession(t, sessions, "sub.jsonl", sub, "2026-01-01T00:10:00Z", "2026-01-01T00:17:00Z", 1)
@@ -155,7 +156,7 @@ func TestBuildUsageForCountsDescendantSessions(t *testing.T) {
 	}
 
 	parts := partitionSessions([]worktree{{Path: root}, {Path: sub}}, idx)
-	nested, _, err := buildUsageSessionsReport(root, parts[canonical(root)], nil, subscriptions{}, nowFunc(), nil)
+	nested, _, err := buildUsageSessionsReport(root, parts[fs.Canonical(root)], nil, subscriptions{}, nowFunc(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

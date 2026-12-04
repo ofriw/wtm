@@ -6,12 +6,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
 )
 
 func discoveryEvidenceFixture(t *testing.T) (string, worktree, string) {
 	t.Helper()
 	repo, temp, _ := idleTempCheckout(t)
-	permanent := canonical(filepath.Join(filepath.Dir(repo), "permanent"))
+	permanent := fs.Canonical(filepath.Join(filepath.Dir(repo), "permanent"))
 	gitWorktreeAdd(t, repo, permanent, "permanent", "HEAD")
 	commitIdleBaseline(t, permanent)
 	backdateGitActivity(t, permanent, tempTestTime)
@@ -69,7 +70,7 @@ func requireEvidenceCandidates(t *testing.T, ws workspace, temp worktree, perman
 	if !strings.Contains(warning, evidence) {
 		t.Fatalf("missing evidence warning: %s", warning)
 	}
-	if !exists(permanent) {
+	if !fs.Exists(permanent) {
 		t.Fatal("discovery removed permanent checkout")
 	}
 }
@@ -81,8 +82,8 @@ func runDiscoveryEvidenceGC(t *testing.T, repo string, temp worktree, permanent,
 		t.Fatalf("gc failed before candidate-level handling: %s", warning)
 	}
 	_, evidenceErr := os.Lstat(evidence)
-	if exists(temp.Path) == remove || !exists(permanent) || evidenceErr != nil {
-		t.Fatalf("gc violated candidate safety: temp=%v permanent=%v evidence=%v", exists(temp.Path), exists(permanent), evidenceErr)
+	if fs.Exists(temp.Path) == remove || !fs.Exists(permanent) || evidenceErr != nil {
+		t.Fatalf("gc violated candidate safety: temp=%v permanent=%v evidence=%v", fs.Exists(temp.Path), fs.Exists(permanent), evidenceErr)
 	}
 	if remove && !strings.Contains(warning, "predates known activity") {
 		t.Fatalf("older evidence warning missing: %s", warning)
@@ -157,7 +158,7 @@ func TestExplicitGCPathFailsClosedOnUnreadableSession(t *testing.T) {
 			if rc == 0 || !strings.Contains(warning, p) {
 				t.Fatalf("explicit GC must abort and name unreadable session: rc=%d, %s", rc, warning)
 			}
-			if !exists(temp.Path) || !exists(permanent) || !exists(p) {
+			if !fs.Exists(temp.Path) || !fs.Exists(permanent) || !fs.Exists(p) {
 				t.Fatal("explicit GC changed checkout or evidence despite unreadable session")
 			}
 			if _, _, err := discover(repo, nil, true, time.Now()); err == nil || !strings.Contains(err.Error(), p) {
@@ -221,7 +222,7 @@ func TestIdleGCDiscoveryStructuralSessionErrorsRemainFatal(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), bad) {
 					t.Fatalf("structural failure did not abort discovery: %v", err)
 				}
-				if !exists(temp.Path) || !exists(permanent) {
+				if !fs.Exists(temp.Path) || !fs.Exists(permanent) {
 					t.Fatal("failed discovery removed checkout")
 				}
 			})
@@ -234,7 +235,7 @@ func TestIdleGCDiscoveryStructuralSessionErrorsRemainFatal(t *testing.T) {
 // session, not every permanent worktree in the repo.
 func TestIdleGCDiscoveryScopedPermanentProtection(t *testing.T) {
 	repo, tempWt, permanent := discoveryEvidenceFixture(t)
-	fresh := canonical(filepath.Join(filepath.Dir(repo), "fresh"))
+	fresh := fs.Canonical(filepath.Join(filepath.Dir(repo), "fresh"))
 	gitWorktreeAdd(t, repo, fresh, "fresh", "HEAD")
 	backdateGitActivity(t, fresh, tempNow.Add(-time.Minute))
 	discoveryUnknownSession(t, claudeAgent, "unknown", tempTestTime.Add(30*time.Minute))
@@ -262,7 +263,7 @@ func TestIdleGCDiscoveryScopedPermanentProtection(t *testing.T) {
 	if len(candidates) != 1 || candidates[0].Path != tempWt.Path {
 		t.Fatalf("only temp must be candidate after scoped protection: %+v", candidates)
 	}
-	if !exists(fresh) || !exists(permanent) {
+	if !fs.Exists(fresh) || !fs.Exists(permanent) {
 		t.Fatal("scoped protection removed checkout")
 	}
 	// An unknown-age session preserves the original fail-closed behavior:
@@ -313,11 +314,11 @@ func requireNotProtected(t *testing.T, w worktree) {
 // unverified session matches its activity exactly must stay protected.
 func TestIdleGCDiscoveryGuardProtectsOnExactSessionAge(t *testing.T) {
 	repo, _, _ := discoveryEvidenceFixture(t)
-	edge := canonical(filepath.Join(filepath.Dir(repo), "edge"))
+	edge := fs.Canonical(filepath.Join(filepath.Dir(repo), "edge"))
 	gitWorktreeAdd(t, repo, edge, "edge", "HEAD")
 	commitIdleBaseline(t, edge)
 	backdateGitActivity(t, edge, tempTestTime.Add(30*time.Minute))
-	later := canonical(filepath.Join(filepath.Dir(repo), "later"))
+	later := fs.Canonical(filepath.Join(filepath.Dir(repo), "later"))
 	gitWorktreeAdd(t, repo, later, "later", "HEAD")
 	commitIdleBaseline(t, later)
 	backdateGitActivity(t, later, tempTestTime.Add(45*time.Minute))
@@ -336,11 +337,11 @@ func TestIdleGCDiscoveryGuardProtectsOnExactSessionAge(t *testing.T) {
 // unverified sessions, not the min or first.
 func TestIdleGCDiscoveryNewestSessionDecidesProtection(t *testing.T) {
 	repo, tempWt, _ := discoveryEvidenceFixture(t)
-	mid := canonical(filepath.Join(filepath.Dir(repo), "mid"))
+	mid := fs.Canonical(filepath.Join(filepath.Dir(repo), "mid"))
 	gitWorktreeAdd(t, repo, mid, "mid", "HEAD")
 	commitIdleBaseline(t, mid)
 	backdateGitActivity(t, mid, tempTestTime.Add(15*time.Minute))
-	recent := canonical(filepath.Join(filepath.Dir(repo), "recent"))
+	recent := fs.Canonical(filepath.Join(filepath.Dir(repo), "recent"))
 	gitWorktreeAdd(t, repo, recent, "recent", "HEAD")
 	commitIdleBaseline(t, recent)
 	backdateGitActivity(t, recent, tempNow.Add(-time.Minute))

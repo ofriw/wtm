@@ -74,7 +74,7 @@ func lastUsedCell(w worktree) string {
 // upstreamCell is the status display for a branch's upstream; "-" when the
 // branch has none, so whether gc will delete a remote branch is obvious.
 func upstreamCell(w worktree) string {
-	if !w.Upstream.present() {
+	if !w.Upstream.Present() {
 		return dashValue
 	}
 	return w.Upstream.Short

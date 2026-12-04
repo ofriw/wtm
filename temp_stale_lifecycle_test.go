@@ -5,12 +5,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 func staleCheckout(t *testing.T, change string) (string, string, worktree) {
 	t.Helper()
 	repo, path, old := identityCheckout(t)
-	path = canonical(path)
+	path = fs.Canonical(path)
 	switch change {
 	case "branch":
 		mustGit(t, path, "switch", "-c", "permanent")
@@ -43,11 +45,11 @@ func TestStaleTempExplicitCleanup(t *testing.T) {
 					t.Fatal("stale checkout inherited temp rules")
 				}
 				res := runStaleCleanup(t, command, repo, path, w.Branch)
-				if len(res.Removed) != 1 || len(res.Failed) != 0 || exists(path) {
+				if len(res.Removed) != 1 || len(res.Failed) != 0 || fs.Exists(path) {
 					t.Fatalf("explicit cleanup failed: %+v", res)
 				}
 				assertRemovedTempRecord(t, path)
-				if command == "gc" && !refExists(repo, "refs/heads/tmp/test") {
+				if command == "gc" && !git.RefExists(repo, "refs/heads/tmp/test") {
 					t.Fatal("permanent cleanup deleted former temp recovery branch")
 				}
 			})
@@ -85,7 +87,7 @@ func TestStaleTempPromotion(t *testing.T) {
 			}
 			assertRemovedTempRecord(t, path)
 			assertPromotionState(t, path, w.Branch)
-			if !refExists(repo, "refs/heads/tmp/test") {
+			if !git.RefExists(repo, "refs/heads/tmp/test") {
 				t.Fatal("promotion deleted former temp branch")
 			}
 		})
@@ -94,7 +96,7 @@ func TestStaleTempPromotion(t *testing.T) {
 
 func TestPermanentRemovalRejectsLateTempRegistration(t *testing.T) {
 	repo, path, old := identityCheckout(t)
-	path = canonical(path)
+	path = fs.Canonical(path)
 	if _, err := promoteTempRecord(path); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +107,7 @@ func TestPermanentRemovalRejectsLateTempRegistration(t *testing.T) {
 		t.Fatalf("late registration removal = %v, %v", removed, err)
 	}
 	assertTempStore(t, want)
-	if !exists(path) {
+	if !fs.Exists(path) {
 		t.Fatal("late registered checkout removed")
 	}
 }
@@ -128,7 +130,7 @@ func TestStaleTempGitFailurePreservesCheckout(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, ".git", "config"), []byte("[invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if branch, err := gitCurrentBranch(path); err == nil {
+	if branch, err := git.GitCurrentBranch(path); err == nil {
 		t.Fatalf("Git failure classified as branch %q", branch)
 	}
 	if promoted, err := promoteTempRecord(path); promoted || err == nil {
@@ -138,7 +140,7 @@ func TestStaleTempGitFailurePreservesCheckout(t *testing.T) {
 		t.Fatalf("failed Git removal = %v, %v", removed, err)
 	}
 	assertTempStore(t, want)
-	if !exists(path) {
+	if !fs.Exists(path) {
 		t.Fatal("Git failure removed checkout")
 	}
 }
@@ -151,7 +153,7 @@ func TestPermanentRemovalStaleRecordWriteFailure(t *testing.T) {
 		t.Fatalf("registry failure removal = %v, %v", removed, err)
 	}
 	assertTempStore(t, want)
-	if !exists(path) {
+	if !fs.Exists(path) {
 		t.Fatal("registry failure removed checkout")
 	}
 }

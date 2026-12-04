@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 func TestNativeAddTempRegistrationFailure(t *testing.T) {
@@ -25,14 +27,14 @@ func TestNativeAddTempRegistrationFailure(t *testing.T) {
 
 func assertPermanentTempAdd(t *testing.T, repo string, res addResult) {
 	t.Helper()
-	want := canonical(filepath.Join(filepath.Dir(repo), "repo-tmp-persist"))
+	want := fs.Canonical(filepath.Join(filepath.Dir(repo), "repo-tmp-persist"))
 	if res.Temp || res.TTL != "" || res.ExpiresAt != nil || res.Branch != "tmp/persist" || res.Path != want {
 		t.Fatalf("registration failure result = %+v", res)
 	}
 	if _, err := os.Stat(filepath.Join(res.Path, ".git")); err != nil {
 		t.Fatalf("checkout did not survive: %v", err)
 	}
-	if branch, err := gitCurrentBranch(res.Path); err != nil || branch != res.Branch {
+	if branch, err := git.GitCurrentBranch(res.Path); err != nil || branch != res.Branch {
 		t.Fatalf("branch did not survive: branch=%q err=%v", branch, err)
 	}
 }
@@ -51,7 +53,7 @@ func TestNativeCorruptTempStore(t *testing.T) {
 	mustProcessError(t, os.WriteFile(p, []byte("{broken"), 0o600))
 
 	out, errOut, rc := runWTM(t, repo, nil, "status")
-	if rc != 0 || !strings.Contains(errOut, "temp store") || !strings.Contains(out, canonical(target)) {
+	if rc != 0 || !strings.Contains(errOut, "temp store") || !strings.Contains(out, fs.Canonical(target)) {
 		t.Fatalf("status(corrupt store) = (%q, %q, rc %d)", out, errOut, rc)
 	}
 

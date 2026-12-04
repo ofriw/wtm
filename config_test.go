@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"wtm/internal/fs"
 )
 
 // config_test.go — Tier-1 contracts for config.go. Settings are exercised
@@ -179,7 +180,7 @@ func TestCmdConfigUsageError(t *testing.T) {
 	if err := cmdConfig(&globals{}, []string{"set", "unusedTTL", "0d"}); !isUsage(err) {
 		t.Fatalf("invalid TTL = %v, want usageError", err)
 	}
-	if exists(settingsFile(t)) {
+	if fs.Exists(settingsFile(t)) {
 		t.Fatal("invalid TTL must not create a settings file")
 	}
 }

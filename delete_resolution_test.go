@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 func resolutionBranches(t *testing.T, checkout bool) string {
@@ -33,7 +35,7 @@ func assertResolvedDelete(t *testing.T, checkout bool, input, want string) {
 		t.Fatalf("delete %q resolved %q, want %q", input, res.DeletedBranch, want)
 	}
 	for _, branch := range []string{"review_x", "review-x", "tmp/review-x"} {
-		if refExists(repo, "refs/heads/"+branch) != (branch != want) {
+		if git.RefExists(repo, "refs/heads/"+branch) != (branch != want) {
 			t.Fatalf("delete %q changed the wrong branch: %s", input, branch)
 		}
 	}
@@ -62,7 +64,7 @@ func assertOrphanPrecedence(t *testing.T, input, want string) {
 	gitTestBranch(t, repo, "review-x")
 	gitTestBranch(t, repo, "review_x")
 	res := deleteResultOf(t, &globals{root: repo, yes: true}, input)
-	if res.DeletedBranch != want || !exists(linked) || !refExists(repo, "refs/heads/tmp/review-x") {
+	if res.DeletedBranch != want || !fs.Exists(linked) || !git.RefExists(repo, "refs/heads/tmp/review-x") {
 		t.Fatalf("orphan lost precedence over checkout alias: %+v", res)
 	}
 }
@@ -79,7 +81,7 @@ func failTempDelete(t *testing.T, repo, linked, origin string) {
 	if err := cmdDelete(&globals{root: repo, yes: true}, []string{"review"}); err == nil {
 		t.Fatal("remote rejection must fail deletion")
 	}
-	if exists(linked) || !refExists(repo, "refs/heads/tmp/review") {
+	if fs.Exists(linked) || !git.RefExists(repo, "refs/heads/tmp/review") {
 		t.Fatal("failed deletion must remove checkout but preserve recovery branch")
 	}
 }
@@ -90,7 +92,7 @@ func TestDeleteBareTempNameRecoversRemoteFailure(t *testing.T) {
 	failTempDelete(t, repo, linked, origin)
 	mustGit(t, origin, "config", "receive.denyDeletes", "false")
 	res := deleteResultOf(t, &globals{root: repo, yes: true}, "review")
-	if res.DeletedBranch != "tmp/review" || refExists(repo, "refs/heads/tmp/review") {
+	if res.DeletedBranch != "tmp/review" || git.RefExists(repo, "refs/heads/tmp/review") {
 		t.Fatalf("bare-name retry did not delete recovery branch: %+v", res)
 	}
 	if remoteHasBranch(t, repo, origin, "feat") {
@@ -115,7 +117,7 @@ func TestAddDeleteRoundTripKeepsStoredSpelling(t *testing.T) {
 	if del.DeletedBranch != "Feature/under_score" {
 		t.Fatalf("delete resolved %q, want Feature/under_score", del.DeletedBranch)
 	}
-	if exists(res.Path) || refExists(repo, "refs/heads/Feature/under_score") {
+	if fs.Exists(res.Path) || git.RefExists(repo, "refs/heads/Feature/under_score") {
 		t.Fatal("round trip left the target checkout or branch")
 	}
 	if got := mustGit(t, repo, "rev-parse", "refs/heads/main"); got != mainTip {
@@ -130,14 +132,14 @@ func TestBranchOnlyDeleteRefusesLiveCheckout(t *testing.T) {
 	sandbox(t)
 	repo := initRepo(t, "main")
 	gitTestCommit(t, repo)
-	linked := canonical(filepath.Join(filepath.Dir(repo), "linked"))
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
 	gitWorktreeAdd(t, repo, linked, "Feature/under_score", "refs/heads/main")
 
 	err := deleteOrphanFallback(&globals{root: repo, yes: true}, deleteOptions{branch: "feature/under_score"}, errNoWorktreeForBranch)
 	if err == nil || !strings.Contains(err.Error(), "refusing branch-only delete") {
 		t.Fatalf("fallback = %v, want a branch-only refusal", err)
 	}
-	if !exists(linked) || !refExists(repo, "refs/heads/Feature/under_score") {
+	if !fs.Exists(linked) || !git.RefExists(repo, "refs/heads/Feature/under_score") {
 		t.Fatal("branch-only refusal damaged the live checkout or branch")
 	}
 }
@@ -149,7 +151,7 @@ func assertPromoteRefBesideAlias(t *testing.T, alias string) {
 	sandbox(t)
 	repo := initRepo(t, "main")
 	gitTestCommit(t, repo)
-	linked := canonical(filepath.Join(filepath.Dir(repo), "linked"))
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
 	gitWorktreeAdd(t, repo, linked, alias, "refs/heads/main")
 	gitTestBranch(t, repo, "foo")
 	err := cmdPromote(&globals{root: repo}, []string{"foo"})
@@ -161,7 +163,7 @@ func assertPromoteRefBesideAlias(t *testing.T, alias string) {
 			t.Fatalf("promote foo error %q must name %q", err, want)
 		}
 	}
-	if !refExists(repo, "refs/heads/foo") || !refExists(repo, "refs/heads/"+alias) || !exists(linked) {
+	if !git.RefExists(repo, "refs/heads/foo") || !git.RefExists(repo, "refs/heads/"+alias) || !fs.Exists(linked) {
 		t.Fatal("refused promote must change nothing")
 	}
 	captureStdout(t, func() {
@@ -190,7 +192,7 @@ func TestPromoteResolvesStoredSpelling(t *testing.T) {
 	sandbox(t)
 	repo := initRepo(t, "main")
 	gitTestCommit(t, repo)
-	linked := canonical(filepath.Join(filepath.Dir(repo), "linked"))
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
 	gitWorktreeAdd(t, repo, linked, "Feature/under_score", "refs/heads/main")
 
 	out := captureStdout(t, func() {

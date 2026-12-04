@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 func sharedIdleTemps(t *testing.T) (string, string, []worktree, []string) {
@@ -14,7 +16,7 @@ func sharedIdleTemps(t *testing.T) (string, string, []worktree, []string) {
 	t.Setenv("GIT_COMMITTER_DATE", tempTestTime.Format(time.RFC3339))
 	t.Setenv("GIT_AUTHOR_DATE", tempTestTime.Format(time.RFC3339))
 	repo, first, origin := gcFixtureWithUpstream(t)
-	second := canonical(filepath.Join(filepath.Dir(repo), "linked2"))
+	second := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked2"))
 	gitWorktreeAdd(t, repo, second, "feat2", "refs/heads/main")
 	mustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
 	var selected []worktree
@@ -86,11 +88,11 @@ func cleanupSharedIdleTemps(t *testing.T, repo string, selected []worktree, plan
 
 func assertSharedActiveSurvives(t *testing.T, repo, origin string, active worktree, sessions []string, warnings string) {
 	t.Helper()
-	if !exists(active.Path) || !refExists(repo, "refs/heads/"+active.Branch) {
+	if !fs.Exists(active.Path) || !git.RefExists(repo, "refs/heads/"+active.Branch) {
 		t.Fatal("ACTIVE checkout or local branch was removed")
 	}
 	for _, session := range sessions {
-		if !exists(session) {
+		if !fs.Exists(session) {
 			t.Fatalf("ACTIVE Pi session was removed: %s", session)
 		}
 	}
@@ -105,7 +107,7 @@ func assertSharedActiveSurvives(t *testing.T, repo, origin string, active worktr
 func assertSharedIdleRemoved(t *testing.T, repo string, idle worktree, session string, res gcResult) {
 	t.Helper()
 	assertTempCleanupSucceeded(t, repo, idle, res)
-	if exists(session) {
+	if fs.Exists(session) {
 		t.Fatal("removed idle checkout retained its Pi session")
 	}
 	if len(res.Removed) != 1 || res.Removed[0] != idle.Path || res.SessionsPurged != 1 {

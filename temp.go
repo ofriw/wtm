@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 // temp.go — the ephemeral-worktree store: which checkouts reclaim themselves
@@ -120,7 +122,7 @@ func compactWindow(d time.Duration) string {
 	}
 }
 
-// readTempStoreUnlocked reads the registry through readControlFile, whose
+// readTempStoreUnlocked reads the registry through fs.ReadControlFile, whose
 // handle shares delete so a concurrent mutation can atomically replace the
 // file (fs.go). It is called by both unlocked readers and mutations holding
 // the registry lock. Missing files are empty stores; malformed files remain
@@ -130,7 +132,7 @@ func readTempStoreUnlocked() (tempStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := readControlFile(p)
+	data, err := fs.ReadControlFile(p)
 	if os.IsNotExist(err) {
 		return tempStore{}, nil
 	}
@@ -179,7 +181,7 @@ func withLockedTempStore(fn func(tempStore, string) error) error {
 	if err != nil {
 		return err
 	}
-	return withFileLock(lock, func() error {
+	return fs.WithFileLock(lock, func() error {
 		store, err := readTempStoreUnlocked()
 		if err != nil {
 			return err
@@ -193,7 +195,7 @@ func writeTempStore(path string, store tempStore) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, append(data, '\n'), 0o600)
+	return fs.WriteFileAtomic(path, append(data, '\n'), 0o600)
 }
 
 func validTempIdentity(identity string) bool {
@@ -210,7 +212,7 @@ func newTempIdentity() (string, error) {
 }
 
 func tempIdentityPath(path string) (string, error) {
-	dir, err := gitPrivateDir(path)
+	dir, err := git.GitPrivateDir(path)
 	if err != nil {
 		return "", err
 	}
@@ -218,7 +220,7 @@ func tempIdentityPath(path string) (string, error) {
 }
 
 func installTempIdentity(path string, rec tempRecord) error {
-	branch, err := gitCurrentBranch(path)
+	branch, err := git.GitCurrentBranch(path)
 	if err != nil {
 		return err
 	}
@@ -229,7 +231,7 @@ func installTempIdentity(path string, rec tempRecord) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(p, []byte(rec.Identity), 0o600)
+	return fs.WriteFileAtomic(p, []byte(rec.Identity), 0o600)
 }
 
 var errTempMetadataChanged = errors.New("temp metadata changed")
@@ -242,7 +244,7 @@ func verifyTempIdentity(path string, rec tempRecord) error {
 	if err != nil {
 		return err
 	}
-	data, err := readControlFile(p)
+	data, err := fs.ReadControlFile(p)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return fmt.Errorf("%w: missing identity for %s", errTempMetadataChanged, path)
@@ -256,7 +258,7 @@ func verifyTempIdentity(path string, rec tempRecord) error {
 }
 
 func verifyTempBranch(path, expected string) error {
-	branch, err := gitCurrentBranch(path)
+	branch, err := git.GitCurrentBranch(path)
 	if err != nil {
 		return err
 	}
@@ -362,11 +364,11 @@ func deleteStoredTempRecord(store tempStore, registry, path string) error {
 }
 
 func removeTempCheckout(path string) error {
-	root, err := repoRoot(path)
+	root, err := git.RepoRoot(path)
 	if err != nil {
 		return err
 	}
-	return worktreeRemove(root, path)
+	return git.WorktreeRemove(root, path)
 }
 
 func prepareTempRecord(rec tempRecord) (tempRecord, error) {
@@ -389,7 +391,7 @@ func addTempRecord(path string, rec tempRecord) (tempRecord, error) {
 		if err := installTempIdentity(path, rec); err != nil {
 			return err
 		}
-		store[canonical(path)] = rec
+		store[fs.Canonical(path)] = rec
 		return writeTempStore(p, store)
 	})
 	if err != nil {
@@ -403,7 +405,7 @@ func addTempRecord(path string, rec tempRecord) (tempRecord, error) {
 func removePermanentWorktree(root, path string) (bool, error) {
 	removed := false
 	err := withLockedTempStore(func(store tempStore, registry string) error {
-		if err := clearStaleTempTarget(store, registry, canonical(path)); err != nil {
+		if err := clearStaleTempTarget(store, registry, fs.Canonical(path)); err != nil {
 			return err
 		}
 		err := worktreeRemoveRecovering(root, path)
@@ -439,7 +441,7 @@ func staleTempMetadata(err error) bool {
 func promoteTempRecord(path string) (bool, error) {
 	promoted := false
 	err := withLockedTempStore(func(store tempStore, p string) error {
-		key := canonical(path)
+		key := fs.Canonical(path)
 		rec, ok := store[key]
 		if !ok {
 			if provenMissingCheckout(path) {
@@ -516,7 +518,7 @@ func reconcileTempRecords(store tempStore) (bool, error) {
 	for path, rec := range store {
 		// Safe direction: a non-canonical key can never match a live checkout,
 		// so dropping it only turns temp into permanent, never removes one.
-		if path != canonical(path) {
+		if path != fs.Canonical(path) {
 			delete(store, path)
 			changed = true
 			continue

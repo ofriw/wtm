@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 func TestRemoveTempWorktree(t *testing.T) {
@@ -79,7 +81,7 @@ func TestTempPromotionRemovalOrders(t *testing.T) {
 				assertTempPromotion(t, path, true)
 				assertTempRemoval(t, w, false)
 				assertPermanentAfterReconcile(t, path, w.Branch)
-				if _, err := repoRoot(path); err != nil {
+				if _, err := git.RepoRoot(path); err != nil {
 					t.Fatalf("promoted checkout was removed: %v", err)
 				}
 				return
@@ -174,7 +176,7 @@ func TestTempRemovalConcurrentPromotion(t *testing.T) {
 	if p.err != nil || r.removed == p.removed || (r.removed && r.err != nil) || (p.removed && r.err == nil) {
 		t.Fatalf("removal %+v, promotion %+v: want removal or promotion to win", r, p)
 	}
-	if exists(path) != p.removed {
+	if fs.Exists(path) != p.removed {
 		t.Fatalf("checkout existence differs from promotion outcome: %+v", p)
 	}
 	if len(mustReadTempStore(t)) != 0 {
@@ -224,7 +226,7 @@ func TestReconcilePreservesUnrelatedRepositoryGitFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(other, ".git", "config"), []byte("[invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	gone := canonical(filepath.Join(t.TempDir(), "gone"))
+	gone := fs.Canonical(filepath.Join(t.TempDir(), "gone"))
 	seedTempRecord(t, gone, "tmp/gone", "1h", tempTestTime)
 	assertErrorNamesPath(t, "unrelated Git failure was not reported", reconcileTempStore(), other)
 	assertTempStore(t, want)

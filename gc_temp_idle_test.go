@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 func idleTempCheckout(t *testing.T) (string, worktree, string) {
@@ -82,7 +84,7 @@ func TestGCRefreshesTempActivityAfterSelection(t *testing.T) {
 			activateTemp(t, w, activity)
 			res, warnings := runIdleCleanup(t, repo, w, idx)
 			assertTempStore(t, before)
-			if !exists(w.Path) || !exists(session) || !refExists(repo, "refs/heads/"+w.Branch) {
+			if !fs.Exists(w.Path) || !fs.Exists(session) || !git.RefExists(repo, "refs/heads/"+w.Branch) {
 				t.Fatal("ACTIVE checkout resources were removed")
 			}
 			if len(res.Removed)+len(res.Skipped)+len(res.DeletedBranches)+len(res.RemoteDeleted)+len(res.Failed)+res.SessionsPurged != 1 {
@@ -101,7 +103,7 @@ func TestGCRefreshesTempActivityAfterSelection(t *testing.T) {
 func TestGCRemovesStillIdleTemp(t *testing.T) {
 	repo, w, session := idleTempCheckout(t)
 	res, _ := runIdleCleanup(t, repo, w, cleanupSessionIndex(t, repo))
-	if exists(w.Path) || exists(session) || refExists(repo, "refs/heads/"+w.Branch) {
+	if fs.Exists(w.Path) || fs.Exists(session) || git.RefExists(repo, "refs/heads/"+w.Branch) {
 		t.Fatal("idle checkout resources survived")
 	}
 	if len(res.Removed) != 1 || len(res.DeletedBranches) != 1 {

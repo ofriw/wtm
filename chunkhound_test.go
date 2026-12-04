@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
 )
 
 // chunkhound_test.go — Tier-1 contracts for chunkhound.go. runIndex shells out
@@ -57,10 +58,10 @@ func TestRewriteRootGuard(t *testing.T) {
 			t.Fatalf("rewriteRootGuard: %v", err)
 		}
 		var m map[string]json.RawMessage
-		if err := readJSON(guard, &m); err != nil {
+		if err := fs.ReadJSON(guard, &m); err != nil {
 			t.Fatal(err)
 		}
-		want, _ := json.Marshal(filepath.ToSlash(canonical(dst)))
+		want, _ := json.Marshal(filepath.ToSlash(fs.Canonical(dst)))
 		if string(m["indexed_root_path"]) != string(want) {
 			t.Fatalf("indexed_root_path = %s, want %s", m["indexed_root_path"], want)
 		}
@@ -131,8 +132,8 @@ func TestPatchDatabasePath(t *testing.T) {
 	rawDst := t.TempDir()
 	// Canonical roots so the prefix check works on hosts where t.TempDir() is
 	// symlinked (/var -> /private/var on macOS).
-	srcRoot := canonical(rawSrc)
-	dstRoot := canonical(rawDst)
+	srcRoot := fs.Canonical(rawSrc)
+	dstRoot := fs.Canonical(rawDst)
 	inside := filepath.Join(rawSrc, "sub", "db")
 	outside := filepath.Join(t.TempDir(), "elsewhere")
 	wantInside := filepath.ToSlash(filepath.Join(dstRoot, "sub", "db"))
@@ -222,7 +223,7 @@ func TestCopyChunkHound(t *testing.T) {
 		if b, _ := os.ReadFile(filepath.Join(dst, chunkhoundConfigFile)); string(b) != `{"a":1}` {
 			t.Fatalf("config = %q", b)
 		}
-		if exists(chunkhoundDBDir(dst)) {
+		if fs.Exists(chunkhoundDBDir(dst)) {
 			t.Fatal("db dir must not be created")
 		}
 	})
@@ -236,7 +237,7 @@ func TestCopyChunkHound(t *testing.T) {
 		if b, _ := os.ReadFile(chunkhoundDBPath(dst)); string(b) != "DB" {
 			t.Fatalf("db = %q, want DB", b)
 		}
-		if exists(filepath.Join(dst, chunkhoundConfigFile)) {
+		if fs.Exists(filepath.Join(dst, chunkhoundConfigFile)) {
 			t.Fatal("config must not be created")
 		}
 	})
@@ -248,7 +249,7 @@ func TestCopyChunkHound(t *testing.T) {
 		if err := copyChunkHound(src, dst); err != nil {
 			t.Fatalf("copyChunkHound: %v", err)
 		}
-		if !exists(filepath.Join(dst, chunkhoundConfigFile)) || !exists(chunkhoundDBPath(dst)) {
+		if !fs.Exists(filepath.Join(dst, chunkhoundConfigFile)) || !fs.Exists(chunkhoundDBPath(dst)) {
 			t.Fatal("both artifacts must land")
 		}
 	})
@@ -258,7 +259,7 @@ func TestCopyChunkHound(t *testing.T) {
 		if err := copyChunkHound(src, dst); err != nil {
 			t.Fatalf("copyChunkHound: %v", err)
 		}
-		if exists(filepath.Join(dst, chunkhoundConfigFile)) || exists(chunkhoundDBDir(dst)) {
+		if fs.Exists(filepath.Join(dst, chunkhoundConfigFile)) || fs.Exists(chunkhoundDBDir(dst)) {
 			t.Fatal("nothing must land")
 		}
 	})
@@ -271,7 +272,7 @@ func TestCopyChunkHound(t *testing.T) {
 		if err := copyChunkHound(src, dst); err != nil {
 			t.Fatalf("copyChunkHound: %v", err)
 		}
-		if !exists(chunkhoundDBDir(dst)) {
+		if !fs.Exists(chunkhoundDBDir(dst)) {
 			t.Fatal("copy rule must preserve an existing db dir")
 		}
 	})

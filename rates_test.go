@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+	"wtm/internal/fs"
 )
 
 // rates_test.go — the catalog and pricing contracts: missing rates are unknown,
@@ -738,7 +739,7 @@ func assertNoRatesTempLeak(t *testing.T, path string) {
 func TestRatesRefreshReplacesHeldSnapshot(t *testing.T) {
 	const stale = `{"m1":{"input_cost_per_token":0.000009}}`
 	path := pinStaleCatalog(t, stale)
-	held, err := openNoBlock(path)
+	held, err := fs.OpenNoBlock(path)
 	if err != nil {
 		t.Fatal(err)
 	}
