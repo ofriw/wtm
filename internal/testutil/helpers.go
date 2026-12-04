@@ -131,6 +131,7 @@ func InitRepo(t *testing.T, branch string) string {
 	t.Setenv("GIT_COMMITTER_EMAIL", "wtm@example.com")
 	t.Setenv("GIT_AUTHOR_DATE", GitTestDate)
 	t.Setenv("GIT_COMMITTER_DATE", GitTestDate)
+	// Neutralize host git config so user/system state cannot leak into assertions.
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "empty-gitconfig"))
 	repo := filepath.Join(t.TempDir(), "repo")
