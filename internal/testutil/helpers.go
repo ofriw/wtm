@@ -7,6 +7,7 @@ package testutil
 
 import (
 	"bytes"
+	iofs "io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,6 +53,82 @@ func AssertAtomicDirectory(t *testing.T, dir, name string, isDir bool) {
 	}
 	if len(entries) != 1 || entries[0].Name() != name || entries[0].IsDir() != isDir {
 		t.Fatalf("directory must contain only %q (directory=%v): %v", name, isDir, entries)
+	}
+}
+
+// ChmodTest pins permission bits regardless of umask, failing on error.
+func ChmodTest(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// FsWriteTree seeds a tree with live daemon sidecars (top-level and nested)
+// plus sibling files that must survive every copy.
+func FsWriteTree(t *testing.T, root string) {
+	t.Helper()
+	for _, rel := range []string{
+		"a.txt", "keep.txt", "daemon.log",
+		"sub/b.txt", "sub/daemon.log",
+		"watchman/state", "sub/watchman/state",
+		".watchman/state", "sub/.watchman/state",
+	} {
+		WriteFile(t, filepath.Join(root, filepath.FromSlash(rel)), rel, 0o644)
+	}
+}
+
+// FsExcludedRels lists the entries copy/clone must never carry over.
+func FsExcludedRels() []string {
+	return []string{"daemon.log", "sub/daemon.log", "watchman", "sub/watchman", ".watchman", "sub/.watchman"}
+}
+
+// FsWalkFiles snapshots a tree as rel-path -> content, "dir" or "link:<target>".
+func FsWalkFiles(t *testing.T, root string) map[string]string {
+	t.Helper()
+	m := map[string]string{}
+	err := filepath.WalkDir(root, func(p string, d iofs.DirEntry, err error) error {
+		if err != nil || p == root {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		switch {
+		case d.Type()&iofs.ModeSymlink != 0:
+			target, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			m[rel] = "link:" + target
+		case d.IsDir():
+			m[rel] = "dir"
+		default:
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			m[rel] = string(b)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// FsDropExcluded removes the entries copy/clone must never carry over.
+func FsDropExcluded(m map[string]string) {
+	for k := range m {
+		for _, seg := range strings.Split(k, "/") {
+			if seg == "daemon.log" || seg == "watchman" || seg == ".watchman" {
+				delete(m, k)
+				break
+			}
+		}
 	}
 }
 
