@@ -1,8 +1,9 @@
-// Package testutil exposes hermetic fixtures shared by package-level tests in
-// internal/fs and internal/git. It must not import any wtm/internal package:
-// the tests of those packages import this one, so any internal dependency here
-// would create an import cycle. The git fixtures below therefore run the real
-// git binary via os/exec, never through internal/git's wrapper.
+// Package testutil is the module-wide fixture home, used by root package main
+// tests and by internal/fs and internal/git tests. It must not import any
+// wtm/internal package: the tests of those packages import this one, so any
+// internal dependency here would create an import cycle. The git fixtures
+// below therefore run the real git binary via os/exec, never through
+// internal/git's wrapper.
 package testutil
 
 import (
