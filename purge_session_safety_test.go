@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/testutil"
 )
 
 func purgeSafetyFixture(t *testing.T, a agent) (string, string, sessionIndex) {
@@ -36,7 +37,7 @@ func TestPurgeRevalidatesCurrentOwner(t *testing.T) {
 	forSessionAgents(t, func(t *testing.T, a agent) {
 		for _, replacement := range []string{fmt.Sprintf("{\"cwd\":%q}\n", t.TempDir()), "{}\n", "{broken}\n", "{\"cwd\":\"relative\"}\n"} {
 			owner, p, idx := purgeSafetyFixture(t, a)
-			writeFile(t, p, replacement, 0o600)
+			testutil.WriteFile(t, p, replacement, 0o600)
 			requirePurgeRefused(t, owner, idx, p)
 		}
 	})
@@ -49,7 +50,7 @@ func TestPurgeRejectsReplacedFileLink(t *testing.T) {
 			t.Fatal(err)
 		}
 		keep := filepath.Join(t.TempDir(), "unrelated.jsonl")
-		writeFile(t, keep, fmt.Sprintf("{\"cwd\":%q}\n", owner), 0o600)
+		testutil.WriteFile(t, keep, fmt.Sprintf("{\"cwd\":%q}\n", owner), 0o600)
 		mustSymlink(t, keep, p)
 		requirePurgeRefused(t, owner, idx, keep)
 	})
@@ -58,7 +59,7 @@ func TestPurgeRejectsReplacedFileLink(t *testing.T) {
 func TestPurgeUsesHarnessOwnerParser(t *testing.T) {
 	forSessionAgents(t, func(t *testing.T, a agent) {
 		owner, p, idx := purgeSafetyFixture(t, a)
-		writeFile(t, p, cwdAfterRecords(owner, 1), 0o600)
+		testutil.WriteFile(t, p, cwdAfterRecords(owner, 1), 0o600)
 		if a.name == piAgent.name {
 			requirePurgeRefused(t, owner, idx, p)
 		} else {
@@ -79,7 +80,7 @@ func redirectSessionBoundary(t *testing.T, owner, p, boundary string) string {
 	target := t.TempDir()
 	keep := filepath.Join(target, rel)
 	// Same-owner data cannot authorize deletion through a replaced boundary.
-	writeFile(t, keep, fmt.Sprintf("{\"cwd\":%q}\n", owner), 0o600)
+	testutil.WriteFile(t, keep, fmt.Sprintf("{\"cwd\":%q}\n", owner), 0o600)
 	mustSymlink(t, target, boundary)
 	return keep
 }
@@ -139,7 +140,7 @@ func TestSessionRootFailurePolicy(t *testing.T) {
 		if err := os.RemoveAll(root); err != nil {
 			t.Fatal(err)
 		}
-		writeFile(t, root, "not a directory", 0o600)
+		testutil.WriteFile(t, root, "not a directory", 0o600)
 		requireRootPolicy(t, root)
 	})
 }

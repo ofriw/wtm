@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // chunkhound_test.go — Tier-1 contracts for chunkhound.go. runIndex shells out
@@ -18,7 +19,7 @@ import (
 func TestHasChunkHoundWorkspace(t *testing.T) {
 	t.Run("config only", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFile(t, filepath.Join(dir, chunkhoundConfigFile), "{}", 0o644)
+		testutil.WriteFile(t, filepath.Join(dir, chunkhoundConfigFile), "{}", 0o644)
 		if !hasChunkHoundWorkspace(dir) {
 			t.Fatal("config alone must count as a workspace")
 		}
@@ -26,7 +27,7 @@ func TestHasChunkHoundWorkspace(t *testing.T) {
 
 	t.Run("db only", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFile(t, chunkhoundDBPath(dir), "DB", 0o644)
+		testutil.WriteFile(t, chunkhoundDBPath(dir), "DB", 0o644)
 		if !hasChunkHoundWorkspace(dir) {
 			t.Fatal("db alone must count as a workspace")
 		}
@@ -53,7 +54,7 @@ func TestRewriteRootGuard(t *testing.T) {
 	t.Run("rewrites canonical slash form and preserves unknown keys", func(t *testing.T) {
 		dst := t.TempDir()
 		guard := filepath.Join(chunkhoundDBDir(dst), rootGuardName)
-		writeFile(t, guard, `{"indexed_root_path":"/old","extra":1}`, 0o644)
+		testutil.WriteFile(t, guard, `{"indexed_root_path":"/old","extra":1}`, 0o644)
 		if err := rewriteRootGuard(dst); err != nil {
 			t.Fatalf("rewriteRootGuard: %v", err)
 		}
@@ -79,7 +80,7 @@ func TestRewriteRootGuard(t *testing.T) {
 	t.Run("malformed guard errors naming the path", func(t *testing.T) {
 		dst := t.TempDir()
 		guard := filepath.Join(chunkhoundDBDir(dst), rootGuardName)
-		writeFile(t, guard, "{not json", 0o644)
+		testutil.WriteFile(t, guard, "{not json", 0o644)
 		err := rewriteRootGuard(dst)
 		if err == nil {
 			t.Fatal("malformed guard must error")
@@ -103,7 +104,7 @@ func chJSONString(t *testing.T, s string) string {
 // the resulting config exactly as it landed on disk.
 func chRunPatch(t *testing.T, srcRoot, dstRoot, body string) string {
 	t.Helper()
-	writeFile(t, filepath.Join(dstRoot, chunkhoundConfigFile), body, 0o644)
+	testutil.WriteFile(t, filepath.Join(dstRoot, chunkhoundConfigFile), body, 0o644)
 	if err := patchDatabasePath(srcRoot, dstRoot); err != nil {
 		t.Fatalf("patchDatabasePath: %v", err)
 	}
@@ -216,7 +217,7 @@ func TestPatchDatabasePath(t *testing.T) {
 func TestCopyChunkHound(t *testing.T) {
 	t.Run("config only", func(t *testing.T) {
 		src, dst := t.TempDir(), t.TempDir()
-		writeFile(t, filepath.Join(src, chunkhoundConfigFile), `{"a":1}`, 0o644)
+		testutil.WriteFile(t, filepath.Join(src, chunkhoundConfigFile), `{"a":1}`, 0o644)
 		if err := copyChunkHound(src, dst); err != nil {
 			t.Fatalf("copyChunkHound: %v", err)
 		}
@@ -230,7 +231,7 @@ func TestCopyChunkHound(t *testing.T) {
 
 	t.Run("db only", func(t *testing.T) {
 		src, dst := t.TempDir(), t.TempDir()
-		writeFile(t, chunkhoundDBPath(src), "DB", 0o644)
+		testutil.WriteFile(t, chunkhoundDBPath(src), "DB", 0o644)
 		if err := copyChunkHound(src, dst); err != nil {
 			t.Fatalf("copyChunkHound: %v", err)
 		}
@@ -244,8 +245,8 @@ func TestCopyChunkHound(t *testing.T) {
 
 	t.Run("both", func(t *testing.T) {
 		src, dst := t.TempDir(), t.TempDir()
-		writeFile(t, filepath.Join(src, chunkhoundConfigFile), "CFG", 0o644)
-		writeFile(t, chunkhoundDBPath(src), "DB", 0o644)
+		testutil.WriteFile(t, filepath.Join(src, chunkhoundConfigFile), "CFG", 0o644)
+		testutil.WriteFile(t, chunkhoundDBPath(src), "DB", 0o644)
 		if err := copyChunkHound(src, dst); err != nil {
 			t.Fatalf("copyChunkHound: %v", err)
 		}
@@ -299,7 +300,7 @@ func TestRunIndexTimeoutMessage(t *testing.T) {
 	dir := t.TempDir()
 	// An absolute /bin/sleep keeps the stub independent of PATH, which only has
 	// to resolve the chunkhound name.
-	writeFile(t, filepath.Join(dir, "chunkhound"), "#!/bin/sh\nexec /bin/sleep 30\n", 0o755)
+	testutil.WriteFile(t, filepath.Join(dir, "chunkhound"), "#!/bin/sh\nexec /bin/sleep 30\n", 0o755)
 	t.Setenv("PATH", dir)
 	old := indexTimeout
 	indexTimeout = 50 * time.Millisecond

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"wtm/internal/testutil"
 )
 
 func requireSessionTime(t *testing.T, owner string, idx sessionIndex, want time.Time) {
@@ -46,7 +47,7 @@ func TestSharedSessionSafetyReplacedIndexedFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		target := filepath.Join(t.TempDir(), "foreign.jsonl")
-		writeFile(t, target, "{}\n", 0o600)
+		testutil.WriteFile(t, target, "{}\n", 0o600)
 		mustSymlink(t, target, p)
 		if _, err := sessionLastUsed(owner, idx, true, nil); err == nil {
 			t.Fatal("indexed transcript replaced by a symlink must stop removal checks")

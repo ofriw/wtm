@@ -8,6 +8,7 @@ import (
 	"testing"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func TestNativeAddTempRegistrationFailure(t *testing.T) {
@@ -46,7 +47,7 @@ func TestNativeCorruptTempStore(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	target := filepath.Join(filepath.Dir(repo), "wt-corrupt")
-	gitWorktreeAdd(t, repo, target, "wt-corrupt", "main")
+	testutil.GitWorktreeAdd(t, repo, target, "wt-corrupt", "main")
 	p, err := tempPath()
 	mustProcessError(t, err)
 	mustProcessError(t, os.MkdirAll(filepath.Dir(p), 0o700))

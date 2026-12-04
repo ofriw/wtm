@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 func TestClaudeMetadataBeforeOwner(t *testing.T) {
@@ -34,10 +35,10 @@ func TestPurgePreservesUnattributedFiles(t *testing.T) {
 			owned := mkClaudeSession(t, owner, "collision", time.Now())
 			keep := filepath.Join(filepath.Dir(owned), name+".jsonl")
 			content := unownedTranscript(t, name)
-			writeFile(t, keep, content, 0o644)
+			testutil.WriteFile(t, keep, content, 0o644)
 			idx := mustIndexSessions(t)
 			if name == "late-owner" {
-				writeFile(t, keep, claudeTranscript(t.TempDir()), 0o644)
+				testutil.WriteFile(t, keep, claudeTranscript(t.TempDir()), 0o644)
 			}
 			assertPurgeKeepsFile(t, owner, idx, owned, keep)
 		})
@@ -76,7 +77,7 @@ func TestPurgePreservesUnreadableFile(t *testing.T) {
 	owned := mkClaudeSession(t, owner, "collision", time.Now())
 	idx := mustIndexSessions(t)
 	keep := filepath.Join(filepath.Dir(owned), "unreadable.jsonl")
-	writeFile(t, keep, claudeTranscript(t.TempDir()), 0o644)
+	testutil.WriteFile(t, keep, claudeTranscript(t.TempDir()), 0o644)
 	makeUnreadable(t, keep)
 	assertOwnedSessionPurged(t, owner, idx, owned)
 	if _, err := os.Stat(keep); err != nil {
@@ -148,7 +149,7 @@ func TestReclaimFailsClosedOnUnreadableSession(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
-	gitWorktreeAdd(t, repo, linked, "feat", "refs/heads/main")
+	testutil.GitWorktreeAdd(t, repo, linked, "feat", "refs/heads/main")
 	session := mkClaudeSession(t, linked, "unreadable", time.Now())
 	makeUnreadable(t, session)
 
@@ -167,7 +168,7 @@ func TestReclaimFailsClosedOnUnreadableSession(t *testing.T) {
 func TestCorruptNativeMCPStatusConsistent(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
-	writeFile(t, filepath.Join(repo, piNativeMCPFile), "{broken\n", 0o644)
+	testutil.WriteFile(t, filepath.Join(repo, piNativeMCPFile), "{broken\n", 0o644)
 	for _, args := range [][]string{{"status"}, {"status", "--wide"}, {"status", "--json"}} {
 		out, errOut, rc := runWTM(t, repo, nil, args...)
 		// The warning renders an OS-native path (agents.go filepath.Join); normalize
@@ -240,7 +241,7 @@ func TestClaudeTranscriptKeepsOldWorktreeActive(t *testing.T) {
 	t.Setenv("GIT_COMMITTER_DATE", old.Format(time.RFC3339))
 	repo := nativeRepo(t)
 	wt := filepath.Join(filepath.Dir(repo), "old-worktree")
-	gitWorktreeAdd(t, repo, wt, "old-worktree", "main")
+	testutil.GitWorktreeAdd(t, repo, wt, "old-worktree", "main")
 	// Git activity now participates alongside sessions; isolate the transcript.
 	backdateGitActivity(t, wt, old)
 	assertTranscriptActivity(t, repo, wt)
@@ -282,7 +283,7 @@ func unlistableSessionFixture(t *testing.T) (owner, owned, blocked string) {
 	owner = t.TempDir()
 	owned = mkClaudeSession(t, owner, "visible", time.Now())
 	blocked = filepath.Join(claudeAgent.configDir(), claudeAgent.sessionSubdir, "blocked")
-	writeFile(t, filepath.Join(blocked, "inside.jsonl"), claudeTranscript(owner), 0o644)
+	testutil.WriteFile(t, filepath.Join(blocked, "inside.jsonl"), claudeTranscript(owner), 0o644)
 	if err := os.Chmod(blocked, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -378,9 +379,9 @@ func TestClaudeOwnerRecordBound(t *testing.T) {
 	inside := mkClaudeSession(t, owner, "inside", time.Now())
 	dir := filepath.Dir(inside)
 	atBound := filepath.Join(dir, "at-bound.jsonl")
-	writeFile(t, atBound, cwdAfterRecords(owner, maxSessionOwnerRecords-1), 0o644)
+	testutil.WriteFile(t, atBound, cwdAfterRecords(owner, maxSessionOwnerRecords-1), 0o644)
 	pastBound := filepath.Join(dir, "past-bound.jsonl")
-	writeFile(t, pastBound, cwdAfterRecords(owner, maxSessionOwnerRecords), 0o644)
+	testutil.WriteFile(t, pastBound, cwdAfterRecords(owner, maxSessionOwnerRecords), 0o644)
 
 	idx := mustIndexSessions(t)
 	if !idxContains(idx, owner, atBound) {

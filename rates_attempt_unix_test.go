@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"wtm/internal/testutil"
 )
 
 // TestFallbackAttemptDirIsPrivate requires a non-symlink directory with mode
@@ -69,7 +70,7 @@ func TestMarkerWriteFailureWarns(t *testing.T) {
 	_, _ = blockRatesCacheWrite(t, true)
 	// Point TMPDIR at a regular file, so the fallback directory cannot exist.
 	tmp := filepath.Join(t.TempDir(), "tmpdir-file")
-	writeFile(t, tmp, "x", 0o644)
+	testutil.WriteFile(t, tmp, "x", 0o644)
 	t.Setenv("TMPDIR", tmp)
 	url := serveRates(t, http.StatusInternalServerError, "")
 	var loadErr error

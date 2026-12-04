@@ -7,6 +7,7 @@ import (
 	"time"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func idleTempCheckout(t *testing.T) (string, worktree, string) {
@@ -26,21 +27,21 @@ func idleTempCheckout(t *testing.T) (string, worktree, string) {
 
 func commitIdleBaseline(t *testing.T, path string) {
 	t.Helper()
-	writeFile(t, filepath.Join(path, "tracked.txt"), "initial", 0600)
-	mustGit(t, path, "add", "tracked.txt")
+	testutil.WriteFile(t, filepath.Join(path, "tracked.txt"), "initial", 0600)
+	testutil.MustGit(t, path, "add", "tracked.txt")
 	// Old commit time isolates subsequent edits and staging as activity.
 	t.Setenv("GIT_COMMITTER_DATE", tempTestTime.Format(time.RFC3339))
-	mustGit(t, path, "commit", "-qm", "old", "--date="+tempTestTime.Format(time.RFC3339))
+	testutil.MustGit(t, path, "commit", "-qm", "old", "--date="+tempTestTime.Format(time.RFC3339))
 }
 
 func activateTemp(t *testing.T, w worktree, activity string) {
 	t.Helper()
 	switch activity {
 	case "edit":
-		writeFile(t, filepath.Join(w.Path, "new.txt"), "keep", 0600)
+		testutil.WriteFile(t, filepath.Join(w.Path, "new.txt"), "keep", 0600)
 	case "commit":
 		t.Setenv("GIT_COMMITTER_DATE", tempActivation.Format(time.RFC3339))
-		mustGit(t, w.Path, "commit", "--allow-empty", "-qm", "keep")
+		testutil.MustGit(t, w.Path, "commit", "--allow-empty", "-qm", "keep")
 		// WHY: staging refreshes the private index with wall-clock time; pin it
 		// back so only the commit timestamp can prove the checkout is ACTIVE.
 		backdateActivityIndex(t, w.Path, tempTestTime)

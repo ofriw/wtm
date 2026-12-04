@@ -3,12 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"strings"
 	"testing"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
@@ -17,12 +15,6 @@ import (
 // filesystem_regression_test.go — Tier-1 filesystem contracts (canonical
 // paths, copy/clone trees, JSON IO) exercised against the real filesystem.
 // No mocks or stubs.
-
-// fsAssertMode delegates to testutil.FsAssertMode, keeping call sites unchanged.
-func fsAssertMode(t *testing.T, path string, want os.FileMode) {
-	t.Helper()
-	testutil.FsAssertMode(t, path, want)
-}
 
 func TestCanonical(t *testing.T) {
 	root := fs.Canonical(t.TempDir())
@@ -65,18 +57,10 @@ func TestCanonical(t *testing.T) {
 	})
 }
 
-// chmodTest pins permission bits regardless of umask, failing on error.
-func chmodTest(t *testing.T, path string, mode os.FileMode) {
-	t.Helper()
-	if err := os.Chmod(path, mode); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestCopyFile(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "src.txt")
-	writeFile(t, src, "hello", 0o600)
-	chmodTest(t, src, 0o600)
+	testutil.WriteFile(t, src, "hello", 0o600)
+	testutil.ChmodTest(t, src, 0o600)
 
 	dst := filepath.Join(t.TempDir(), "dst.txt")
 	if err := fs.CopyFile(src, dst); err != nil {
@@ -85,9 +69,9 @@ func TestCopyFile(t *testing.T) {
 	if b, _ := os.ReadFile(dst); string(b) != "hello" {
 		t.Fatalf("content = %q, want hello", b)
 	}
-	fsAssertMode(t, dst, 0o600)
+	testutil.FsAssertMode(t, dst, 0o600)
 
-	writeFile(t, dst, "old", 0o644)
+	testutil.WriteFile(t, dst, "old", 0o644)
 	if err := fs.CopyFile(src, dst); err != nil {
 		t.Fatalf("copyFile overwrite: %v", err)
 	}
@@ -96,86 +80,19 @@ func TestCopyFile(t *testing.T) {
 	}
 }
 
-// fsWriteTree seeds a tree with live daemon sidecars (top-level and nested)
-// plus sibling files that must survive every copy.
-func fsWriteTree(t *testing.T, root string) {
-	t.Helper()
-	for _, rel := range []string{
-		"a.txt", "keep.txt", "daemon.log",
-		"sub/b.txt", "sub/daemon.log",
-		"watchman/state", "sub/watchman/state",
-		".watchman/state", "sub/.watchman/state",
-	} {
-		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), rel, 0o644)
-	}
-}
-
-func fsExcludedRels() []string {
-	return []string{"daemon.log", "sub/daemon.log", "watchman", "sub/watchman", ".watchman", "sub/.watchman"}
-}
-
-// fsWalkFiles snapshots a tree as rel-path -> content, "dir" or "link:<target>".
-func fsWalkFiles(t *testing.T, root string) map[string]string {
-	t.Helper()
-	m := map[string]string{}
-	err := filepath.WalkDir(root, func(p string, d iofs.DirEntry, err error) error {
-		if err != nil || p == root {
-			return err
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		switch {
-		case d.Type()&iofs.ModeSymlink != 0:
-			target, err := os.Readlink(p)
-			if err != nil {
-				return err
-			}
-			m[rel] = "link:" + target
-		case d.IsDir():
-			m[rel] = "dir"
-		default:
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			m[rel] = string(b)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return m
-}
-
-// fsDropExcluded removes the entries copyTree/cloneDir must never carry over.
-func fsDropExcluded(m map[string]string) {
-	for k := range m {
-		for _, seg := range strings.Split(k, "/") {
-			if seg == "daemon.log" || seg == "watchman" || seg == ".watchman" {
-				delete(m, k)
-				break
-			}
-		}
-	}
-}
-
 func TestCloneDir(t *testing.T) {
 	src := t.TempDir()
-	fsWriteTree(t, src)
+	testutil.FsWriteTree(t, src)
 	dst := filepath.Join(t.TempDir(), "clone")
 	if err := fs.CloneDir(src, dst); err != nil {
 		t.Fatalf("cloneDir: %v", err)
 	}
-	want := fsWalkFiles(t, src)
-	fsDropExcluded(want)
-	if got := fsWalkFiles(t, dst); !reflect.DeepEqual(got, want) {
+	want := testutil.FsWalkFiles(t, src)
+	testutil.FsDropExcluded(want)
+	if got := testutil.FsWalkFiles(t, dst); !reflect.DeepEqual(got, want) {
 		t.Fatalf("clone tree = %#v, want %#v", got, want)
 	}
-	for _, rel := range fsExcludedRels() {
+	for _, rel := range testutil.FsExcludedRels() {
 		if fs.Exists(filepath.Join(dst, filepath.FromSlash(rel))) {
 			t.Fatalf("clone kept excluded %s", rel)
 		}
@@ -198,7 +115,7 @@ func TestWriteJSONContract(t *testing.T) {
 	if !bytes.Contains(b, []byte("\n  \"known\"")) || bytes.Contains(b, []byte("\t")) {
 		t.Fatalf("must use 2-space indent, got %q", b)
 	}
-	fsAssertMode(t, p, 0o644)
+	testutil.FsAssertMode(t, p, 0o644)
 
 	var out map[string]json.RawMessage
 	if err := fs.ReadJSON(p, &out); err != nil {
@@ -212,12 +129,12 @@ func TestWriteJSONContract(t *testing.T) {
 func TestWriteJSONPreservesExistingMode(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "secret.json")
-	writeFile(t, p, "{}\n", 0o600)
-	chmodTest(t, p, 0o600)
+	testutil.WriteFile(t, p, "{}\n", 0o600)
+	testutil.ChmodTest(t, p, 0o600)
 	if err := fs.WriteJSON(p, map[string]any{"token": "x"}); err != nil {
 		t.Fatalf("writeJSON: %v", err)
 	}
-	fsAssertMode(t, p, 0o600)
+	testutil.FsAssertMode(t, p, 0o600)
 	testutil.AssertAtomicDirectory(t, dir, filepath.Base(p), false)
 }
 
@@ -235,7 +152,7 @@ func TestPrintJSON(t *testing.T) {
 func TestExists(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "f")
-	writeFile(t, file, "x", 0o644)
+	testutil.WriteFile(t, file, "x", 0o644)
 	if !fs.Exists(file) || !fs.Exists(dir) {
 		t.Fatal("existing file/dir must report true")
 	}

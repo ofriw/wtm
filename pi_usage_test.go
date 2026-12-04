@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // pi_usage_test.go — the Pi parser contract: priced assistant messages, the
@@ -693,8 +694,8 @@ func TestPiSpawnCopyPairingBillsOnce(t *testing.T) {
 			result := `{"type":"message",` + tc.idField + `"timestamp":"2026-01-01T00:00:35Z","message":{"role":"toolResult","toolCallId":"c1","toolName":"spawn","details":{"model":"m-child","stats":{"inputTokens":100,"outputTokens":50,"cost":0.3}}}}`
 			dir := t.TempDir()
 			paired, unpaired := filepath.Join(dir, "paired.jsonl"), filepath.Join(dir, "unpaired.jsonl")
-			writeFile(t, paired, call+"\n"+result+"\n", 0o644)
-			writeFile(t, unpaired, result+"\n", 0o644)
+			testutil.WriteFile(t, paired, call+"\n"+result+"\n", 0o644)
+			testutil.WriteFile(t, unpaired, result+"\n", 0o644)
 			idx := sessionIndex{fs.Canonical(dir): {
 				{path: paired, harness: piAgent.name},
 				{path: unpaired, harness: piAgent.name},

@@ -8,6 +8,7 @@ import (
 	"time"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 // TestScanWorktreesWarningOrder pins the diagnostic contract: workers may run
@@ -20,7 +21,7 @@ func TestScanWorktreesWarningOrder(t *testing.T) {
 	want := make([]string, worktrees)
 	for i := range in.raw {
 		dir := t.TempDir()
-		writeFile(t, filepath.Join(dir, projectMCPFile), "{broken\n", 0o644)
+		testutil.WriteFile(t, filepath.Join(dir, projectMCPFile), "{broken\n", 0o644)
 		in.raw[i] = git.GWorktree{Path: dir}
 		want[i] = fs.Canonical(dir)
 	}

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"wtm/internal/testutil"
 )
 
 // capability_test.go — the integration registry's state model, independent of
@@ -27,10 +28,10 @@ func TestChunkhoundCapabilityState(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			if tc.cfg {
-				writeFile(t, filepath.Join(root, chunkhoundConfigFile), "{}", 0o644)
+				testutil.WriteFile(t, filepath.Join(root, chunkhoundConfigFile), "{}", 0o644)
 			}
 			if tc.db {
-				writeFile(t, chunkhoundDBPath(root), "{}", 0o644)
+				testutil.WriteFile(t, chunkhoundDBPath(root), "{}", 0o644)
 			}
 			in := capInput{root: root, mcp: map[string]bool{}}
 			if got := chunkhoundCapability.probe(in); got != tc.want {
@@ -83,7 +84,7 @@ func TestMCPCapabilityEquallySupported(t *testing.T) {
 	for _, rel := range mcpConfigFiles() {
 		t.Run(rel, func(t *testing.T) {
 			root := t.TempDir()
-			writeFile(t, filepath.Join(root, rel), "{}", 0o644)
+			testutil.WriteFile(t, filepath.Join(root, rel), "{}", 0o644)
 			in := capInput{root: root, mcp: mcpConfigs(root, nil)}
 			if got := mcpCapability.probe(in); got != capPresent {
 				t.Errorf("%s: mcp = %v, want present", rel, got)
@@ -92,7 +93,7 @@ func TestMCPCapabilityEquallySupported(t *testing.T) {
 	}
 	t.Run("corrupt counts as absent", func(t *testing.T) {
 		root := t.TempDir()
-		writeFile(t, filepath.Join(root, piNativeMCPFile), "{not json", 0o644)
+		testutil.WriteFile(t, filepath.Join(root, piNativeMCPFile), "{not json", 0o644)
 		in := capInput{root: root, mcp: mcpConfigs(root, nil)}
 		if got := mcpCapability.probe(in); got != capAbsent {
 			t.Errorf("corrupt config: mcp = %v, want absent", got)
@@ -167,7 +168,7 @@ func TestAnyMCPConfig(t *testing.T) {
 	}
 	for _, rel := range mcpConfigFiles() {
 		root := t.TempDir()
-		writeFile(t, filepath.Join(root, rel), "{}", 0o644)
+		testutil.WriteFile(t, filepath.Join(root, rel), "{}", 0o644)
 		if !anyMCPConfig(mcpConfigs(root, nil)) {
 			t.Fatalf("%s must mark the root configured", rel)
 		}

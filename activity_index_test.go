@@ -7,6 +7,7 @@ import (
 	"time"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func backdateActivityIndex(t *testing.T, path string, when time.Time) string {
@@ -33,11 +34,11 @@ func stageWorktreeActivity(t *testing.T, w worktree, kind string) string {
 		path = filepath.Join(w.Path, "new.txt")
 	}
 	if kind == "delete" {
-		mustGit(t, w.Path, "rm", "tracked.txt")
+		testutil.MustGit(t, w.Path, "rm", "tracked.txt")
 		return ""
 	}
-	writeFile(t, path, "staged activity", 0600)
-	mustGit(t, w.Path, "add", "--", path)
+	testutil.WriteFile(t, path, "staged activity", 0600)
+	testutil.MustGit(t, w.Path, "add", "--", path)
 	return path
 }
 

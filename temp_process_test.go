@@ -15,6 +15,7 @@ import (
 	"time"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 // Pipes hold a real registry transaction open while another process requests one.
@@ -415,10 +416,10 @@ func TestTempRegistryProcessReconcileContention(t *testing.T) {
 // critical-section cost of the idle-check path.
 func TestFreshWorktreeActivityDuration(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	mustGit(t, repo, "commit", "--allow-empty", "-qm", "initial")
+	repo := testutil.InitRepo(t, "main")
+	testutil.MustGit(t, repo, "commit", "--allow-empty", "-qm", "initial")
 	path := filepath.Join(filepath.Dir(repo), "wt-bench")
-	gitWorktreeAdd(t, repo, path, "tmp/bench", "HEAD")
+	testutil.GitWorktreeAdd(t, repo, path, "tmp/bench", "HEAD")
 	mkSession(t, path, "bench", tempNow)
 	backdateGitActivity(t, path, tempNow)
 	start := time.Now()

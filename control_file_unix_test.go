@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 
 	"golang.org/x/sys/unix"
 )
@@ -98,7 +99,7 @@ func TestLoadCatalogRejectsSymlinkToFIFO(t *testing.T) {
 func TestReadControlFileAllowsSymlinkToRegularFile(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.json")
-	writeFile(t, target, `{"ok":true}`, 0o600)
+	testutil.WriteFile(t, target, `{"ok":true}`, 0o600)
 	link := filepath.Join(dir, "settings.json")
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
@@ -179,7 +180,7 @@ func TestValidMCPConfigRejectsFIFO(t *testing.T) {
 func TestReadControlFileCapsSymlinkTarget(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.json")
-	writeFile(t, target, strings.Repeat("a", fs.MaxControlFileBytes+1), 0o600)
+	testutil.WriteFile(t, target, strings.Repeat("a", fs.MaxControlFileBytes+1), 0o600)
 	link := filepath.Join(dir, "settings.json")
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
@@ -235,7 +236,7 @@ func TestControlStoresRejectOversizedFile(t *testing.T) {
 	for _, tc := range controlStores() {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(wtmHome(t), tc.file)
-			writeFile(t, path, strings.Repeat("a", fs.MaxControlFileBytes+1), 0o600)
+			testutil.WriteFile(t, path, strings.Repeat("a", fs.MaxControlFileBytes+1), 0o600)
 			if err := tc.read(); !errors.Is(err, fs.ErrFileTooLarge) {
 				t.Fatalf("%s = %v, want errFileTooLarge", tc.file, err)
 			}

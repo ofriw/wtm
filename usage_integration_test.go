@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // usage_integration_test.go — loader→pricer→cell contracts the unit tables do
@@ -27,7 +28,7 @@ func claudeUsageLine(usage string) string {
 func usageIndex(t *testing.T, dir, name, harness, line string) sessionIndex {
 	t.Helper()
 	p := filepath.Join(dir, name)
-	writeFile(t, p, line+"\n", 0o644)
+	testutil.WriteFile(t, p, line+"\n", 0o644)
 	return sessionIndex{fs.Canonical(dir): {{path: p, harness: harness}}}
 }
 
@@ -91,7 +92,7 @@ func TestBuildUsageClaudePricingModifiers(t *testing.T) {
 func TestBuildUsageCrossHarnessPartialIsUnknown(t *testing.T) {
 	dir := t.TempDir()
 	readable := filepath.Join(dir, "c.jsonl")
-	writeFile(t, readable, claudeUsageLine(`{"input_tokens":1000000}`)+"\n", 0o644)
+	testutil.WriteFile(t, readable, claudeUsageLine(`{"input_tokens":1000000}`)+"\n", 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
 		{path: filepath.Join(dir, "missing.jsonl"), harness: piAgent.name},
 		{path: readable, harness: claudeAgent.name},
@@ -151,8 +152,8 @@ func TestBuildUsageActivityOrderIndependent(t *testing.T) {
 			dir := t.TempDir()
 			a := filepath.Join(dir, "a.jsonl")
 			b := filepath.Join(dir, "b.jsonl")
-			writeFile(t, a, bodyA, 0o644)
-			writeFile(t, b, bodyB, 0o644)
+			testutil.WriteFile(t, a, bodyA, 0o644)
+			testutil.WriteFile(t, b, bodyB, 0o644)
 			refs := []sessionRef{{path: a, harness: piAgent.name}, {path: b, harness: piAgent.name}}
 			if order == "ba" {
 				refs[0], refs[1] = refs[1], refs[0]
@@ -181,8 +182,8 @@ func TestBuildUsageDedupesPiForkAcrossSessionFiles(t *testing.T) {
 	dir := t.TempDir()
 	pathA := filepath.Join(dir, "a.jsonl")
 	pathB := filepath.Join(dir, "b.jsonl")
-	writeFile(t, pathA, piUsageLine(1.5)+"\n", 0o644)
-	writeFile(t, pathB, piUsageLine(1.5)+"\n", 0o644)
+	testutil.WriteFile(t, pathA, piUsageLine(1.5)+"\n", 0o644)
+	testutil.WriteFile(t, pathB, piUsageLine(1.5)+"\n", 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
 		{path: pathA, harness: piAgent.name},
 		{path: pathB, harness: piAgent.name},
@@ -221,8 +222,8 @@ func TestBuildUsageCorruptDuplicateLosesToValidSibling(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			af, bf := filepath.Join(dir, "a.jsonl"), filepath.Join(dir, "b.jsonl")
-			writeFile(t, af, tc.a+"\n", 0o644)
-			writeFile(t, bf, tc.b+"\n", 0o644)
+			testutil.WriteFile(t, af, tc.a+"\n", 0o644)
+			testutil.WriteFile(t, bf, tc.b+"\n", 0o644)
 			idx := sessionIndex{fs.Canonical(dir): {
 				{path: af, harness: tc.harness},
 				{path: bf, harness: tc.harness},
@@ -271,8 +272,8 @@ func TestBuildUsageDedupesTurnAcrossSessionFiles(t *testing.T) {
 	dir := t.TempDir()
 	pathA := filepath.Join(dir, "a.jsonl")
 	pathB := filepath.Join(dir, "b.jsonl")
-	writeFile(t, pathA, claudeUsageLine(`{"input_tokens":100000}`)+"\n", 0o644)
-	writeFile(t, pathB, claudeUsageLine(`{"input_tokens":100000}`)+"\n", 0o644)
+	testutil.WriteFile(t, pathA, claudeUsageLine(`{"input_tokens":100000}`)+"\n", 0o644)
+	testutil.WriteFile(t, pathB, claudeUsageLine(`{"input_tokens":100000}`)+"\n", 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
 		{path: pathA, harness: claudeAgent.name},
 		{path: pathB, harness: claudeAgent.name},
@@ -303,8 +304,8 @@ func TestBuildUsageDedupesProviderVariantTurns(t *testing.T) {
 			}
 			a := filepath.Join(dir, "a.jsonl")
 			b := filepath.Join(dir, "b.jsonl")
-			writeFile(t, a, body("p-a"), 0o644)
-			writeFile(t, b, body("p-b"), 0o644)
+			testutil.WriteFile(t, a, body("p-a"), 0o644)
+			testutil.WriteFile(t, b, body("p-b"), 0o644)
 			refs := []sessionRef{{path: a, harness: piAgent.name}, {path: b, harness: piAgent.name}}
 			if order == "ba" {
 				refs[0], refs[1] = refs[1], refs[0]
@@ -376,7 +377,7 @@ func TestBuildUsageBadTimestampWarnsAndPartials(t *testing.T) {
 	dir := t.TempDir()
 	session := filepath.Join(dir, "s.jsonl")
 	bad := `{"type":"message","timestamp":"nope","message":{"role":"assistant","model":"m","usage":{"cost":{"total":9}}}}`
-	writeFile(t, session, piUsageLine(1.5)+"\n"+bad+"\n", 0o644)
+	testutil.WriteFile(t, session, piUsageLine(1.5)+"\n"+bad+"\n", 0o644)
 	ws := workspace{
 		wts: []worktree{{Path: dir}},
 		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
@@ -401,7 +402,7 @@ func TestBuildUsageOversizedRecordWarnsAndPartials(t *testing.T) {
 	dir := t.TempDir()
 	session := filepath.Join(dir, "s.jsonl")
 	big := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":9}},"pad":"` + strings.Repeat("a", maxSessionHeader) + `"}}`
-	writeFile(t, session, big+"\n"+piUsageLine(1.5)+"\n", 0o644)
+	testutil.WriteFile(t, session, big+"\n"+piUsageLine(1.5)+"\n", 0o644)
 	ws := workspace{
 		wts: []worktree{{Path: dir}},
 		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
@@ -426,7 +427,7 @@ func TestBuildUsageOversizedUnbilledRecordDoesNotTaint(t *testing.T) {
 	dir := t.TempDir()
 	session := filepath.Join(dir, "s.jsonl")
 	big := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"` + strings.Repeat("a", maxSessionHeader) + `"}}`
-	writeFile(t, session, big+"\n"+piUsageLine(1.5)+"\n", 0o644)
+	testutil.WriteFile(t, session, big+"\n"+piUsageLine(1.5)+"\n", 0o644)
 	ws := workspace{
 		wts: []worktree{{Path: dir}},
 		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
@@ -452,8 +453,8 @@ func TestBuildUsageProvenPiPlusEstimatedClaudeAsksNoOverageLegend(t *testing.T) 
 	dir := t.TempDir()
 	piPath := filepath.Join(dir, "p.jsonl")
 	claudePath := filepath.Join(dir, "c.jsonl")
-	writeFile(t, piPath, piProviderLine("openai-codex", 1)+"\n", 0o644)
-	writeFile(t, claudePath, claudeUsageLine(`{"input_tokens":1000,"cache_creation_input_tokens":100}`)+"\n", 0o644)
+	testutil.WriteFile(t, piPath, piProviderLine("openai-codex", 1)+"\n", 0o644)
+	testutil.WriteFile(t, claudePath, claudeUsageLine(`{"input_tokens":1000,"cache_creation_input_tokens":100}`)+"\n", 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
 		{path: piPath, harness: piAgent.name},
 		{path: claudePath, harness: claudeAgent.name},
@@ -482,7 +483,7 @@ func TestLoadUsagePiOnlyNeedsNoRatesCatalog(t *testing.T) {
 	t.Setenv(nowEnv, "2026-01-01T01:00:00Z")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "s.jsonl")
-	writeFile(t, path, piProviderLine("", 1.5)+"\n", 0o644)
+	testutil.WriteFile(t, path, piProviderLine("", 1.5)+"\n", 0o644)
 	ws := workspace{
 		wts: []worktree{{Path: dir}},
 		idx: sessionIndex{fs.Canonical(dir): {{path: path, harness: piAgent.name}}},
@@ -509,7 +510,7 @@ func TestStatusClaudeCatalogOutageWarnsAndReportsUnknown(t *testing.T) {
 	t.Setenv(nowEnv, "2026-01-01T01:00:00Z")
 	repo := nativeRepo(t)
 	path := mkClaudeSession(t, repo, "outage", time.Date(2026, 1, 1, 0, 0, 10, 0, time.UTC))
-	writeFile(t, path, claudeTranscript(repo)+claudeUsageLine(`{"input_tokens":1000}`)+"\n", 0o644)
+	testutil.WriteFile(t, path, claudeTranscript(repo)+claudeUsageLine(`{"input_tokens":1000}`)+"\n", 0o644)
 
 	out, errOut, rc := runWTM(t, repo, []string{"COLUMNS=200"}, "status", "--color=never")
 	if rc != 0 {
@@ -553,7 +554,7 @@ func TestStatusDisclosesPartialPiUsage(t *testing.T) {
 	body += `{"type":"message","timestamp":"2026-01-01T00:00:10Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":0}}}}
 `
 	body += `{"type":"message","timestamp":"bad","message":{"role":"assistant","model":"m","usage":` + "\n"
-	writeFile(t, path, body, 0o644)
+	testutil.WriteFile(t, path, body, 0o644)
 
 	out, errOut, rc := runWTM(t, repo, []string{"COLUMNS=200"}, "status", "--color=never")
 	if rc != 0 {
@@ -603,7 +604,7 @@ func TestStatusDisclosesUnsupportedTypePiUsage(t *testing.T) {
 	body += `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"go"}}` + "\n"
 	body += `{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}` + "\n"
 	body += `{"type":"turn_batch","timestamp":"2026-01-01T00:00:10Z","\u0075sage":{"input":9000,"output":900,"cost":{"total":4.9}}}` + "\n"
-	writeFile(t, path, body, 0o644)
+	testutil.WriteFile(t, path, body, 0o644)
 
 	out, errOut, rc := runWTM(t, repo, []string{"COLUMNS=200"}, "status", "--color=never")
 	if rc != 0 {
@@ -747,8 +748,8 @@ func TestBuildUsageCorruptTierLosesToValidTierSibling(t *testing.T) {
 	}
 	dir := t.TempDir()
 	af, bf := filepath.Join(dir, "a.jsonl"), filepath.Join(dir, "b.jsonl")
-	writeFile(t, af, piTierLine(-1)+"\n", 0o644)
-	writeFile(t, bf, piTierLine(1)+"\n", 0o644)
+	testutil.WriteFile(t, af, piTierLine(-1)+"\n", 0o644)
+	testutil.WriteFile(t, bf, piTierLine(1)+"\n", 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
 		{path: af, harness: piAgent.name},
 		{path: bf, harness: piAgent.name},
@@ -773,10 +774,10 @@ func TestStatusEmptyClaudeModelRendersUnknown(t *testing.T) {
 	sandbox(t)
 	t.Setenv(nowEnv, "2026-01-01T01:00:00Z")
 	rates := filepath.Join(t.TempDir(), "rates.json")
-	writeFile(t, rates, `{"unknown":{"input_cost_per_token":0.01,"output_cost_per_token":0.02}}`, 0o644)
+	testutil.WriteFile(t, rates, `{"unknown":{"input_cost_per_token":0.01,"output_cost_per_token":0.02}}`, 0o644)
 	repo := nativeRepo(t)
 	path := mkClaudeSession(t, repo, "unnamed", time.Date(2026, 1, 1, 0, 0, 10, 0, time.UTC))
-	writeFile(t, path, claudeTranscript(repo)+`{"type":"assistant","timestamp":"2026-01-01T00:00:05Z","requestId":"r1","message":{"id":"m1","model":"","stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":500}}}`+"\n", 0o644)
+	testutil.WriteFile(t, path, claudeTranscript(repo)+`{"type":"assistant","timestamp":"2026-01-01T00:00:05Z","requestId":"r1","message":{"id":"m1","model":"","stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":500}}}`+"\n", 0o644)
 
 	out, stderr, rc := runWTM(t, repo, []string{ratesEnv + "=" + rates, "COLUMNS=200"}, "status", "--color=never")
 	if rc != 0 {
@@ -819,7 +820,7 @@ func TestPiUsageTailLossKeepsCompletedRecords(t *testing.T) {
 		`{"type":"message","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":0.5}}}}`
 	cut := "\n" + `{"type":"message","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"hel`
 	p := filepath.Join(dir, "s.jsonl")
-	writeFile(t, p, good+cut, 0o644)
+	testutil.WriteFile(t, p, good+cut, 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {{path: p, harness: piAgent.name}}}
 	u, err := buildUsageForTest(dir, idx, nil, loadSubscriptions(false))
 	if err == nil {

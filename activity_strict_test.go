@@ -8,14 +8,15 @@ import (
 	"testing"
 	"time"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func strictActivityFixture(t *testing.T) (string, tempStore) {
 	t.Helper()
 	sandbox(t)
-	repo := initRepo(t, "main")
-	writeFile(t, filepath.Join(repo, "tracked"), "initial", 0o600)
-	gitCommit(t, repo, "initial", "tracked")
+	repo := testutil.InitRepo(t, "main")
+	testutil.WriteFile(t, filepath.Join(repo, "tracked"), "initial", 0o600)
+	testutil.GitCommit(t, repo, "initial", "tracked")
 	return repo, tempStore{repo: {CreatedAt: time.Unix(1, 0), TTL: "1h"}}
 }
 
@@ -40,7 +41,7 @@ func idleActivityFixture(t *testing.T) (string, tempStore) {
 func corruptSession(t *testing.T, wtPath, dirName string, mtime time.Time) string {
 	t.Helper()
 	p := mkSession(t, wtPath, dirName, mtime)
-	writeFile(t, p, "{broken json}\n", 0o600)
+	testutil.WriteFile(t, p, "{broken json}\n", 0o600)
 	if err := os.Chtimes(p, mtime, mtime); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestStrictActivityAcceptsDayTTL(t *testing.T) {
 
 func TestStrictActivityRejectsGitLogFailure(t *testing.T) {
 	repo, store := strictActivityFixture(t)
-	mustGit(t, repo, "config", "log.showSignature", "invalid-boolean")
+	testutil.MustGit(t, repo, "config", "log.showSignature", "invalid-boolean")
 	requireProbeError(t, repo, store, tempNow)
 }
 
@@ -105,7 +106,7 @@ func TestStrictActivityRejectsGitFileListingFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(dir, "index"), "corrupt\n", 0o600)
+	testutil.WriteFile(t, filepath.Join(dir, "index"), "corrupt\n", 0o600)
 	requireProbeError(t, repo, store, tempNow)
 }
 
@@ -126,7 +127,7 @@ func TestStrictActivityRejectsInvalidSessionHeader(t *testing.T) {
 func TestStrictActivityRejectsMissingSessionCWD(t *testing.T) {
 	repo, store := idleActivityFixture(t)
 	p := mkSession(t, repo, "no-cwd", tempNow)
-	writeFile(t, p, "{}\n", 0o600)
+	testutil.WriteFile(t, p, "{}\n", 0o600)
 	if err := os.Chtimes(p, tempNow, tempNow); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +140,7 @@ func TestStrictActivityRejectsInvalidSessionsDirectory(t *testing.T) {
 	if err := os.Remove(base); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, base, "not a directory", 0o600)
+	testutil.WriteFile(t, base, "not a directory", 0o600)
 	requireProbeError(t, repo, store, tempNow)
 }
 

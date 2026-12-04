@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // pi_test.go — Tier-1 contracts for pi.go against the real agent-dir layout
@@ -40,7 +41,7 @@ func TestSessionCWD(t *testing.T) {
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			p := filepath.Join(dir, fmt.Sprintf("s%d.jsonl", i))
-			writeFile(t, p, tc.content, 0o644)
+			testutil.WriteFile(t, p, tc.content, 0o644)
 			if got, err := piAgent.readSessionOwner(p); err != nil || got != tc.want {
 				t.Fatalf("session owner = %q, error %v, want %q", got, err, tc.want)
 			}
@@ -49,7 +50,7 @@ func TestSessionCWD(t *testing.T) {
 
 	t.Run("oversize header returns empty", func(t *testing.T) {
 		p := filepath.Join(dir, "big.jsonl")
-		writeFile(t, p, "{\"cwd\":\""+strings.Repeat("a", maxSessionHeader)+"\"}\n", 0o644)
+		testutil.WriteFile(t, p, "{\"cwd\":\""+strings.Repeat("a", maxSessionHeader)+"\"}\n", 0o644)
 		if got, err := piAgent.readSessionOwner(p); err != nil || got != "" {
 			t.Fatalf("oversize must return empty, got %d chars, error %v", len(got), err)
 		}
@@ -110,8 +111,8 @@ func TestIndexPiSessions(t *testing.T) {
 	t.Run("recursive walk ignores non-jsonl entries", func(t *testing.T) {
 		base := filepath.Join(piAgent.configDir(), "sessions")
 		header := "{\"cwd\":" + fmt.Sprintf("%q", wt) + "}\n"
-		writeFile(t, filepath.Join(base, "loose.jsonl"), header, 0o644)
-		writeFile(t, filepath.Join(base, "sdir", "notes.txt"), header, 0o644)
+		testutil.WriteFile(t, filepath.Join(base, "loose.jsonl"), header, 0o644)
+		testutil.WriteFile(t, filepath.Join(base, "sdir", "notes.txt"), header, 0o644)
 		idx := mustIndexSessions(t)
 		if !idxContains(idx, wt, filepath.Join(base, "loose.jsonl")) {
 			t.Fatalf("recursive walk must index a loose jsonl session")
@@ -208,10 +209,10 @@ func TestCopyPiHarnessMCP(t *testing.T) {
 				tag = "ignored"
 			}
 			t.Run(rel+"/"+tag, func(t *testing.T) {
-				src := initRepo(t, "main")
-				dst := initRepo(t, "main")
+				src := testutil.InitRepo(t, "main")
+				dst := testutil.InitRepo(t, "main")
 				if ignored {
-					writeFile(t, filepath.Join(dst, ".gitignore"), ".mcp.json\n.pi/mcp.json\n.pi/note.txt\n", 0o644)
+					testutil.WriteFile(t, filepath.Join(dst, ".gitignore"), ".mcp.json\n.pi/mcp.json\n.pi/note.txt\n", 0o644)
 				}
 				dstFile := filepath.Join(dst, rel)
 
@@ -222,8 +223,8 @@ func TestCopyPiHarnessMCP(t *testing.T) {
 					t.Fatalf("absent source must not create %s", rel)
 				}
 
-				writeFile(t, filepath.Join(src, rel), "SRC", 0o644)
-				writeFile(t, filepath.Join(src, ".pi", "note.txt"), "NOTE", 0o644)
+				testutil.WriteFile(t, filepath.Join(src, rel), "SRC", 0o644)
+				testutil.WriteFile(t, filepath.Join(src, ".pi", "note.txt"), "NOTE", 0o644)
 				if err := copyHarness(src, dst); err != nil {
 					t.Fatalf("copyHarness: %v", err)
 				}
@@ -234,7 +235,7 @@ func TestCopyPiHarnessMCP(t *testing.T) {
 					t.Fatalf("gated control copied=%v, want %v", got, ignored)
 				}
 
-				writeFile(t, dstFile, "DST", 0o644)
+				testutil.WriteFile(t, dstFile, "DST", 0o644)
 				if err := copyHarness(src, dst); err != nil {
 					t.Fatalf("re-copy: %v", err)
 				}
@@ -251,7 +252,7 @@ func TestCopyPiHarnessMCP(t *testing.T) {
 func TestCorruptMCPConfigTreatedAsAbsent(t *testing.T) {
 	for _, rel := range mcpConfigFiles() {
 		root := t.TempDir()
-		writeFile(t, filepath.Join(root, rel), "{not json", 0o644)
+		testutil.WriteFile(t, filepath.Join(root, rel), "{not json", 0o644)
 		if configs := mcpConfigs(root, nil); configs[rel] {
 			t.Fatalf("corrupt %s must count as absent, got %v", rel, configs)
 		}
@@ -259,17 +260,17 @@ func TestCorruptMCPConfigTreatedAsAbsent(t *testing.T) {
 }
 
 func TestCopyPiHarnessPI(t *testing.T) {
-	src := initRepo(t, "main")
-	dst := initRepo(t, "main")
-	writeFile(t, filepath.Join(dst, ".gitignore"), ".pi/ignored.txt\n.pi/keep.txt\n", 0o644)
-	writeFile(t, filepath.Join(dst, ".pi", "tracked.txt"), "from-dst", 0o644)
-	gitCommit(t, dst, "tracked pi file", ".gitignore", ".pi/tracked.txt")
-	writeFile(t, filepath.Join(dst, ".pi", "keep.txt"), "keep", 0o644)
+	src := testutil.InitRepo(t, "main")
+	dst := testutil.InitRepo(t, "main")
+	testutil.WriteFile(t, filepath.Join(dst, ".gitignore"), ".pi/ignored.txt\n.pi/keep.txt\n", 0o644)
+	testutil.WriteFile(t, filepath.Join(dst, ".pi", "tracked.txt"), "from-dst", 0o644)
+	testutil.GitCommit(t, dst, "tracked pi file", ".gitignore", ".pi/tracked.txt")
+	testutil.WriteFile(t, filepath.Join(dst, ".pi", "keep.txt"), "keep", 0o644)
 
-	writeFile(t, filepath.Join(src, ".pi", "ignored.txt"), "from-src", 0o644)
-	writeFile(t, filepath.Join(src, ".pi", "keep.txt"), "from-src", 0o644)
-	writeFile(t, filepath.Join(src, ".pi", "tracked.txt"), "from-src", 0o644)
-	writeFile(t, filepath.Join(src, ".pi", "plain.txt"), "from-src", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".pi", "ignored.txt"), "from-src", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".pi", "keep.txt"), "from-src", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".pi", "tracked.txt"), "from-src", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".pi", "plain.txt"), "from-src", 0o644)
 
 	if err := copyHarness(src, dst); err != nil {
 		t.Fatalf("copyHarness: %v", err)
@@ -294,7 +295,7 @@ func TestCopyPiHarnessPI(t *testing.T) {
 // frame would erase.
 func TestCorruptMCPConfigWarnsThroughRenderer(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, projectMCPFile), "{not json", 0o644)
+	testutil.WriteFile(t, filepath.Join(root, projectMCPFile), "{not json", 0o644)
 	events := make(chan progressEvent, 8)
 	p := &progress{ctx: t.Context(), events: events}
 	mcpConfigs(root, p)

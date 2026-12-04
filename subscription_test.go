@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // subscription_test.go — the subscription proof and its two-price display. Every
@@ -33,7 +34,7 @@ func piUsageWorktree(t *testing.T, sessions ...string) worktreeUsage {
 	refs := make([]sessionRef, 0, len(sessions))
 	for i, body := range sessions {
 		path := filepath.Join(dir, fmt.Sprintf("s%d.jsonl", i))
-		writeFile(t, path, body, 0o644)
+		testutil.WriteFile(t, path, body, 0o644)
 		refs = append(refs, sessionRef{path: path, harness: piAgent.name})
 	}
 	u, err := buildUsageForTest(dir, sessionIndex{fs.Canonical(dir): refs}, nil, loadSubscriptions(false))
@@ -51,7 +52,7 @@ func piUsageOne(t *testing.T, body string) worktreeUsage {
 
 func writeAuthJSON(t *testing.T, body string) {
 	t.Helper()
-	writeFile(t, filepath.Join(piAgent.configDir(), "auth.json"), body, 0o600)
+	testutil.WriteFile(t, filepath.Join(piAgent.configDir(), "auth.json"), body, 0o600)
 }
 
 // claudeAccountBody renders one oauthAccount record. extraUsage is the raw
@@ -78,7 +79,7 @@ func writeClaudeAccount(t *testing.T, billingType, since string) {
 // legacy HOME file, a .config.json primary, or a custom-oauth file.
 func writeClaudeAccountAt(t *testing.T, path, body string) {
 	t.Helper()
-	writeFile(t, path, body, 0o600)
+	testutil.WriteFile(t, path, body, 0o600)
 }
 
 // claudeWorktreeDir seeds one Claude session in a fresh dir and returns the dir
@@ -311,7 +312,7 @@ func TestClaudeSettingsMeteredOverrideKeys(t *testing.T) {
 	for _, key := range []string{"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_FOUNDRY"} {
 		t.Run(key, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
-			writeFile(t, path, fmt.Sprintf(`{"env":{%q:"1"}}`, key), 0o600)
+			testutil.WriteFile(t, path, fmt.Sprintf(`{"env":{%q:"1"}}`, key), 0o600)
 			metered, err := settingsMetered(path)
 			if err != nil || !metered {
 				t.Fatalf("settings with %s must invalidate proof: metered=%v err=%v", key, metered, err)
@@ -500,31 +501,31 @@ func TestSubscriptionClaudeUnprovenStaysList(t *testing.T) {
 		}},
 		"key helper": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			writeFile(t, filepath.Join(claudeAgent.configDir(), "settings.json"), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.json"), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
 		}},
 		"local key helper": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			writeFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
 		}},
 		"settings env key": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			writeFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}`, 0o600)
 		}},
 		"user settings env key": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			writeFile(t, filepath.Join(claudeAgent.configDir(), "settings.json"), `{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.json"), `{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}`, 0o600)
 		}},
 		"settings api key descriptor": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			writeFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR":"3"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR":"3"}}`, 0o600)
 		}},
 		"settings anthropic aws": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			writeFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_ANTHROPIC_AWS":"1"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_ANTHROPIC_AWS":"1"}}`, 0o600)
 		}},
 		"settings mantle": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			writeFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_MANTLE":"1"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_MANTLE":"1"}}`, 0o600)
 		}},
 		"unix socket override": {func(t *testing.T) {
 			t.Setenv("ANTHROPIC_UNIX_SOCKET", "/tmp/claude.sock")
@@ -532,7 +533,7 @@ func TestSubscriptionClaudeUnprovenStaysList(t *testing.T) {
 		}},
 		"settings unix socket": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			writeFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"ANTHROPIC_UNIX_SOCKET":"/tmp/claude.sock"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"ANTHROPIC_UNIX_SOCKET":"/tmp/claude.sock"}}`, 0o600)
 		}},
 		"other billing type": {func(t *testing.T) {
 			writeClaudeAccount(t, "invoice", "2020-01-01T00:00:00Z")
@@ -586,7 +587,7 @@ func TestClaudeProviderFlagBooleanSemantics(t *testing.T) {
 						t.Setenv(key, tc.value)
 					} else {
 						path := filepath.Join(claudeAgent.configDir(), "settings.local.json")
-						writeFile(t, path, fmt.Sprintf(`{"env":{%q:%q}}`, key, tc.value), 0o600)
+						testutil.WriteFile(t, path, fmt.Sprintf(`{"env":{%q:%q}}`, key, tc.value), 0o600)
 					}
 					want := "$0.00/$0.10"
 					if tc.true {
@@ -623,7 +624,7 @@ func TestSubscriptionClaudeProjectOverrideStaysList(t *testing.T) {
 			sandbox(t)
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 			dir, idx := claudeWorktreeDir(t)
-			writeFile(t, filepath.Join(dir, tc.path), tc.body, 0o600)
+			testutil.WriteFile(t, filepath.Join(dir, tc.path), tc.body, 0o600)
 			u := buildClaudeUsage(t, dir, idx)
 			if got := u.cost().cell(); got != "$0.10" {
 				t.Fatalf("cost = %q, want the list price $0.10", got)
@@ -641,7 +642,7 @@ func TestSubscriptionClaudeProjectDisabledFlagStaysCovered(t *testing.T) {
 	sandbox(t)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	dir, idx := claudeWorktreeDir(t)
-	writeFile(t, filepath.Join(dir, claudeLocalSettingsFile), `{"env":{"CLAUDE_CODE_USE_VERTEX":"false"}}`, 0o600)
+	testutil.WriteFile(t, filepath.Join(dir, claudeLocalSettingsFile), `{"env":{"CLAUDE_CODE_USE_VERTEX":"false"}}`, 0o600)
 	u := buildClaudeUsage(t, dir, idx)
 	if got := u.cost().cell(); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want $0.00/$0.10 (a disabled switch keeps coverage)", got)
@@ -654,7 +655,7 @@ func TestSubscriptionClaudeCleanProjectStaysCovered(t *testing.T) {
 	sandbox(t)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	dir, idx := claudeWorktreeDir(t)
-	writeFile(t, filepath.Join(dir, claudeSettingsFile), `{"env":{"WTM_UNRELATED":"1"}}`, 0o600)
+	testutil.WriteFile(t, filepath.Join(dir, claudeSettingsFile), `{"env":{"WTM_UNRELATED":"1"}}`, 0o600)
 	u := buildClaudeUsage(t, dir, idx)
 	if got := u.cost().cell(); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want $0.00/$0.10", got)
@@ -672,7 +673,7 @@ func TestSubscriptionClaudeParentSettingsIgnored(t *testing.T) {
 				sandbox(t)
 				writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 				parent := t.TempDir()
-				writeFile(t, filepath.Join(parent, file), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
+				testutil.WriteFile(t, filepath.Join(parent, file), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
 				dir := filepath.Join(parent, "child")
 				return dir, usageIndex(t, dir, "s.jsonl", claudeAgent.name, claudeUsageLine(`{"input_tokens":100000}`))
 			}
@@ -708,7 +709,7 @@ func TestSubscriptionClaudeGrandparentSettingsVoidProof(t *testing.T) {
 		sandbox(t)
 		writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 		grand := t.TempDir()
-		writeFile(t, filepath.Join(grand, claudeSettingsFile), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
+		testutil.WriteFile(t, filepath.Join(grand, claudeSettingsFile), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
 		dir := filepath.Join(grand, "mid", "child")
 		return dir, usageIndex(t, dir, "s.jsonl", claudeAgent.name, claudeUsageLine(`{"input_tokens":100000}`))
 	}
@@ -749,7 +750,7 @@ func TestSubscriptionClaudeManagedOverrideStaysList(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sandbox(t)
 			managed := filepath.Join(t.TempDir(), "managed-settings.json")
-			writeFile(t, managed, body, 0o600)
+			testutil.WriteFile(t, managed, body, 0o600)
 			t.Setenv("WTM_MANAGED_SETTINGS", managed)
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 			u := claudeUsageWorktree(t)
@@ -768,7 +769,7 @@ func TestSubscriptionClaudeManagedOverrideStaysList(t *testing.T) {
 func TestSubscriptionClaudeManagedDisabledFlagStaysCovered(t *testing.T) {
 	sandbox(t)
 	managed := filepath.Join(t.TempDir(), "managed-settings.json")
-	writeFile(t, managed, `{"env":{"CLAUDE_CODE_USE_MANTLE":"0"}}`, 0o600)
+	testutil.WriteFile(t, managed, `{"env":{"CLAUDE_CODE_USE_MANTLE":"0"}}`, 0o600)
 	t.Setenv("WTM_MANAGED_SETTINGS", managed)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	u := claudeUsageWorktree(t)
@@ -785,7 +786,7 @@ func TestSubscriptionClaudeWorktreeSettingsIsolation(t *testing.T) {
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	base := t.TempDir()
 	dirty := filepath.Join(base, "dirty")
-	writeFile(t, filepath.Join(dirty, claudeSettingsFile), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
+	testutil.WriteFile(t, filepath.Join(dirty, claudeSettingsFile), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
 	subs := loadSubscriptions(true)
 	if !subs.claude {
 		t.Fatal("the account proof must load before scoping")
@@ -1123,7 +1124,7 @@ func TestParentScopeKillSwitchWarnsOncePerRun(t *testing.T) {
 	}
 	dir, idx := claudeWorktreeDir(t)
 	ratesPath := filepath.Join(t.TempDir(), "rates.json")
-	writeFile(t, ratesPath, testCatalog, 0o644)
+	testutil.WriteFile(t, ratesPath, testCatalog, 0o644)
 	t.Setenv(ratesEnv, ratesPath)
 	ws := workspace{wts: []worktree{{Path: dir}}, idx: idx}
 	for run := 1; run <= 2; run++ {
@@ -1169,7 +1170,7 @@ func TestClaudeAccountOversizedWarns(t *testing.T) {
 	}
 	dir, idx := claudeWorktreeDir(t)
 	ratesPath := filepath.Join(t.TempDir(), "rates.json")
-	writeFile(t, ratesPath, testCatalog, 0o644)
+	testutil.WriteFile(t, ratesPath, testCatalog, 0o644)
 	t.Setenv(ratesEnv, ratesPath)
 	ws := workspace{wts: []worktree{{Path: dir}}, idx: idx}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
@@ -1283,11 +1284,11 @@ func TestReadPiOAuthRefusalIsReported(t *testing.T) {
 // price.
 func TestStatusWarnsOnRefusedProjectSettings(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	writeFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
-	gitCommit(t, repo, "seed", "README.md")
+	repo := testutil.InitRepo(t, "main")
+	testutil.WriteFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
+	testutil.GitCommit(t, repo, "seed", "README.md")
 	wt := filepath.Join(filepath.Dir(repo), "wt")
-	gitWorktreeAdd(t, repo, wt, "wt", "main")
+	testutil.GitWorktreeAdd(t, repo, wt, "wt", "main")
 	mkClaudeSession(t, wt, "owned", time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	rates, err := filepath.Abs("test/fixtures/rates.json")

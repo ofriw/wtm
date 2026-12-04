@@ -9,19 +9,20 @@ import (
 	"testing"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func resolutionBranches(t *testing.T, checkout bool) string {
 	t.Helper()
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	for i, branch := range []string{"review_x", "review-x", "tmp/review-x"} {
 		if checkout {
 			path := filepath.Join(filepath.Dir(repo), fmt.Sprintf("linked-%d", i))
-			gitWorktreeAdd(t, repo, path, branch, "refs/heads/main")
+			testutil.GitWorktreeAdd(t, repo, path, branch, "refs/heads/main")
 		} else {
-			gitTestBranch(t, repo, branch)
+			testutil.GitTestBranch(t, repo, branch)
 		}
 	}
 	return repo
@@ -57,12 +58,12 @@ func TestDeleteBranchResolutionPriority(t *testing.T) {
 func assertOrphanPrecedence(t *testing.T, input, want string) {
 	t.Helper()
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	linked := filepath.Join(filepath.Dir(repo), "linked")
-	gitWorktreeAdd(t, repo, linked, "tmp/review-x", "main")
-	gitTestBranch(t, repo, "review-x")
-	gitTestBranch(t, repo, "review_x")
+	testutil.GitWorktreeAdd(t, repo, linked, "tmp/review-x", "main")
+	testutil.GitTestBranch(t, repo, "review-x")
+	testutil.GitTestBranch(t, repo, "review_x")
 	res := deleteResultOf(t, &globals{root: repo, yes: true}, input)
 	if res.DeletedBranch != want || !fs.Exists(linked) || !git.RefExists(repo, "refs/heads/tmp/review-x") {
 		t.Fatalf("orphan lost precedence over checkout alias: %+v", res)
@@ -76,8 +77,8 @@ func TestDeleteOrphanWinsOverCheckoutAlias(t *testing.T) {
 
 func failTempDelete(t *testing.T, repo, linked, origin string) {
 	t.Helper()
-	mustGit(t, linked, "branch", "-m", "tmp/review")
-	mustGit(t, origin, "config", "receive.denyDeletes", "true")
+	testutil.MustGit(t, linked, "branch", "-m", "tmp/review")
+	testutil.MustGit(t, origin, "config", "receive.denyDeletes", "true")
 	if err := cmdDelete(&globals{root: repo, yes: true}, []string{"review"}); err == nil {
 		t.Fatal("remote rejection must fail deletion")
 	}
@@ -90,12 +91,12 @@ func TestDeleteBareTempNameRecoversRemoteFailure(t *testing.T) {
 	sandbox(t)
 	repo, linked, origin := gcFixtureWithUpstream(t)
 	failTempDelete(t, repo, linked, origin)
-	mustGit(t, origin, "config", "receive.denyDeletes", "false")
+	testutil.MustGit(t, origin, "config", "receive.denyDeletes", "false")
 	res := deleteResultOf(t, &globals{root: repo, yes: true}, "review")
 	if res.DeletedBranch != "tmp/review" || git.RefExists(repo, "refs/heads/tmp/review") {
 		t.Fatalf("bare-name retry did not delete recovery branch: %+v", res)
 	}
-	if remoteHasBranch(t, repo, origin, "feat") {
+	if testutil.RemoteHasBranch(t, repo, origin, "feat") {
 		t.Fatal("retry must delete the retained remote upstream")
 	}
 }
@@ -104,10 +105,10 @@ func TestDeleteBareTempNameRecoversRemoteFailure(t *testing.T) {
 // stored branch add attached, even when the request differs only by case.
 func TestAddDeleteRoundTripKeepsStoredSpelling(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
-	gitTestBranch(t, repo, "Feature/under_score")
-	mainTip := mustGit(t, repo, "rev-parse", "refs/heads/main")
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
+	testutil.GitTestBranch(t, repo, "Feature/under_score")
+	mainTip := testutil.MustGit(t, repo, "rev-parse", "refs/heads/main")
 
 	res := addResultOf(t, &globals{root: repo}, "feature/under_score", "--no-index")
 	if !res.Attached || res.Branch != "Feature/under_score" {
@@ -120,7 +121,7 @@ func TestAddDeleteRoundTripKeepsStoredSpelling(t *testing.T) {
 	if fs.Exists(res.Path) || git.RefExists(repo, "refs/heads/Feature/under_score") {
 		t.Fatal("round trip left the target checkout or branch")
 	}
-	if got := mustGit(t, repo, "rev-parse", "refs/heads/main"); got != mainTip {
+	if got := testutil.MustGit(t, repo, "rev-parse", "refs/heads/main"); got != mainTip {
 		t.Fatalf("main moved from %s to %s", mainTip, got)
 	}
 }
@@ -130,10 +131,10 @@ func TestAddDeleteRoundTripKeepsStoredSpelling(t *testing.T) {
 // delete a ref a live checkout holds.
 func TestBranchOnlyDeleteRefusesLiveCheckout(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
-	gitWorktreeAdd(t, repo, linked, "Feature/under_score", "refs/heads/main")
+	testutil.GitWorktreeAdd(t, repo, linked, "Feature/under_score", "refs/heads/main")
 
 	err := deleteOrphanFallback(&globals{root: repo, yes: true}, deleteOptions{branch: "feature/under_score"}, errNoWorktreeForBranch)
 	if err == nil || !strings.Contains(err.Error(), "refusing branch-only delete") {
@@ -149,11 +150,11 @@ func TestBranchOnlyDeleteRefusesLiveCheckout(t *testing.T) {
 func assertPromoteRefBesideAlias(t *testing.T, alias string) {
 	t.Helper()
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
-	gitWorktreeAdd(t, repo, linked, alias, "refs/heads/main")
-	gitTestBranch(t, repo, "foo")
+	testutil.GitWorktreeAdd(t, repo, linked, alias, "refs/heads/main")
+	testutil.GitTestBranch(t, repo, "foo")
 	err := cmdPromote(&globals{root: repo}, []string{"foo"})
 	if !errors.Is(err, errNoWorktreeForBranch) {
 		t.Fatalf("promote foo = %v, want a missing-checkout refusal", err)
@@ -190,10 +191,10 @@ func TestPromoteRefBesideMixedCaseAlias(t *testing.T) {
 // branch add attaches, not the caller's case-different spelling.
 func TestPromoteResolvesStoredSpelling(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
-	gitWorktreeAdd(t, repo, linked, "Feature/under_score", "refs/heads/main")
+	testutil.GitWorktreeAdd(t, repo, linked, "Feature/under_score", "refs/heads/main")
 
 	out := captureStdout(t, func() {
 		if err := cmdPromote(&globals{root: repo, json: true}, []string{"feature/under_score"}); err != nil {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // status_usage_test.go — status-level contracts for cost and active time: the
@@ -641,7 +642,7 @@ func TestStatusPartialJSONFlag(t *testing.T) {
 func TestStatusPartialDerivedValuesAreMarked(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good.jsonl")
-	writeFile(t, good, `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"input":100,"output":10,"cacheRead":20,"cost":{"total":1}}}}
+	testutil.WriteFile(t, good, `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"input":100,"output":10,"cacheRead":20,"cost":{"total":1}}}}
 {"type":"message","timestamp":"2026-01-01T00:00:10Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 `, 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
@@ -726,10 +727,10 @@ func TestLoadUsageKeepsAllUnreadable(t *testing.T) {
 func TestBuildUsagePricesHarnesses(t *testing.T) {
 	dir := t.TempDir()
 	piFile := filepath.Join(dir, "pi.jsonl")
-	writeFile(t, piFile, `{"type":"message","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1.5}}}}
+	testutil.WriteFile(t, piFile, `{"type":"message","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1.5}}}}
 `, 0o644)
 	claudeFile := filepath.Join(dir, "claude.jsonl")
-	writeFile(t, claudeFile, `{"type":"assistant","timestamp":"2026-01-01T00:00:02Z","requestId":"r","message":{"id":"x","model":"m1","usage":{"input_tokens":100000,"output_tokens":0,"service_tier":"standard"}}}
+	testutil.WriteFile(t, claudeFile, `{"type":"assistant","timestamp":"2026-01-01T00:00:02Z","requestId":"r","message":{"id":"x","model":"m1","usage":{"input_tokens":100000,"output_tokens":0,"service_tier":"standard"}}}
 `, 0o644)
 	cat := testRates(t)
 	wt := dir
@@ -755,7 +756,7 @@ func TestBuildUsagePricesHarnesses(t *testing.T) {
 func TestBuildUsageMissingCatalogIsUnknown(t *testing.T) {
 	dir := t.TempDir()
 	claudeFile := filepath.Join(dir, "claude.jsonl")
-	writeFile(t, claudeFile, `{"type":"assistant","timestamp":"2026-01-01T00:00:02Z","requestId":"r","message":{"id":"x","model":"m1","usage":{"input_tokens":100,"service_tier":"standard"}}}
+	testutil.WriteFile(t, claudeFile, `{"type":"assistant","timestamp":"2026-01-01T00:00:02Z","requestId":"r","message":{"id":"x","model":"m1","usage":{"input_tokens":100,"service_tier":"standard"}}}
 `, 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {{path: claudeFile, harness: "claude"}}}
 	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
@@ -849,11 +850,11 @@ func TestCellAgeUnknownMark(t *testing.T) {
 func TestBuildUsageUnionsOverlappingSessions(t *testing.T) {
 	dir := t.TempDir()
 	a := filepath.Join(dir, "a.jsonl")
-	writeFile(t, a, `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
+	testutil.WriteFile(t, a, `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 {"type":"message","timestamp":"2026-01-01T00:00:10Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 `, 0o644)
 	b := filepath.Join(dir, "b.jsonl")
-	writeFile(t, b, `{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
+	testutil.WriteFile(t, b, `{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 {"type":"message","timestamp":"2026-01-01T00:00:20Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 `, 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {{path: a, harness: "pi"}, {path: b, harness: "pi"}}}
@@ -871,10 +872,10 @@ func TestBuildUsageUnionsOverlappingSessions(t *testing.T) {
 func TestBuildUsageUnreadableSessionIsUnknown(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good.jsonl")
-	writeFile(t, good, `{"type":"message","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1.5}}}}
+	testutil.WriteFile(t, good, `{"type":"message","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1.5}}}}
 `, 0o644)
 	spanned := filepath.Join(dir, "spanned.jsonl")
-	writeFile(t, spanned, `{"type":"message","timestamp":"2026-01-01T00:00:10Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
+	testutil.WriteFile(t, spanned, `{"type":"message","timestamp":"2026-01-01T00:00:10Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 {"type":"message","timestamp":"2026-01-01T00:00:20Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 `, 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
@@ -1308,11 +1309,11 @@ func TestCorruptCauseWarnsOnceAcrossSessions(t *testing.T) {
 	cause := `{"input_tokens":-5,"output_tokens":10}`
 	for _, branch := range []string{"wt-a", "wt-b"} {
 		wt := filepath.Join(filepath.Dir(repo), branch)
-		gitWorktreeAdd(t, repo, wt, branch, "main")
+		testutil.GitWorktreeAdd(t, repo, wt, branch, "main")
 		seedSubscriptionSession(t, wt, "corrupt-"+branch, cause)
 	}
 	distinct := filepath.Join(filepath.Dir(repo), "wt-distinct")
-	gitWorktreeAdd(t, repo, distinct, "wt-distinct", "main")
+	testutil.GitWorktreeAdd(t, repo, distinct, "wt-distinct", "main")
 	seedSubscriptionSession(t, distinct, "corrupt-distinct",
 		`{"input_tokens":1000,"output_tokens":10,"server_tool_use":{"web_search_requests":-3}}`)
 
@@ -1433,7 +1434,7 @@ func TestClaudeCorruptCounts(t *testing.T) {
 // on stderr for a corrupt catalog and never price it into the JSON.
 func TestStatusJSONInvalidCatalogWarns(t *testing.T) {
 	rates := filepath.Join(sandbox(t).Home, "rates.json")
-	writeFile(t, rates, invalidRates, 0o644)
+	testutil.WriteFile(t, rates, invalidRates, 0o644)
 	writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
 	repo := nativeRepo(t)
 	seedSubscriptionSession(t, repo, "session", `{"input_tokens":100000}`)
@@ -1465,7 +1466,7 @@ func TestStatusJSONMalformedExactRateStaysUnknown(t *testing.T) {
 			// would show as 0.10 for 100 input tokens.
 			body := `{"vendor/m":{"input_cost_per_token":` + tc.figure +
 				`,"output_cost_per_token":0.001},"m":{"input_cost_per_token":0.001,"output_cost_per_token":0.001}}`
-			writeFile(t, rates, body, 0o644)
+			testutil.WriteFile(t, rates, body, 0o644)
 			writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
 			repo := nativeRepo(t)
 			seedClaudeModelSession(t, repo, "session", "vendor/m", `{"input_tokens":100,"output_tokens":10}`)
@@ -1504,7 +1505,7 @@ func TestStatusJSONMalformedExactRateStaysUnknown(t *testing.T) {
 func TestStatusJSONAllMalformedExactRateStaysUnknown(t *testing.T) {
 	rates := filepath.Join(sandbox(t).Home, "rates.json")
 	body := `{"vendor/m":{"input_cost_per_token":"oops"},"m":{"input_cost_per_token":0.001,"output_cost_per_token":0.001}}`
-	writeFile(t, rates, body, 0o644)
+	testutil.WriteFile(t, rates, body, 0o644)
 	writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
 	repo := nativeRepo(t)
 	seedClaudeModelSession(t, repo, "session", "vendor/m", `{"input_tokens":100,"output_tokens":10}`)
@@ -1539,7 +1540,7 @@ func TestLoadUsageUsesReportInstant(t *testing.T) {
 	report := at(120)
 	t.Setenv(nowEnv, at(60).Format(time.RFC3339))
 	session := filepath.Join(dir, "s.jsonl")
-	writeFile(t, session, `{"type":"message","timestamp":"2026-01-01T00:01:50Z","message":{"role":"assistant","model":"m","usage":{"input":10,"output":1,"cost":{"total":1}}}}
+	testutil.WriteFile(t, session, `{"type":"message","timestamp":"2026-01-01T00:01:50Z","message":{"role":"assistant","model":"m","usage":{"input":10,"output":1,"cost":{"total":1}}}}
 {"type":"message","timestamp":"2026-01-01T00:02:00Z","message":{"role":"assistant","model":"m","usage":{"input":10,"output":1,"cost":{"total":1}}}}
 `, 0o644)
 	ws := workspace{
@@ -1595,7 +1596,7 @@ func TestHostileModelNameStaysSingleLine(t *testing.T) {
 	sandbox(t)
 	hostile := "a\nBREAK\tEND"
 	rates := filepath.Join(t.TempDir(), "rates.json")
-	writeFile(t, rates, `{`+
+	testutil.WriteFile(t, rates, `{`+
 		`"a\nBREAK\tEND": {"input_cost_per_token": -3, "output_cost_per_token": 1e-05}`+`
 }`+"\n", 0o644)
 	t.Setenv(ratesEnv, rates)
@@ -1633,7 +1634,7 @@ func TestSettingsRefusalWarnsOncePerRun(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	wt := filepath.Join(filepath.Dir(repo), "wt")
-	gitWorktreeAdd(t, repo, wt, "wt", "main")
+	testutil.GitWorktreeAdd(t, repo, wt, "wt", "main")
 	mkClaudeSession(t, wt, "rooted", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	// A second session whose cwd is a subdirectory reaches the same refused
 	// settings file through the ancestor walk, so its cause text is identical.

@@ -8,6 +8,7 @@ import (
 	"time"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func sharedIdleTemps(t *testing.T) (string, string, []worktree, []string) {
@@ -17,8 +18,8 @@ func sharedIdleTemps(t *testing.T) (string, string, []worktree, []string) {
 	t.Setenv("GIT_AUTHOR_DATE", tempTestTime.Format(time.RFC3339))
 	repo, first, origin := gcFixtureWithUpstream(t)
 	second := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked2"))
-	gitWorktreeAdd(t, repo, second, "feat2", "refs/heads/main")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
+	testutil.GitWorktreeAdd(t, repo, second, "feat2", "refs/heads/main")
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
 	var selected []worktree
 	var sessions []string
 	for i, path := range []string{first, second} {
@@ -96,7 +97,7 @@ func assertSharedActiveSurvives(t *testing.T, repo, origin string, active worktr
 			t.Fatalf("ACTIVE Pi session was removed: %s", session)
 		}
 	}
-	if !remoteHasBranch(t, repo, origin, "feat") {
+	if !testutil.RemoteHasBranch(t, repo, origin, "feat") {
 		t.Fatal("shared remote branch was deleted")
 	}
 	if !strings.Contains(warnings, "ACTIVE") || !strings.Contains(warnings, "still tracked by "+active.Path) {

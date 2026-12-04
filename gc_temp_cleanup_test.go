@@ -8,12 +8,13 @@ import (
 	"testing"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func addCleanupTemp(t *testing.T, repo, branch string) worktree {
 	t.Helper()
 	path := fs.Canonical(filepath.Join(filepath.Dir(repo), branch))
-	gitWorktreeAdd(t, repo, path, branch, "refs/heads/main")
+	testutil.GitWorktreeAdd(t, repo, path, branch, "refs/heads/main")
 	seedTempRecord(t, path, branch, "1h", tempNow)
 	return discovered(t, repo, path)
 }
@@ -138,9 +139,9 @@ func testGCTempMixedCleanup(t *testing.T, failure string, failedFirst bool) {
 	seedTempRecord(t, linked, "feat", "1h", tempNow)
 	failed := discovered(t, repo, linked)
 	if failure == "removal" {
-		mustGit(t, repo, "worktree", "lock", linked)
+		testutil.MustGit(t, repo, "worktree", "lock", linked)
 	} else {
-		mustGit(t, origin, "config", "receive.denyDeletes", "true")
+		testutil.MustGit(t, origin, "config", "receive.denyDeletes", "true")
 	}
 	good := addCleanupTemp(t, repo, "tmp/good")
 	selected := []worktree{good, failed}
@@ -175,9 +176,9 @@ func TestGCTempSharedUpstreamFailureRetainsEachBranch(t *testing.T) {
 	repo, linked, origin := gcFixtureWithUpstream(t)
 	seedTempRecord(t, linked, "feat", "1h", tempNow)
 	second := addCleanupTemp(t, repo, "tmp/shared")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/feat", second.Branch)
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/feat", second.Branch)
 	selected := []worktree{discovered(t, repo, linked), discovered(t, repo, second.Path)}
-	mustGit(t, origin, "config", "receive.denyDeletes", "true")
+	testutil.MustGit(t, origin, "config", "receive.denyDeletes", "true")
 	res, warnings := runFailedTempGC(t, repo, selected)
 	assertSharedTempFailure(t, repo, selected, res, warnings)
 }

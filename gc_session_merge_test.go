@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // Permanent cleanup consumes discovery's ownership index without a second scan.
@@ -14,7 +15,7 @@ func TestGCCleanupReusesDiscoverySessionIndex(t *testing.T) {
 	w := discovered(t, repo, linked)
 	idx := mustIndexSessions(t)
 	unknown := filepath.Join(filepath.Dir(claude), "unverified.jsonl")
-	writeFile(t, unknown, "{broken\n", 0o600)
+	testutil.WriteFile(t, unknown, "{broken\n", 0o600)
 	res, err := gcCleanup(repo, []worktree{w}, remotePlan{keep: true}, false, idx, gcMode{}, tempNow, nil)
 	if err != nil || res.SessionsPurged != 2 || len(res.Removed) != 1 {
 		t.Fatalf("cleanup = %+v, %v; want checkout and two owned sessions removed", res, err)

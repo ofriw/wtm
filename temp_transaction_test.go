@@ -6,6 +6,7 @@ import (
 	"testing"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func TestRemoveTempWorktree(t *testing.T) {
@@ -28,7 +29,7 @@ func TestRemoveTempWorktreeRejectsChangedRecord(t *testing.T) {
 
 func TestRemoveTempWorktreeFailurePreservesRecord(t *testing.T) {
 	repo, path, w := identityCheckout(t)
-	mustGit(t, repo, "worktree", "lock", path)
+	testutil.MustGit(t, repo, "worktree", "lock", path)
 	want := mustReadTempStore(t)
 	if removed, _, err := removeTempWorktreeIf(w, false, tempNow); removed || err == nil {
 		t.Fatalf("locked removal = %v, %v", removed, err)
@@ -220,7 +221,7 @@ func assertRegisteredCheckout(t *testing.T, path string, old worktree) {
 
 func TestReconcilePreservesUnrelatedRepositoryGitFailure(t *testing.T) {
 	_, _, _ = identityCheckout(t)
-	other := initRepo(t, "unrelated")
+	other := testutil.InitRepo(t, "unrelated")
 	seedTempRecord(t, other, "unrelated", "1h", tempTestTime)
 	want := mustReadTempStore(t)
 	if err := os.WriteFile(filepath.Join(other, ".git", "config"), []byte("[invalid"), 0600); err != nil {

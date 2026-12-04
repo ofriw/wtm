@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/testutil"
 )
 
 // cli_activity_regression_test.go — ACTIVE contracts at the CLI boundary. Both
@@ -49,7 +50,7 @@ func writePiSession(t *testing.T, repo, name string, lines ...string) {
 	t.Helper()
 	path := mkSession(t, repo, name, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	body := fmt.Sprintf("{\"id\":%q,\"cwd\":%q}\n", name, repo) + strings.Join(lines, "\n") + "\n"
-	writeFile(t, path, body, 0o644)
+	testutil.WriteFile(t, path, body, 0o644)
 }
 
 func assertModelSeconds(t *testing.T, models map[string]any, name string, want float64) {
@@ -136,12 +137,12 @@ func TestPiActivityKeepsSpacedMessageKey(t *testing.T) {
 	for i := range fixtures {
 		f := &fixtures[i]
 		f.wt = filepath.Join(t.TempDir(), f.name)
-		gitWorktreeAdd(t, repo, f.wt, "feat-"+f.name, "main")
+		testutil.GitWorktreeAdd(t, repo, f.wt, "feat-"+f.name, "main")
 		path := mkSession(t, f.wt, f.name, stamp)
 		body := fmt.Sprintf("{\"id\":%q,\"cwd\":%q}\n", f.name, f.wt) +
 			fmt.Sprintf(`{"type":"message","timestamp":"2026-01-01T00:00:00Z",%s{"role":"user","content":[{"type":"text","text":"hi"}]}}`+"\n"+
 				`{"type":"message","timestamp":"2026-01-01T00:01:00Z","message":{"role":"assistant","model":"m","stopReason":"stop","usage":{"cost":{"total":1}}}}`+"\n", f.key)
-		writeFile(t, path, body, 0o644)
+		testutil.WriteFile(t, path, body, 0o644)
 	}
 	for _, f := range fixtures {
 		row := statusActivityRow(t, f.wt)
@@ -165,7 +166,7 @@ func TestClaudeHumanTextToolResultEndsTurn(t *testing.T) {
 {"type":"user","timestamp":"2026-01-01T02:00:00Z","message":{"role":"user","content":[{"type":"text","text":"tool_result"}]}}
 {"type":"assistant","timestamp":"2026-01-01T02:01:00Z","requestId":"r2","message":{"id":"m2","model":"claude-sonnet-4-6","stop_reason":"end_turn","usage":{"input_tokens":100000}}}
 `, repo)
-	writeFile(t, path, body, 0o644)
+	testutil.WriteFile(t, path, body, 0o644)
 	row := statusActivityRow(t, repo)
 	if row.ActiveSeconds == nil || *row.ActiveSeconds != 61 {
 		got := int64(-1)
@@ -188,7 +189,7 @@ func TestFutureStampsClampActiveTime(t *testing.T) {
 	body := fmt.Sprintf("{\"id\":\"future\",\"cwd\":%q}\n", repo) +
 		`{"type":"message","timestamp":"2026-01-01T00:50:00Z","message":{"role":"user","content":"hi"}}` + "\n" +
 		`{"type":"message","timestamp":"2026-01-01T02:00:00Z","message":{"role":"assistant","model":"m","stopReason":"stop","usage":{"cost":{"total":1}}}}` + "\n"
-	writeFile(t, path, body, 0o644)
+	testutil.WriteFile(t, path, body, 0o644)
 	row := statusActivityRow(t, repo)
 	// A ten-minute turn is all the time that had elapsed by the report instant.
 	if row.ActiveSeconds == nil || *row.ActiveSeconds != 600 {
@@ -421,7 +422,7 @@ func TestUsageLessTurnStillProvesTimeAtCLI(t *testing.T) {
 {"type":"user","timestamp":"2026-01-01T00:00:00Z","cwd":%q,"message":{"role":"user","content":"hi"}}
 {"type":"assistant","timestamp":"2026-01-01T00:00:30Z","requestId":"r1","message":{"id":"m1","model":"claude-sonnet-4-6","stop_reason":"end_turn"}}
 `, repo)
-			writeFile(t, path, body, 0o644)
+			testutil.WriteFile(t, path, body, 0o644)
 		}, "claude", "claude-sonnet-4-6"},
 	}
 	for _, tc := range cases {
@@ -475,7 +476,7 @@ func writePiTurns(t *testing.T, repo, name string, turns int) time.Time {
 		fmt.Fprintf(&b, `{"type":"message","timestamp":%q,"message":{"role":"user","content":"hi"}}`+"\n", at.Format(time.RFC3339))
 		fmt.Fprintf(&b, `{"type":"message","timestamp":%q,"message":{"role":"assistant","model":"m","stopReason":"stop","usage":{"cost":{"total":0.1}}}}`+"\n", at.Add(time.Second).Format(time.RFC3339))
 	}
-	writeFile(t, mkSession(t, repo, name, base), b.String(), 0o644)
+	testutil.WriteFile(t, mkSession(t, repo, name, base), b.String(), 0o644)
 	return base.Add(time.Duration(2*turns) * time.Second)
 }
 

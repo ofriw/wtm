@@ -7,6 +7,7 @@ import (
 	"testing"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func staleCheckout(t *testing.T, change string) (string, string, worktree) {
@@ -15,9 +16,9 @@ func staleCheckout(t *testing.T, change string) (string, string, worktree) {
 	path = fs.Canonical(path)
 	switch change {
 	case "branch":
-		mustGit(t, path, "switch", "-c", "permanent")
+		testutil.MustGit(t, path, "switch", "-c", "permanent")
 	case "detached":
-		mustGit(t, path, "checkout", "--detach")
+		testutil.MustGit(t, path, "checkout", "--detach")
 	case "identity":
 		token, err := tempIdentityPath(path)
 		if err != nil {
@@ -27,8 +28,8 @@ func staleCheckout(t *testing.T, change string) (string, string, worktree) {
 			t.Fatal(err)
 		}
 	case "recreated":
-		mustGit(t, repo, "worktree", "remove", path)
-		mustGit(t, repo, "worktree", "add", path, old.Branch)
+		testutil.MustGit(t, repo, "worktree", "remove", path)
+		testutil.MustGit(t, repo, "worktree", "add", path, old.Branch)
 	}
 	return repo, path, discovered(t, repo, path)
 }

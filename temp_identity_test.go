@@ -10,15 +10,16 @@ import (
 	"time"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func identityCheckout(t *testing.T) (string, string, worktree) {
 	t.Helper()
 	sandbox(t)
-	repo := initRepo(t, "main")
-	mustGit(t, repo, "commit", "--allow-empty", "-qm", "initial")
+	repo := testutil.InitRepo(t, "main")
+	testutil.MustGit(t, repo, "commit", "--allow-empty", "-qm", "initial")
 	path := filepath.Join(filepath.Dir(repo), "temp")
-	gitWorktreeAdd(t, repo, path, "tmp/test", "HEAD")
+	testutil.GitWorktreeAdd(t, repo, path, "tmp/test", "HEAD")
 	seedTempRecord(t, path, "tmp/test", "100ms", tempTestTime)
 	w := buildWorktree(git.GWorktree{Path: path, Branch: "tmp/test"}, sessionIndex{}, nil, mustReadTempStore(t), nil, time.Now())
 	if !w.Temp || !validTempIdentity(w.TempIdentity) {
@@ -48,8 +49,8 @@ func assertPermanentAfterReconcile(t *testing.T, path, branch string) {
 
 func TestTempIdentitySameBranchRecreation(t *testing.T) {
 	repo, path, old := identityCheckout(t)
-	mustGit(t, repo, "worktree", "remove", path)
-	mustGit(t, repo, "worktree", "add", path, "tmp/test")
+	testutil.MustGit(t, repo, "worktree", "remove", path)
+	testutil.MustGit(t, repo, "worktree", "add", path, "tmp/test")
 	if err := verifyTempWorktree(old); err == nil {
 		t.Fatal("same branch recreation passed removal verification")
 	}
@@ -58,8 +59,8 @@ func TestTempIdentitySameBranchRecreation(t *testing.T) {
 
 func TestTempIdentityPathReuse(t *testing.T) {
 	repo, path, old := identityCheckout(t)
-	mustGit(t, repo, "worktree", "remove", path)
-	gitWorktreeAdd(t, repo, path, "permanent", "HEAD")
+	testutil.MustGit(t, repo, "worktree", "remove", path)
+	testutil.GitWorktreeAdd(t, repo, path, "permanent", "HEAD")
 	if err := verifyTempWorktree(old); err == nil {
 		t.Fatal("path reuse passed removal verification")
 	}
@@ -68,7 +69,7 @@ func TestTempIdentityPathReuse(t *testing.T) {
 
 func TestTempIdentitySwitchedBranch(t *testing.T) {
 	_, path, old := identityCheckout(t)
-	mustGit(t, path, "switch", "-c", "permanent")
+	testutil.MustGit(t, path, "switch", "-c", "permanent")
 	if err := verifyTempWorktree(old); err == nil {
 		t.Fatal("branch switch passed removal verification")
 	}
@@ -197,7 +198,7 @@ func assertPromotionState(t *testing.T, path, branch string) {
 	if promoted, err := promoteTempRecord(fs.Canonical(path)); err != nil || promoted {
 		t.Fatalf("retry = %v, %v", promoted, err)
 	}
-	if got := mustGit(t, path, "branch", "--show-current"); strings.TrimSpace(got) != branch {
+	if got := testutil.MustGit(t, path, "branch", "--show-current"); strings.TrimSpace(got) != branch {
 		t.Fatal("promotion changed branch")
 	}
 }

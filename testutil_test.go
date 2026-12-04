@@ -23,9 +23,6 @@ import (
 // real wtm binary. Tests must not call t.Parallel when they mutate env
 // (t.Setenv/t.Chdir forbid it).
 
-// testGitDate pins commit identity/time so worktreeLastUsed is reproducible.
-const testGitDate = testutil.GitTestDate
-
 var (
 	wtmBinPath  string
 	wtmBuildErr error
@@ -72,16 +69,11 @@ func buildWTM(t *testing.T) string {
 	return wtmBinPath
 }
 
-func mustGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	return testutil.MustGit(t, dir, args...)
-}
-
 // gitWorktrees returns git's worktree listing with all paths normalized to
 // forward slashes, matching the format required for cross-platform comparisons.
 func gitWorktrees(t *testing.T, repo string) string {
 	t.Helper()
-	return filepath.ToSlash(mustGit(t, repo, "worktree", "list", "--porcelain"))
+	return filepath.ToSlash(testutil.MustGit(t, repo, "worktree", "list", "--porcelain"))
 }
 
 // worktreeListed reports whether git's listing holds wt, and returns the
@@ -140,46 +132,6 @@ func setHomeEnv(t *testing.T, home string) {
 	}
 }
 
-func initRepo(t *testing.T, branch string) string {
-	t.Helper()
-	return testutil.InitRepo(t, branch)
-}
-
-func gitCommit(t *testing.T, repo, msg string, paths ...string) {
-	t.Helper()
-	testutil.GitCommit(t, repo, msg, paths...)
-}
-
-func gitWorktreeAdd(t *testing.T, repo, path, branch, start string) {
-	t.Helper()
-	testutil.GitWorktreeAdd(t, repo, path, branch, start)
-}
-
-func gitTestCommit(t *testing.T, repo string) {
-	t.Helper()
-	testutil.GitTestCommit(t, repo)
-}
-
-func gitTestBranch(t *testing.T, repo, branch string) {
-	t.Helper()
-	testutil.GitTestBranch(t, repo, branch)
-}
-
-func gitTestRemoteHead(t *testing.T, repo, remote, branch string) {
-	t.Helper()
-	testutil.GitTestRemoteHead(t, repo, remote, branch)
-}
-
-func gitTestUpstreamFixture(t *testing.T) (repo, origin string) {
-	t.Helper()
-	return testutil.GitTestUpstreamFixture(t)
-}
-
-func remoteHasBranch(t *testing.T, workDir, remote, branch string) bool {
-	t.Helper()
-	return testutil.RemoteHasBranch(t, workDir, remote, branch)
-}
-
 type sandboxEnv struct {
 	Home      string
 	AgentDir  string
@@ -233,12 +185,7 @@ func settingsFile(t *testing.T) string {
 // setTTL seeds settings directly, bypassing the CLI for fixture speed.
 func setTTL(t *testing.T, ttl string) {
 	t.Helper()
-	writeFile(t, settingsFile(t), fmt.Sprintf("{\"unusedTTL\":%q}\n", ttl), 0o600)
-}
-
-func writeFile(t *testing.T, path, content string, mode os.FileMode) {
-	t.Helper()
-	testutil.WriteFile(t, path, content, mode)
+	testutil.WriteFile(t, settingsFile(t), fmt.Sprintf("{\"unusedTTL\":%q}\n", ttl), 0o600)
 }
 
 // mkSession writes a Pi session header pointing at wtPath and pins its mtime.
@@ -268,7 +215,7 @@ func mkAgentSession(t *testing.T, configDir, subdir, wtPath, dirName string, mti
 	if subdir == claudeAgent.sessionSubdir {
 		line = claudeTranscript(wtPath)
 	}
-	writeFile(t, p, line, 0o644)
+	testutil.WriteFile(t, p, line, 0o644)
 	if err := os.Chtimes(p, mtime, mtime); err != nil {
 		t.Fatal(err)
 	}

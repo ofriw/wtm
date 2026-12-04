@@ -106,7 +106,7 @@ func wtlSessionWins(t *testing.T, repo string, now time.Time) time.Time {
 	want := now.Add(-time.Hour)
 	mkSession(t, repo, "s", want)
 	setMtime(t, filepath.Join(repo, ".git"), now.Add(-3*time.Hour))
-	writeFile(t, filepath.Join(repo, "dirty.txt"), "x", 0o644)
+	testutil.WriteFile(t, filepath.Join(repo, "dirty.txt"), "x", 0o644)
 	setMtime(t, filepath.Join(repo, "dirty.txt"), now.Add(-4*time.Hour))
 	return want
 }
@@ -117,7 +117,7 @@ func wtlGitDirWins(t *testing.T, repo string, now time.Time) time.Time {
 	want := now.Add(-time.Hour)
 	setMtime(t, filepath.Join(repo, ".git"), want)
 	mkSession(t, repo, "s", now.Add(-3*time.Hour))
-	writeFile(t, filepath.Join(repo, "dirty.txt"), "x", 0o644)
+	testutil.WriteFile(t, filepath.Join(repo, "dirty.txt"), "x", 0o644)
 	setMtime(t, filepath.Join(repo, "dirty.txt"), now.Add(-4*time.Hour))
 	return want
 }
@@ -128,8 +128,8 @@ func wtlCommitWins(t *testing.T, repo string, now time.Time) time.Time {
 	want := now.Add(-time.Hour).Truncate(time.Second)
 	t.Setenv("GIT_AUTHOR_DATE", want.Format(time.RFC3339))
 	t.Setenv("GIT_COMMITTER_DATE", want.Format(time.RFC3339))
-	writeFile(t, filepath.Join(repo, "later.txt"), "x", 0o644)
-	gitCommit(t, repo, "later", "later.txt")
+	testutil.WriteFile(t, filepath.Join(repo, "later.txt"), "x", 0o644)
+	testutil.GitCommit(t, repo, "later", "later.txt")
 	setMtime(t, filepath.Join(repo, ".git"), now.Add(-3*time.Hour))
 	mkSession(t, repo, "s", now.Add(-5*time.Hour))
 	return want
@@ -139,7 +139,7 @@ func wtlCommitWins(t *testing.T, repo string, now time.Time) time.Time {
 func wtlDirtyWins(t *testing.T, repo string, now time.Time) time.Time {
 	t.Helper()
 	want := now.Add(-time.Hour)
-	writeFile(t, filepath.Join(repo, "dirty.txt"), "x", 0o644)
+	testutil.WriteFile(t, filepath.Join(repo, "dirty.txt"), "x", 0o644)
 	setMtime(t, filepath.Join(repo, "dirty.txt"), want)
 	setMtime(t, filepath.Join(repo, ".git"), now.Add(-3*time.Hour))
 	mkSession(t, repo, "s", now.Add(-4*time.Hour))
@@ -152,7 +152,7 @@ func wtlChunkHoundIgnored(t *testing.T, repo string, now time.Time) time.Time {
 	want := now.Add(-2 * time.Hour) // .git mtime; the only commit is the 2020 seed
 	setMtime(t, filepath.Join(repo, ".git"), want)
 	ch := filepath.Join(repo, chunkhoundDir, "db", "chunks.db")
-	writeFile(t, ch, "db", 0o644)
+	testutil.WriteFile(t, ch, "db", 0o644)
 	setMtime(t, ch, now.Add(-time.Hour))
 	return want
 }
@@ -172,8 +172,8 @@ func TestWorktreeLastUsed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := initRepo(t, "main")
-			gitTestCommit(t, repo)
+			repo := testutil.InitRepo(t, "main")
+			testutil.GitTestCommit(t, repo)
 			want := tc.setup(t, repo, now)
 			backdateActivityIndex(t, repo, now.Add(-6*time.Hour))
 			idx := mustIndexSessions(t)
@@ -183,8 +183,8 @@ func TestWorktreeLastUsed(t *testing.T) {
 		})
 	}
 	t.Run("future timestamp is clamped to now", func(t *testing.T) {
-		repo := initRepo(t, "main")
-		gitTestCommit(t, repo)
+		repo := testutil.InitRepo(t, "main")
+		testutil.GitTestCommit(t, repo)
 		mkSession(t, repo, "future", now.Add(48*time.Hour))
 		idx := mustIndexSessions(t)
 		got := worktreeLastUsed(repo, idx, nil, time.Now())
@@ -247,7 +247,7 @@ func TestWorktreeCreated(t *testing.T) {
 	}
 
 	gitEntry := filepath.Join(dir, ".git")
-	writeFile(t, gitEntry, "gitdir: /elsewhere\n", 0o644)
+	testutil.WriteFile(t, gitEntry, "gitdir: /elsewhere\n", 0o644)
 	birth := fs.FileBirthTime(gitEntry)
 	if birth.IsZero() {
 		if os.Getenv(testutil.RequireBtimeEnv) != "" {
@@ -296,17 +296,17 @@ func TestFutureCreatedAtYieldsNoAge(t *testing.T) {
 func TestDiscover(t *testing.T) {
 	sandbox(t)
 	now := time.Now()
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	linkedA := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked-a"))
 	linkedB := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked-b"))
-	gitWorktreeAdd(t, repo, linkedA, "feat-a", "refs/heads/main")
-	gitWorktreeAdd(t, repo, linkedB, "feat-b", "refs/heads/main")
+	testutil.GitWorktreeAdd(t, repo, linkedA, "feat-a", "refs/heads/main")
+	testutil.GitWorktreeAdd(t, repo, linkedB, "feat-b", "refs/heads/main")
 
 	// Inventory: main has config+db, linked-a has mcp, linked-b has none.
-	writeFile(t, filepath.Join(repo, chunkhoundConfigFile), "{}", 0o644)
-	writeFile(t, chunkhoundDBPath(repo), "db", 0o644)
-	writeFile(t, filepath.Join(linkedA, projectMCPFile), "{}", 0o644)
+	testutil.WriteFile(t, filepath.Join(repo, chunkhoundConfigFile), "{}", 0o644)
+	testutil.WriteFile(t, chunkhoundDBPath(repo), "db", 0o644)
+	testutil.WriteFile(t, filepath.Join(linkedA, projectMCPFile), "{}", 0o644)
 	mkSession(t, repo, "main-s", now.Add(-3*time.Hour))
 	mkSession(t, linkedA, "a-s", now.Add(-time.Hour))
 	mkSession(t, linkedB, "b-s", now.Add(-2*time.Hour))
@@ -346,18 +346,18 @@ func TestDiscover(t *testing.T) {
 	}
 }
 
-// TestDiscoverUpstreamsUnavailableReachesNotice pins that when branchUpstreams
+// TestDiscoverUpstreamsUnavailableReachesNotice pins that when BranchUpstreams
 // fails, discovery degrades instead of aborting, and the warning must travel
 // through the renderer's persistent notice path. A raw stderr write during the
 // renderer is overwritten by the next frame — the warning would vanish.
 func TestDiscoverUpstreamsUnavailableReachesNotice(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	// A corrupt packed-refs makes for-each-ref fail while `worktree list` still
-	// succeeds, so the branchUpstreams error path is reachable with real git and
+	// succeeds, so the BranchUpstreams error path is reachable with real git and
 	// no stub.
-	writeFile(t, filepath.Join(repo, ".git", "packed-refs"), "garbage\n", 0o644)
+	testutil.WriteFile(t, filepath.Join(repo, ".git", "packed-refs"), "garbage\n", 0o644)
 
 	events := make(chan progressEvent, 64)
 	p := &progress{ctx: context.Background(), events: events}
@@ -405,7 +405,7 @@ func TestBuildWorktreeMCPFiles(t *testing.T) {
 				t.Fatalf("no capability light-up pinned for %s", rel)
 			}
 			root := t.TempDir()
-			writeFile(t, filepath.Join(root, rel), "{}", 0o644)
+			testutil.WriteFile(t, filepath.Join(root, rel), "{}", 0o644)
 			w := buildWorktree(git.GWorktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 			for _, c := range []string{"mcp", "pi"} {
 				wantState := capAbsent

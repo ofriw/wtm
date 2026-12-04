@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // usage_attribution_test.go — a session belongs to the worktree that contains
@@ -102,7 +103,7 @@ func piTurnBody(cwd, start, end string, cost float64) string {
 func writeTurnSession(t *testing.T, dir, name, cwd, start, end string, cost float64) sessionRef {
 	t.Helper()
 	path := filepath.Join(dir, name)
-	writeFile(t, path, piTurnBody(cwd, start, end, cost), 0o644)
+	testutil.WriteFile(t, path, piTurnBody(cwd, start, end, cost), 0o644)
 	return sessionRef{path: path, harness: piAgent.name}
 }
 
@@ -113,8 +114,8 @@ func TestSessionLastUsedCountsDescendant(t *testing.T) {
 	dir := t.TempDir()
 	exact := filepath.Join(dir, "exact.jsonl")
 	descendant := filepath.Join(dir, "descendant.jsonl")
-	writeFile(t, exact, "exact\n", 0o644)
-	writeFile(t, descendant, "descendant\n", 0o644)
+	testutil.WriteFile(t, exact, "exact\n", 0o644)
+	testutil.WriteFile(t, descendant, "descendant\n", 0o644)
 	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	newest := old.Add(2 * time.Hour)
 	if err := os.Chtimes(exact, old, old); err != nil {

@@ -7,13 +7,14 @@ import (
 	"testing"
 	"time"
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 func discoveryEvidenceFixture(t *testing.T) (string, worktree, string) {
 	t.Helper()
 	repo, temp, _ := idleTempCheckout(t)
 	permanent := fs.Canonical(filepath.Join(filepath.Dir(repo), "permanent"))
-	gitWorktreeAdd(t, repo, permanent, "permanent", "HEAD")
+	testutil.GitWorktreeAdd(t, repo, permanent, "permanent", "HEAD")
 	commitIdleBaseline(t, permanent)
 	backdateGitActivity(t, permanent, tempTestTime)
 	w := discovered(t, repo, permanent)
@@ -175,7 +176,7 @@ func discoveryStructuralFailure(t *testing.T, a agent, kind string) string {
 		if err := os.RemoveAll(root); err != nil {
 			t.Fatal(err)
 		}
-		writeFile(t, root, "not a directory", 0o600)
+		testutil.WriteFile(t, root, "not a directory", 0o600)
 		return root
 	}
 	p := safetySession(t, a, "inside", "{}\n", tempTestTime)
@@ -236,7 +237,7 @@ func TestIdleGCDiscoveryStructuralSessionErrorsRemainFatal(t *testing.T) {
 func TestIdleGCDiscoveryScopedPermanentProtection(t *testing.T) {
 	repo, tempWt, permanent := discoveryEvidenceFixture(t)
 	fresh := fs.Canonical(filepath.Join(filepath.Dir(repo), "fresh"))
-	gitWorktreeAdd(t, repo, fresh, "fresh", "HEAD")
+	testutil.GitWorktreeAdd(t, repo, fresh, "fresh", "HEAD")
 	backdateGitActivity(t, fresh, tempNow.Add(-time.Minute))
 	discoveryUnknownSession(t, claudeAgent, "unknown", tempTestTime.Add(30*time.Minute))
 	ws, _ := idleGCEvidenceWorkspace(t, repo)
@@ -315,11 +316,11 @@ func requireNotProtected(t *testing.T, w worktree) {
 func TestIdleGCDiscoveryGuardProtectsOnExactSessionAge(t *testing.T) {
 	repo, _, _ := discoveryEvidenceFixture(t)
 	edge := fs.Canonical(filepath.Join(filepath.Dir(repo), "edge"))
-	gitWorktreeAdd(t, repo, edge, "edge", "HEAD")
+	testutil.GitWorktreeAdd(t, repo, edge, "edge", "HEAD")
 	commitIdleBaseline(t, edge)
 	backdateGitActivity(t, edge, tempTestTime.Add(30*time.Minute))
 	later := fs.Canonical(filepath.Join(filepath.Dir(repo), "later"))
-	gitWorktreeAdd(t, repo, later, "later", "HEAD")
+	testutil.GitWorktreeAdd(t, repo, later, "later", "HEAD")
 	commitIdleBaseline(t, later)
 	backdateGitActivity(t, later, tempTestTime.Add(45*time.Minute))
 	// The session age equals edge's activity exactly: protect-on-== must bump.
@@ -338,11 +339,11 @@ func TestIdleGCDiscoveryGuardProtectsOnExactSessionAge(t *testing.T) {
 func TestIdleGCDiscoveryNewestSessionDecidesProtection(t *testing.T) {
 	repo, tempWt, _ := discoveryEvidenceFixture(t)
 	mid := fs.Canonical(filepath.Join(filepath.Dir(repo), "mid"))
-	gitWorktreeAdd(t, repo, mid, "mid", "HEAD")
+	testutil.GitWorktreeAdd(t, repo, mid, "mid", "HEAD")
 	commitIdleBaseline(t, mid)
 	backdateGitActivity(t, mid, tempTestTime.Add(15*time.Minute))
 	recent := fs.Canonical(filepath.Join(filepath.Dir(repo), "recent"))
-	gitWorktreeAdd(t, repo, recent, "recent", "HEAD")
+	testutil.GitWorktreeAdd(t, repo, recent, "recent", "HEAD")
 	commitIdleBaseline(t, recent)
 	backdateGitActivity(t, recent, tempNow.Add(-time.Minute))
 	// WHY: safetySession names must differ — discoveryUnknownSession reuses

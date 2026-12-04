@@ -9,6 +9,7 @@ import (
 	"time"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 // cli_native_test.go — Tier 3: exec the real wtm binary on the host OS. These
@@ -17,9 +18,9 @@ import (
 
 func nativeRepo(t *testing.T) string {
 	t.Helper()
-	repo := initRepo(t, "main")
-	writeFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
-	gitCommit(t, repo, "seed", "README.md")
+	repo := testutil.InitRepo(t, "main")
+	testutil.WriteFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
+	testutil.GitCommit(t, repo, "seed", "README.md")
 	return repo
 }
 
@@ -79,7 +80,7 @@ func TestNativeExitCodes(t *testing.T) {
 	sandbox(t)
 	outside := t.TempDir()
 	repo := nativeRepo(t)
-	gitTestBranch(t, repo, "feature/existing")
+	testutil.GitTestBranch(t, repo, "feature/existing")
 
 	cases := []struct {
 		name string
@@ -206,7 +207,7 @@ func TestNativeGC(t *testing.T) {
 	}
 
 	target := filepath.Join(filepath.Dir(repo), "wt-gc")
-	gitWorktreeAdd(t, repo, target, "wt-gc", "main")
+	testutil.GitWorktreeAdd(t, repo, target, "wt-gc", "main")
 	if _, err := git.Git(target, "log", "-1", "--format=%ct"); err != nil {
 		t.Fatalf("worktree not usable: %v", err)
 	}
@@ -228,7 +229,7 @@ func TestNativeGCJSON(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	target := filepath.Join(filepath.Dir(repo), "wt-json")
-	gitWorktreeAdd(t, repo, target, "wt-json", "main")
+	testutil.GitWorktreeAdd(t, repo, target, "wt-json", "main")
 	out, errOut, rc := runWTM(t, repo, nil, "gc", "--path", target, "--yes", "--json")
 	if rc != 0 {
 		t.Fatalf("gc --json rc = %d, stderr = %s", rc, errOut)
@@ -254,7 +255,7 @@ func TestNativeDeleteSmoke(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	target := filepath.Join(filepath.Dir(repo), "wt-del")
-	gitWorktreeAdd(t, repo, target, "feature/to-del", "main")
+	testutil.GitWorktreeAdd(t, repo, target, "feature/to-del", "main")
 	out, errOut, rc := runWTM(t, repo, nil, "delete", "feature/to-del", "--yes", "--json")
 	if rc != 0 {
 		t.Fatalf("delete --json rc = %d, stderr = %s", rc, errOut)
@@ -284,7 +285,7 @@ func TestNativeGCKeepRemote(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	target := filepath.Join(filepath.Dir(repo), "wt-keepremote")
-	gitWorktreeAdd(t, repo, target, "wt-keepremote", "main")
+	testutil.GitWorktreeAdd(t, repo, target, "wt-keepremote", "main")
 	out, errOut, rc := runWTM(t, repo, nil, "gc", "--path", target, "--yes", "--keep-remote", "--json")
 	if rc != 0 {
 		t.Fatalf("gc --keep-remote rc = %d, stderr = %s", rc, errOut)
@@ -298,15 +299,15 @@ func TestNativeGCKeepRemote(t *testing.T) {
 	}
 }
 
-// TestNativeGCWarnsDirty pins the forced-removal disclosure: worktreeRemove is
+// TestNativeGCWarnsDirty pins the forced-removal disclosure: git.WorktreeRemove is
 // always --force, so a dirty worktree removed via --path must warn on stderr
 // (stdout stays machine-clean) while a clean removal stays silent.
 func TestNativeGCWarnsDirty(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	target := filepath.Join(filepath.Dir(repo), "wt-dirty")
-	gitWorktreeAdd(t, repo, target, "wt-dirty", "main")
-	writeFile(t, filepath.Join(target, "README.md"), "dirty-edit\n", 0o644)
+	testutil.GitWorktreeAdd(t, repo, target, "wt-dirty", "main")
+	testutil.WriteFile(t, filepath.Join(target, "README.md"), "dirty-edit\n", 0o644)
 	out, errOut, rc := runWTM(t, repo, nil, "gc", "--path", target, "--yes")
 	if rc != 0 {
 		t.Fatalf("gc rc = %d, stderr = %s", rc, errOut)
@@ -348,7 +349,7 @@ func TestNativeGCDoesNotSelectFresh(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	target := filepath.Join(filepath.Dir(repo), "wt-fresh")
-	gitWorktreeAdd(t, repo, target, "wt-fresh", "main")
+	testutil.GitWorktreeAdd(t, repo, target, "wt-fresh", "main")
 	if err := os.Chtimes(target, time.Now(), time.Now()); err != nil {
 		t.Fatal(err)
 	}

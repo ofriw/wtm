@@ -7,6 +7,7 @@ import (
 	"time"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 // claude_test.go — Tier-1 contracts for the Claude Code harness descriptor
@@ -27,20 +28,20 @@ func TestClaudeConfigDir(t *testing.T) {
 // git-ignored .claude files carry over; tracked, unignored and the nested
 // .claude/worktrees tree never do; existing files are never overwritten.
 func TestCopyHarnessClaude(t *testing.T) {
-	src := initRepo(t, "main")
-	dst := initRepo(t, "main")
+	src := testutil.InitRepo(t, "main")
+	dst := testutil.InitRepo(t, "main")
 	ignore := "CLAUDE.local.md\n.claude/settings.local.json\n.claude/keep.txt\n.claude/worktrees/\n"
-	writeFile(t, filepath.Join(dst, ".gitignore"), ignore, 0o644)
-	writeFile(t, filepath.Join(dst, ".claude", "tracked.txt"), "from-dst", 0o644)
-	gitCommit(t, dst, "tracked claude file", ".gitignore", ".claude/tracked.txt")
-	writeFile(t, filepath.Join(dst, ".claude", "keep.txt"), "keep", 0o644)
+	testutil.WriteFile(t, filepath.Join(dst, ".gitignore"), ignore, 0o644)
+	testutil.WriteFile(t, filepath.Join(dst, ".claude", "tracked.txt"), "from-dst", 0o644)
+	testutil.GitCommit(t, dst, "tracked claude file", ".gitignore", ".claude/tracked.txt")
+	testutil.WriteFile(t, filepath.Join(dst, ".claude", "keep.txt"), "keep", 0o644)
 
-	writeFile(t, filepath.Join(src, "CLAUDE.local.md"), "local", 0o644)
-	writeFile(t, filepath.Join(src, ".claude", "settings.local.json"), "{}", 0o644)
-	writeFile(t, filepath.Join(src, ".claude", "keep.txt"), "from-src", 0o644)
-	writeFile(t, filepath.Join(src, ".claude", "tracked.txt"), "from-src", 0o644)
-	writeFile(t, filepath.Join(src, ".claude", "plain.txt"), "from-src", 0o644)
-	writeFile(t, filepath.Join(src, ".claude", "worktrees", "nested", "x.txt"), "wt", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, "CLAUDE.local.md"), "local", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".claude", "settings.local.json"), "{}", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".claude", "keep.txt"), "from-src", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".claude", "tracked.txt"), "from-src", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".claude", "plain.txt"), "from-src", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".claude", "worktrees", "nested", "x.txt"), "wt", 0o644)
 
 	if err := copyHarness(src, dst); err != nil {
 		t.Fatalf("copyHarness: %v", err)
@@ -75,7 +76,7 @@ func TestIndexAndPurgeClaudeSessions(t *testing.T) {
 	other := t.TempDir()
 	p1 := mkClaudeSession(t, wt, "s1", time.Now())
 	sub := filepath.Join(claudeAgent.configDir(), "projects", "wt-nested", "s2", "subagents", "agent-1.jsonl")
-	writeFile(t, sub, claudeTranscript(wt), 0o644)
+	testutil.WriteFile(t, sub, claudeTranscript(wt), 0o644)
 	keep := mkClaudeSession(t, other, "s3", time.Now())
 
 	idx := mustIndexSessions(t)
@@ -115,8 +116,8 @@ func TestPurgeSessionsSharedGroup(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	group := filepath.Join(claudeAgent.configDir(), "projects", "collision")
 	fa, fb := filepath.Join(group, "a.jsonl"), filepath.Join(group, "b.jsonl")
-	writeFile(t, fa, claudeTranscript(a), 0o644)
-	writeFile(t, fb, claudeTranscript(b), 0o644)
+	testutil.WriteFile(t, fa, claudeTranscript(a), 0o644)
+	testutil.WriteFile(t, fb, claudeTranscript(b), 0o644)
 	idx := mustIndexSessions(t)
 
 	n, err := purgeSessions(a, idx)
@@ -141,7 +142,7 @@ func TestBuildWorktreeClaude(t *testing.T) {
 		t.Run(rel, func(t *testing.T) {
 			root := t.TempDir()
 			if rel != "" {
-				writeFile(t, filepath.Join(root, rel), "{}", 0o644)
+				testutil.WriteFile(t, filepath.Join(root, rel), "{}", 0o644)
 			}
 			w := buildWorktree(git.GWorktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 			want := capAbsent
@@ -157,7 +158,7 @@ func TestBuildWorktreeClaude(t *testing.T) {
 	// corrupt one counts as wired (contrast the MCP configs, which must parse).
 	t.Run("corrupt settings still wired", func(t *testing.T) {
 		root := t.TempDir()
-		writeFile(t, filepath.Join(root, claudeSettingsFile), "{not json", 0o644)
+		testutil.WriteFile(t, filepath.Join(root, claudeSettingsFile), "{not json", 0o644)
 		w := buildWorktree(git.GWorktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 		if w.Caps["claude"] != capPresent {
 			t.Fatalf("corrupt settings: claude = %v, want present", w.Caps["claude"])

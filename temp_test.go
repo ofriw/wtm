@@ -11,6 +11,7 @@ import (
 	"time"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 // temp_test.go — Tier-1 contracts for temp.go: TTL parsing, the idle-window
@@ -264,13 +265,13 @@ func concurrentFixtureAdds(dir string, n int) <-chan error {
 // registry loses temp metadata but never breaks discovery, so status still runs.
 func TestDiscoveryLenientOnCorruptStore(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	p, err := tempPath()
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, p, "{not json", 0o600)
+	testutil.WriteFile(t, p, "{not json", 0o600)
 	var wts []worktree
 	var derr error
 	warnings := captureStderr(t, func() { wts, _, derr = discover(repo, nil, false, time.Now()) })
@@ -288,7 +289,7 @@ func TestDiscoveryLenientOnCorruptStore(t *testing.T) {
 func TestReconcileTempStore(t *testing.T) {
 	sandbox(t)
 	base := t.TempDir()
-	keep, gone := initRepo(t, "tmp/keep"), filepath.Join(base, "gone")
+	keep, gone := testutil.InitRepo(t, "tmp/keep"), filepath.Join(base, "gone")
 	seedTempRecord(t, keep, "tmp/keep", "1h", tempTestTime)
 	seedTempRecord(t, gone, "tmp/gone", "1h", tempTestTime)
 	if err := reconcileTempStore(); err != nil {
@@ -307,7 +308,7 @@ func TestReconcileTempStore(t *testing.T) {
 // reconcile drops it: the checkout becomes permanent, never removed.
 func TestReconcileDropsNonCanonicalKeys(t *testing.T) {
 	sandbox(t)
-	keep := initRepo(t, "tmp/keep")
+	keep := testutil.InitRepo(t, "tmp/keep")
 	seedTempRecord(t, keep, "tmp/keep", "1h", tempTestTime)
 	stale := fs.Canonical(keep) + string(os.PathSeparator) + "."
 	if err := storeTempFixture(stale, fixtureRecord("tmp/keep")); err != nil {

@@ -7,15 +7,16 @@ import (
 	"testing"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func tempSafetyFixture(t *testing.T) (string, string, worktree) {
 	t.Helper()
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "temp-safety"))
-	gitWorktreeAdd(t, repo, linked, "tmp/safety", "refs/heads/main")
+	testutil.GitWorktreeAdd(t, repo, linked, "tmp/safety", "refs/heads/main")
 	seedTempRecord(t, linked, "tmp/safety", "1h", tempNow)
 	return repo, linked, discovered(t, repo, linked)
 }
@@ -42,17 +43,17 @@ func TestGCRejectsChangedTempIdentity(t *testing.T) {
 func changeTempCheckout(t *testing.T, repo, linked, change string) {
 	t.Helper()
 	if change == "branch" {
-		mustGit(t, linked, "checkout", "-b", "permanent")
+		testutil.MustGit(t, linked, "checkout", "-b", "permanent")
 		return
 	}
-	mustGit(t, repo, "worktree", "remove", linked)
-	mustGit(t, repo, "worktree", "add", linked, "tmp/safety")
+	testutil.MustGit(t, repo, "worktree", "remove", linked)
+	testutil.MustGit(t, repo, "worktree", "add", linked, "tmp/safety")
 }
 
 func TestGCTempBranchDeletionFailure(t *testing.T) {
 	repo, linked, w := tempSafetyFixture(t)
 	other := filepath.Join(filepath.Dir(repo), "other")
-	mustGit(t, repo, "worktree", "add", "--force", other, w.Branch)
+	testutil.MustGit(t, repo, "worktree", "add", "--force", other, w.Branch)
 	res, err := gcRunRemove(t, &globals{json: true}, repo, []worktree{w}, false, true)
 	if err == nil || len(res.Failed) != 1 || !strings.Contains(res.Failed[0].Error, "delete branch tmp/safety") {
 		t.Fatalf("branch failure: result=%+v error=%v", res, err)
@@ -76,7 +77,7 @@ func TestTempCleanupFailurePreservesLocalBranch(t *testing.T) {
 			sandbox(t)
 			repo, linked, origin := gcFixtureWithUpstream(t)
 			seedTempRecord(t, linked, "feat", "1h", tempNow)
-			mustGit(t, origin, "config", "receive.denyDeletes", "true")
+			testutil.MustGit(t, origin, "config", "receive.denyDeletes", "true")
 			res := runTempCleanupFailure(t, command, repo, linked)
 			if len(res.Removed) != 1 || len(res.Failed) != 1 || res.DeletedBranch != "" || len(res.DeletedBranches) != 0 {
 				t.Fatalf("cleanup failure result=%+v", res)
