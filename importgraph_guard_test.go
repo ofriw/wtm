@@ -5,16 +5,18 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
 // importRule pins a leaf directory to its allowed non-stdlib imports.
 type importRule struct {
 	dir        string
-	exceptions []string // extra allowed import paths (exact or subpackage)
+	exceptions []string // extra allowed import paths (exact; subpackages only for golang.org/x/sys)
 }
 
 // importGraphRules pins the leaf-package allowlist: each leaf may import only
@@ -27,19 +29,42 @@ var importGraphRules = []importRule{
 	{"internal/testutil", nil},
 }
 
-// moduleRoot is this module's import prefix; paths under it are internal and
-// never standard library.
-const moduleRoot = "wtm"
+// modulePath is this module's import prefix, read from go.mod so a rename of
+// the module can never silently change what the guard treats as internal.
+var modulePath = loadModulePath()
 
-// stdlibImport reports whether p is a standard-library package: its first path
-// element contains no dot and is not the module root (e.g. "fmt" vs
-// "github.com/x" or "wtm/internal/fs").
-func stdlibImport(p string) bool {
-	i := strings.IndexByte(p, '/')
-	if i < 0 {
-		i = len(p)
+func loadModulePath() string {
+	b, err := os.ReadFile("go.mod")
+	if err != nil {
+		panic(fmt.Sprintf("read go.mod: %v", err))
 	}
-	return !strings.Contains(p[:i], ".") && p[:i] != moduleRoot
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(line, "module "); ok {
+			return strings.TrimSpace(rest)
+		}
+	}
+	panic("go.mod: module line missing")
+}
+
+// stdlibPkgs is the set of standard-library import paths from the Go toolchain,
+// so a dotless third-party path (e.g. cgo's C) is never mistaken for stdlib.
+var stdlibPkgs = sync.OnceValue(func() map[string]bool {
+	out, err := exec.Command("go", "list", "std").Output()
+	if err != nil {
+		panic(fmt.Sprintf("go list std: %v", err))
+	}
+	m := make(map[string]bool)
+	for _, line := range strings.Split(string(out), "\n") {
+		if line != "" {
+			m[line] = true
+		}
+	}
+	return m
+})
+
+// stdlibImport reports whether p is a standard-library package.
+func stdlibImport(p string) bool {
+	return stdlibPkgs()[p]
 }
 
 // leafImportAllowed reports whether leaf dir d may import p.
@@ -50,7 +75,9 @@ func leafImportAllowed(d, p string) bool {
 	for _, rule := range importGraphRules {
 		if rule.dir == d {
 			for _, e := range rule.exceptions {
-				if p == e || strings.HasPrefix(p, e+"/") {
+				// Subpackages are allowed only for golang.org/x/sys; every other
+				// exception (here wtm/internal/fs) must match exactly.
+				if p == e || (strings.HasPrefix(e, "golang.org/x/sys") && strings.HasPrefix(p, e+"/")) {
 					return true
 				}
 			}
@@ -126,5 +153,43 @@ func TestImportGraphGuardRejectsForbiddenLiterals(t *testing.T) {
 	violations := checkLeafImports(t, importRule{dir: dir})
 	if len(violations) != 2 {
 		t.Fatalf("guard reported %d violations, want 2 (interpreted + raw literal): %v", len(violations), violations)
+	}
+}
+
+// TestImportGraphGuardRejectsNonStdlibDotless pins that stdlib classification
+// comes from the toolchain, not a dot heuristic: cgo's C and a bare internal
+// segment are not stdlib, while real std packages still are.
+func TestImportGraphGuardRejectsNonStdlibDotless(t *testing.T) {
+	for _, p := range []string{"C", "internal/secret", modulePath + "/internal/fs"} {
+		if stdlibImport(p) {
+			t.Errorf("stdlibImport(%q) = true, want false", p)
+		}
+	}
+	for _, p := range []string{"fmt", "os/exec", "runtime/cgo", "internal/abi"} {
+		if !stdlibImport(p) {
+			t.Errorf("stdlibImport(%q) = false, want true", p)
+		}
+	}
+}
+
+// TestImportGraphGuardFsExceptionIsExact pins that golang.org/x/sys keeps
+// subpackage access while wtm/internal/fs does not.
+func TestImportGraphGuardFsExceptionIsExact(t *testing.T) {
+	if !leafImportAllowed("internal/git", "wtm/internal/fs") {
+		t.Error("exact wtm/internal/fs must be allowed for internal/git")
+	}
+	if leafImportAllowed("internal/git", "wtm/internal/fs/sub") {
+		t.Error("subpackage wtm/internal/fs/sub must be rejected for internal/git")
+	}
+	if !leafImportAllowed("internal/fs", "golang.org/x/sys/unix") {
+		t.Error("x/sys subpackage must be allowed for internal/fs")
+	}
+}
+
+// TestModulePathMatchesGoMod pins the guard's module prefix to go.mod so a
+// module rename surfaces as a failure instead of silently weakening the guard.
+func TestModulePathMatchesGoMod(t *testing.T) {
+	if modulePath != "wtm" {
+		t.Errorf("modulePath = %q, want wtm", modulePath)
 	}
 }
