@@ -18,9 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"wtm/internal/testutil"
+
 	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
-	"wtm/internal/testutil"
 )
 
 // gc_tui_test.go — Tier-2 e2e of the interactive gc TUI, the one interactive

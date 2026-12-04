@@ -10,8 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/sys/unix"
 	"wtm/internal/testutil"
+
+	"golang.org/x/sys/unix"
 )
 
 // TestFallbackAttemptDirIsPrivate requires a non-symlink directory with mode
