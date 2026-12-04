@@ -153,7 +153,7 @@ func slugify(branch string) string {
 // projectName is the stable prefix shared by every sibling worktree: the main
 // worktree's directory name. Deriving it from the main worktree (not the
 // current one) keeps names stable when a worktree is created from a linked one.
-func projectName(wts []git.GWorktree) string {
+func projectName(wts []git.Worktree) string {
 	if len(wts) == 0 {
 		return "worktree"
 	}
@@ -173,7 +173,7 @@ func deriveDirName(project, branch string) string {
 // nestedIn reports the existing worktree that contains target (or equals it).
 // Worktrees must be siblings: a nested checkout makes IDE watchers, linters and
 // test runners double-scan, and breaks discovery assumptions.
-func nestedIn(target string, wts []git.GWorktree) (string, bool) {
+func nestedIn(target string, wts []git.Worktree) (string, bool) {
 	for _, w := range wts {
 		p := fs.Canonical(w.Path)
 		if target == p || strings.HasPrefix(target, p+string(filepath.Separator)) {

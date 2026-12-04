@@ -17,12 +17,12 @@ import (
 // one warning without needing a git repository.
 func TestScanWorktreesWarningOrder(t *testing.T) {
 	const worktrees, runs = 8, 10
-	in := discoveryInputs{raw: make([]git.GWorktree, worktrees)}
+	in := discoveryInputs{raw: make([]git.Worktree, worktrees)}
 	want := make([]string, worktrees)
 	for i := range in.raw {
 		dir := t.TempDir()
 		testutil.WriteFile(t, filepath.Join(dir, projectMCPFile), "{broken\n", 0o644)
-		in.raw[i] = git.GWorktree{Path: dir}
+		in.raw[i] = git.Worktree{Path: dir}
 		want[i] = fs.Canonical(dir)
 	}
 	for run := range runs {

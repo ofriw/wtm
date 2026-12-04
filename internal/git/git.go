@@ -28,7 +28,7 @@ import (
 //	HEAD 0123456789012345678901234567890123456789
 //	branch refs/heads/locked
 //	locked user reason
-type GWorktree struct {
+type Worktree struct {
 	Path     string
 	HEAD     string // resolved commit; keys start-point matching in add.go
 	Branch   string // "" when detached or bare
@@ -38,7 +38,7 @@ type GWorktree struct {
 	Main     bool
 }
 
-func applyPorcelainField(cur *GWorktree, key, val string) {
+func applyPorcelainField(cur *Worktree, key, val string) {
 	if cur == nil {
 		return
 	}
@@ -56,7 +56,7 @@ func applyPorcelainField(cur *GWorktree, key, val string) {
 	}
 }
 
-func parsePorcelainLine(line string, cur **GWorktree, out *[]GWorktree) {
+func parsePorcelainLine(line string, cur **Worktree, out *[]Worktree) {
 	line = strings.TrimRight(line, "\r")
 	if line == "" {
 		if *cur != nil {
@@ -70,16 +70,16 @@ func parsePorcelainLine(line string, cur **GWorktree, out *[]GWorktree) {
 		if *cur != nil {
 			*out = append(*out, **cur)
 		}
-		*cur = &GWorktree{Path: val}
+		*cur = &Worktree{Path: val}
 		return
 	}
 	applyPorcelainField(*cur, key, val)
 }
 
 // parseWorktrees is pure so the porcelain format lives here once.
-func parseWorktrees(porcelain string) []GWorktree {
-	var out []GWorktree
-	var cur *GWorktree
+func parseWorktrees(porcelain string) []Worktree {
+	var out []Worktree
+	var cur *Worktree
 	for _, line := range strings.Split(porcelain, "\n") {
 		parsePorcelainLine(line, &cur, &out)
 	}
@@ -93,7 +93,7 @@ func parseWorktrees(porcelain string) []GWorktree {
 }
 
 // Git runs a git command in dir and returns trimmed stdout.
-func Git(dir string, args ...string) (string, error) {
+func Run(dir string, args ...string) (string, error) {
 	cmd := fs.ChildCommand("git", args...)
 	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
@@ -110,8 +110,8 @@ func Git(dir string, args ...string) (string, error) {
 }
 
 // Worktrees lists all Worktrees of the repo containing dir, main first.
-func Worktrees(dir string) ([]GWorktree, error) {
-	out, err := Git(dir, "worktree", "list", "--porcelain")
+func Worktrees(dir string) ([]Worktree, error) {
+	out, err := Run(dir, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func RepoRoot(dir string) (string, error) {
 // backlink target (e.g. <main>/.git/worktrees/<name>), not the shared repo dir.
 // Callers needing per-checkout state (not common objects) start here.
 func GitPrivateDir(dir string) (string, error) {
-	out, err := Git(dir, "rev-parse", "--absolute-git-dir")
+	out, err := Run(dir, "rev-parse", "--absolute-git-dir")
 	return strings.TrimSpace(out), err
 }
 
@@ -149,7 +149,7 @@ func GitCurrentBranch(dir string) (string, error) {
 	}
 	if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 {
 		// Exit 1 means non-symbolic; verify HEAD to reject broken checkouts.
-		_, err = Git(dir, "rev-parse", "--verify", "HEAD")
+		_, err = Run(dir, "rev-parse", "--verify", "HEAD")
 		return "", err
 	}
 	return "", fmt.Errorf("git symbolic-ref --quiet --short HEAD: %s: %w", strings.TrimSpace(string(out)), err)
@@ -157,7 +157,7 @@ func GitCurrentBranch(dir string) (string, error) {
 
 // GitTopLevel returns the root of the worktree containing dir (main or linked).
 func GitTopLevel(dir string) (string, error) {
-	return Git(dir, "rev-parse", "--show-toplevel")
+	return Run(dir, "rev-parse", "--show-toplevel")
 }
 
 // WorktreeAdd checks out branch at path. A new branch starts at baseRef with
@@ -166,12 +166,12 @@ func GitTopLevel(dir string) (string, error) {
 // without -b and the branch must keep its configured upstream.
 func WorktreeAdd(repoDir, path, branch, baseRef string, attach bool) error {
 	if !attach {
-		_, err := Git(repoDir, "worktree", "add", "--no-track", "-b", branch, path, baseRef)
+		_, err := Run(repoDir, "worktree", "add", "--no-track", "-b", branch, path, baseRef)
 		return err
 	}
 	// The short name lets git's branch dwim check out the branch itself, never a
 	// detached HEAD or a same-named tag; existence is verified through refs first.
-	_, err := Git(repoDir, "worktree", "add", path, branch)
+	_, err := Run(repoDir, "worktree", "add", path, branch)
 	return err
 }
 
@@ -180,7 +180,7 @@ func WorktreeAdd(repoDir, path, branch, baseRef string, attach bool) error {
 // %(refname): %(refname:short) degrades to heads/<name> when a tag shares the
 // branch name, which would hide the branch from attach.
 func LocalBranches(dir string) (map[string]bool, error) {
-	out, err := Git(dir, "for-each-ref", "--format=%(refname)", "refs/heads/")
+	out, err := Run(dir, "for-each-ref", "--format=%(refname)", "refs/heads/")
 	if err != nil {
 		return nil, err
 	}
@@ -200,14 +200,14 @@ func LocalBranches(dir string) (map[string]bool, error) {
 // scanIndexTime uses the private index mtime to protect staged changes.
 // Best-effort: a failed status read reports clean, like IsIgnored.
 func WorktreeDirty(dir string) bool {
-	out, err := Git(dir, "--no-optional-locks", "status", "--porcelain", "--ignore-submodules=none")
+	out, err := Run(dir, "--no-optional-locks", "status", "--porcelain", "--ignore-submodules=none")
 	return err == nil && out != ""
 }
 
 // WorktreeRemove always forces: the caller already obtained explicit consent
 // (an interactive pick, or --all/--path), and git otherwise refuses dirty trees.
 func WorktreeRemove(repoDir, path string) error {
-	_, err := Git(repoDir, "worktree", "remove", "--force", path)
+	_, err := Run(repoDir, "worktree", "remove", "--force", path)
 	return err
 }
 
@@ -220,18 +220,18 @@ func WorktreeLinkMissing(path string) bool {
 // WorktreeRepair re-creates missing/corrupt .git backlinks for the repo's
 // linked worktrees — the git-sanctioned way to make a broken worktree removable.
 func WorktreeRepair(repoDir string) error {
-	_, err := Git(repoDir, "worktree", "repair")
+	_, err := Run(repoDir, "worktree", "repair")
 	return err
 }
 
 func WorktreePrune(repoDir string) error {
-	_, err := Git(repoDir, "worktree", "prune")
+	_, err := Run(repoDir, "worktree", "prune")
 	return err
 }
 
 // RefExists reports whether ref resolves in dir.
 func RefExists(dir, ref string) bool {
-	_, err := Git(dir, "rev-parse", "-q", "--verify", ref)
+	_, err := Run(dir, "rev-parse", "-q", "--verify", ref)
 	return err == nil
 }
 
@@ -250,7 +250,7 @@ func remoteDefaultRef(dir string) string {
 	// Full %(refname): %(refname:short) shortens refs/remotes/<r>/HEAD to the
 	// bare remote name (git ref_rev_parse_rules ends with "refs/remotes/%.*s/HEAD"),
 	// which would hide which remote a HEAD belongs to and break the origin check.
-	out, err := Git(dir, "for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/*/HEAD")
+	out, err := Run(dir, "for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/*/HEAD")
 	if err != nil || out == "" {
 		return ""
 	}
@@ -276,7 +276,7 @@ func defaultLocalCandidate(dir string) string {
 			return c
 		}
 	}
-	if cfg, err := Git(dir, "config", "--get", "init.defaultBranch"); err == nil && cfg != "" {
+	if cfg, err := Run(dir, "config", "--get", "init.defaultBranch"); err == nil && cfg != "" {
 		return cfg
 	}
 	if wts, err := Worktrees(dir); err == nil {
@@ -353,7 +353,7 @@ func (u Upstream) Key() string { return u.Remote + "\t" + u.Ref }
 // offline call. Tab separates fields because a refname can hold neither tab nor
 // newline; the %(upstream:*) atoms expand empty for a branch without one.
 func BranchUpstreams(dir string) (map[string]Upstream, error) {
-	out, err := Git(dir, "for-each-ref",
+	out, err := Run(dir, "for-each-ref",
 		"--format=%(refname:short)%09%(upstream:short)%09%(upstream:remotename)%09%(upstream:remoteref)",
 		"refs/heads/")
 	if err != nil {
@@ -375,7 +375,7 @@ func BranchUpstreams(dir string) (map[string]Upstream, error) {
 // treating an unreachable remote as already-deleted would hide the outage and
 // leave the branch behind.
 func RemoteRefExists(dir, remote, ref string) (bool, error) {
-	out, err := Git(dir, "ls-remote", "--heads", remote, ref)
+	out, err := Run(dir, "ls-remote", "--heads", remote, ref)
 	if err != nil {
 		return false, err
 	}
@@ -386,7 +386,7 @@ func RemoteRefExists(dir, remote, ref string) (bool, error) {
 // local ref name (refs/heads/main); "" when the remote has no recorded HEAD.
 // Local refs only: `git remote show` would hit the network.
 func RemoteDefaultBranchRef(dir, remote string) string {
-	out, err := Git(dir, "symbolic-ref", "--quiet", "refs/remotes/"+remote+"/HEAD")
+	out, err := Run(dir, "symbolic-ref", "--quiet", "refs/remotes/"+remote+"/HEAD")
 	if err != nil {
 		return ""
 	}
@@ -404,7 +404,7 @@ func RemoteDefaultBranchRef(dir, remote string) string {
 // Ref stays canonical (refs/heads/...) at the call sites; only the push trims
 // to the branch name `git push --delete` expects.
 func DeleteRemoteBranch(dir, remote, ref string) error {
-	_, err := Git(dir, "push", remote, "--delete", strings.TrimPrefix(ref, "refs/heads/"))
+	_, err := Run(dir, "push", remote, "--delete", strings.TrimPrefix(ref, "refs/heads/"))
 	return err
 }
 
@@ -414,6 +414,6 @@ func DeleteRemoteBranch(dir, remote, ref string) error {
 // checked it out must already be removed. -- stops a branch name from being
 // read as a git option.
 func BranchDelete(dir, branch string) error {
-	_, err := Git(dir, "branch", "-D", "--", branch)
+	_, err := Run(dir, "branch", "-D", "--", branch)
 	return err
 }

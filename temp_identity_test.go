@@ -21,7 +21,7 @@ func identityCheckout(t *testing.T) (string, string, worktree) {
 	path := filepath.Join(filepath.Dir(repo), "temp")
 	testutil.GitWorktreeAdd(t, repo, path, "tmp/test", "HEAD")
 	seedTempRecord(t, path, "tmp/test", "100ms", tempTestTime)
-	w := buildWorktree(git.GWorktree{Path: path, Branch: "tmp/test"}, sessionIndex{}, nil, mustReadTempStore(t), nil, time.Now())
+	w := buildWorktree(git.Worktree{Path: path, Branch: "tmp/test"}, sessionIndex{}, nil, mustReadTempStore(t), nil, time.Now())
 	if !w.Temp || !validTempIdentity(w.TempIdentity) {
 		t.Fatalf("identity was not attached: %+v", w)
 	}
@@ -30,7 +30,7 @@ func identityCheckout(t *testing.T) (string, string, worktree) {
 
 func assertPermanentAfterReconcile(t *testing.T, path, branch string) {
 	t.Helper()
-	before := buildWorktree(git.GWorktree{Path: path, Branch: branch}, sessionIndex{}, nil, mustReadTempStore(t), nil, time.Now())
+	before := buildWorktree(git.Worktree{Path: path, Branch: branch}, sessionIndex{}, nil, mustReadTempStore(t), nil, time.Now())
 	if before.Temp {
 		t.Fatal("unverified checkout inherited temp rules before reconciliation")
 	}
@@ -41,7 +41,7 @@ func assertPermanentAfterReconcile(t *testing.T, path, branch string) {
 	if _, ok := store[fs.Canonical(path)]; ok {
 		t.Fatal("stale record survived reconciliation")
 	}
-	w := buildWorktree(git.GWorktree{Path: path, Branch: branch}, sessionIndex{}, nil, store, nil, time.Now())
+	w := buildWorktree(git.Worktree{Path: path, Branch: branch}, sessionIndex{}, nil, store, nil, time.Now())
 	if w.Temp {
 		t.Fatal("replacement checkout became temp")
 	}
@@ -113,7 +113,7 @@ func TestTempIdentityInvalidNeverTemp(t *testing.T) {
 	for _, identity := range []string{"", "bad", strings.Repeat("a", 63)} {
 		rec := mustReadTempStore(t)[fs.Canonical(path)]
 		rec.Identity = identity
-		got := buildWorktree(git.GWorktree{Path: path, Branch: w.Branch}, sessionIndex{}, nil, tempStore{fs.Canonical(path): rec}, nil, time.Now())
+		got := buildWorktree(git.Worktree{Path: path, Branch: w.Branch}, sessionIndex{}, nil, tempStore{fs.Canonical(path): rec}, nil, time.Now())
 		if got.Temp {
 			t.Fatalf("invalid identity %q marked temp", identity)
 		}

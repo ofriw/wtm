@@ -12,7 +12,7 @@ import (
 )
 
 // git_test.go — Tier-1 contracts for git.go. Every fixture drives the real git
-// binary through the production Git() wrapper; no mocks or stubs.
+// binary through the production Run() wrapper; no mocks or stubs.
 
 // gitTestRepoRoot fails the test on error so callers can compare paths.
 func gitTestRepoRoot(t *testing.T, dir string) string {
@@ -27,7 +27,7 @@ func gitTestRepoRoot(t *testing.T, dir string) string {
 type parseCase struct {
 	name string
 	in   string
-	want []GWorktree
+	want []Worktree
 }
 
 func parseWorktreeCases() []parseCase {
@@ -38,7 +38,7 @@ func parseWorktreeCases() []parseCase {
 HEAD 1111111111111111111111111111111111111111
 branch refs/heads/main
 `,
-			want: []GWorktree{{Path: "/repo/main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
+			want: []Worktree{{Path: "/repo/main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
 		},
 		{
 			name: "main and linked, Main only on first",
@@ -50,7 +50,7 @@ worktree /repo/linked
 HEAD 2222222222222222222222222222222222222222
 branch refs/heads/feature
 `,
-			want: []GWorktree{
+			want: []Worktree{
 				{Path: "/repo/main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true},
 				{Path: "/repo/linked", HEAD: "2222222222222222222222222222222222222222", Branch: "feature"},
 			},
@@ -61,7 +61,7 @@ branch refs/heads/feature
 HEAD 3333333333333333333333333333333333333333
 detached
 `,
-			want: []GWorktree{{Path: "/repo/detached", HEAD: "3333333333333333333333333333333333333333", Main: true}},
+			want: []Worktree{{Path: "/repo/detached", HEAD: "3333333333333333333333333333333333333333", Main: true}},
 		},
 		{
 			name: "bare",
@@ -69,7 +69,7 @@ detached
 HEAD 4444444444444444444444444444444444444444
 bare
 `,
-			want: []GWorktree{{Path: "/repo/bare", HEAD: "4444444444444444444444444444444444444444", Bare: true, Main: true}},
+			want: []Worktree{{Path: "/repo/bare", HEAD: "4444444444444444444444444444444444444444", Bare: true, Main: true}},
 		},
 		{
 			name: "locked without reason",
@@ -78,7 +78,7 @@ HEAD 5555555555555555555555555555555555555555
 branch refs/heads/locked
 locked
 `,
-			want: []GWorktree{{Path: "/repo/locked", HEAD: "5555555555555555555555555555555555555555", Branch: "locked", Locked: true, Main: true}},
+			want: []Worktree{{Path: "/repo/locked", HEAD: "5555555555555555555555555555555555555555", Branch: "locked", Locked: true, Main: true}},
 		},
 		{
 			name: "locked with reason",
@@ -87,7 +87,7 @@ HEAD 5555555555555555555555555555555555555555
 branch refs/heads/locked
 locked user reason
 `,
-			want: []GWorktree{{Path: "/repo/locked", HEAD: "5555555555555555555555555555555555555555", Branch: "locked", Locked: true, Main: true}},
+			want: []Worktree{{Path: "/repo/locked", HEAD: "5555555555555555555555555555555555555555", Branch: "locked", Locked: true, Main: true}},
 		},
 		{
 			name: "prunable",
@@ -96,12 +96,12 @@ HEAD 6666666666666666666666666666666666666666
 branch refs/heads/dead
 prunable gitdir file points to non-existent location
 `,
-			want: []GWorktree{{Path: "/repo/prunable", HEAD: "6666666666666666666666666666666666666666", Branch: "dead", Prunable: true, Main: true}},
+			want: []Worktree{{Path: "/repo/prunable", HEAD: "6666666666666666666666666666666666666666", Branch: "dead", Prunable: true, Main: true}},
 		},
 		{
 			name: "CRLF line endings",
 			in:   "worktree /repo/main\r\nHEAD 1\r\nbranch refs/heads/main\r\n\r\nworktree /repo/linked\r\nHEAD 2\r\nbranch refs/heads/x\r\n",
-			want: []GWorktree{
+			want: []Worktree{
 				{Path: "/repo/main", HEAD: "1", Branch: "main", Main: true},
 				{Path: "/repo/linked", HEAD: "2", Branch: "x"},
 			},
@@ -116,7 +116,7 @@ branch refs/heads/main
 
 
 `,
-			want: []GWorktree{{Path: "/repo/main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
+			want: []Worktree{{Path: "/repo/main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
 		},
 		{
 			name: "path containing spaces",
@@ -124,7 +124,7 @@ branch refs/heads/main
 HEAD 1111111111111111111111111111111111111111
 branch refs/heads/main
 `,
-			want: []GWorktree{{Path: "/repo/my main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
+			want: []Worktree{{Path: "/repo/my main", HEAD: "1111111111111111111111111111111111111111", Branch: "main", Main: true}},
 		},
 		{
 			name: "empty input yields nil",
@@ -324,7 +324,7 @@ func TestWorktreeAddThenRemove(t *testing.T) {
 	wt := filepath.Join(filepath.Dir(repo), "linked")
 
 	if err := WorktreeAdd(repo, wt, "feature", "refs/heads/main", false); err != nil {
-		t.Fatalf("worktreeAdd: %v", err)
+		t.Fatalf("WorktreeAdd: %v", err)
 	}
 	info, err := os.Stat(filepath.Join(wt, ".git"))
 	if err != nil {
@@ -336,11 +336,11 @@ func TestWorktreeAddThenRemove(t *testing.T) {
 	if !RefExists(repo, "refs/heads/feature") {
 		t.Fatal("feature branch was not created")
 	}
-	if _, err := Git(wt, "rev-parse", "--abbrev-ref", "@{upstream}"); err == nil {
+	if _, err := Run(wt, "rev-parse", "--abbrev-ref", "@{upstream}"); err == nil {
 		t.Fatal("--no-track must leave no upstream")
 	}
 	if err := WorktreeRemove(repo, wt); err != nil {
-		t.Fatalf("worktreeRemove: %v", err)
+		t.Fatalf("WorktreeRemove: %v", err)
 	}
 	if _, err := os.Stat(wt); !os.IsNotExist(err) {
 		t.Fatalf("worktree path still present: %v", err)
@@ -386,18 +386,18 @@ func TestGitErrorIsExplicit(t *testing.T) {
 	repo := testutil.InitRepo(t, "main")
 	testutil.GitTestCommit(t, repo)
 
-	out, err := Git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+	out, err := Run(repo, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil || out != "main" {
 		t.Fatalf("git rev-parse = (%q,%v), want (main,nil)", out, err)
 	}
-	_, err = Git(repo, "rev-parse", "--verify", "refs/heads/missing")
+	_, err = Run(repo, "rev-parse", "--verify", "refs/heads/missing")
 	if err == nil {
 		t.Fatal("expected error for missing ref")
 	}
 	if !strings.Contains(err.Error(), "git rev-parse") {
 		t.Fatalf("error must name the command: %v", err)
 	}
-	_, err = Git(repo, "definitely-not-a-subcommand")
+	_, err = Run(repo, "definitely-not-a-subcommand")
 	if err == nil || !strings.Contains(err.Error(), "definitely-not-a-subcommand") {
 		t.Fatalf("error must quote the failing invocation: %v", err)
 	}
@@ -412,7 +412,7 @@ func TestBranchUpstreams(t *testing.T) {
 
 	ups, err := BranchUpstreams(repo)
 	if err != nil {
-		t.Fatalf("branchUpstreams: %v", err)
+		t.Fatalf("BranchUpstreams: %v", err)
 	}
 	got, ok := ups["tracked"]
 	want := Upstream{Short: "origin/tracked", Remote: "origin", Ref: "refs/heads/tracked"}
@@ -435,7 +435,7 @@ func TestBranchUpstreamsDanglingRemote(t *testing.T) {
 
 	ups, err := BranchUpstreams(repo)
 	if err != nil {
-		t.Fatalf("branchUpstreams: %v", err)
+		t.Fatalf("BranchUpstreams: %v", err)
 	}
 	if _, ok := ups["dangling"]; ok {
 		t.Fatalf("half-configured branch must have no upstream entry: %+v", ups)
@@ -448,7 +448,7 @@ func TestDeleteRemoteBranch(t *testing.T) {
 	testutil.MustGit(t, repo, "push", "-q", "origin", "doomed:doomed")
 
 	if err := DeleteRemoteBranch(repo, "origin", "refs/heads/doomed"); err != nil {
-		t.Fatalf("deleteRemoteBranch: %v", err)
+		t.Fatalf("DeleteRemoteBranch: %v", err)
 	}
 	if testutil.RemoteHasBranch(t, repo, origin, "doomed") {
 		t.Fatal("remote branch doomed survived deletion")
@@ -458,7 +458,7 @@ func TestDeleteRemoteBranch(t *testing.T) {
 	testutil.GitTestBranch(t, repo, "protected")
 	testutil.MustGit(t, repo, "push", "-q", "origin", "protected:protected")
 	if err := DeleteRemoteBranch(repo, "origin", "refs/heads/protected"); err == nil {
-		t.Fatal("deleteRemoteBranch succeeded despite receive.denyDeletes")
+		t.Fatal("DeleteRemoteBranch succeeded despite receive.denyDeletes")
 	}
 }
 

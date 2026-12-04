@@ -130,13 +130,13 @@ func loadWorkspaceWithSessions(g *globals, p *progress, sessions sessionDiscover
 	return ws, err
 }
 
-func buildWorktree(g git.GWorktree, idx sessionIndex, ups map[string]git.Upstream, temps tempStore, p *progress, now time.Time) worktree {
+func buildWorktree(g git.Worktree, idx sessionIndex, ups map[string]git.Upstream, temps tempStore, p *progress, now time.Time) worktree {
 	w := worktreeInventory(g, idx, ups, p, now)
 	applyTempRecord(&w, temps, p)
 	return w
 }
 
-func worktreeInventory(g git.GWorktree, idx sessionIndex, ups map[string]git.Upstream, p *progress, now time.Time) worktree {
+func worktreeInventory(g git.Worktree, idx sessionIndex, ups map[string]git.Upstream, p *progress, now time.Time) worktree {
 	pth := fs.Canonical(g.Path)
 	configs := mcpConfigs(pth, p)
 	return worktree{
@@ -226,7 +226,7 @@ func discoverUpstreams(root string) (map[string]git.Upstream, string) {
 // discoveryInputs is one batch of shared reads. Every source is read exactly
 // once and reused by inventory, activity and reclamation.
 type discoveryInputs struct {
-	raw     []git.GWorktree
+	raw     []git.Worktree
 	idx     sessionIndex
 	unknown []unverifiedSession
 	ups     map[string]git.Upstream
@@ -248,7 +248,7 @@ func discoverInputs(root string, p *progress, sessions sessionDiscovery) (discov
 // discoveryResult is one worker's outcome for a shared discovery source, so the
 // batch runs on the one pool (parallel.go) instead of a hand-rolled WaitGroup.
 type discoveryResult struct {
-	raw     []git.GWorktree
+	raw     []git.Worktree
 	idx     sessionIndex
 	unknown []unverifiedSession
 	ups     map[string]git.Upstream

@@ -130,7 +130,7 @@ func scanGitModTimes(path string, newest *time.Time, strict bool) error {
 }
 
 func scanCommitTime(path string, newest *time.Time) error {
-	out, err := git.Git(path, "log", "-1", "--format=%ct")
+	out, err := git.Run(path, "log", "-1", "--format=%ct")
 	if err != nil {
 		return err
 	}
@@ -147,11 +147,11 @@ func scanCommitTime(path string, newest *time.Time) error {
 // changedActivityFiles includes staged files but not staged deletions: their
 // activity survives in the private index, while missing unstaged files fail closed.
 func changedActivityFiles(path string) (string, error) {
-	out, err := git.Git(path, "--no-optional-locks", "ls-files", "-m", "-o", "--exclude-standard", "-z")
+	out, err := git.Run(path, "--no-optional-locks", "ls-files", "-m", "-o", "--exclude-standard", "-z")
 	if err != nil {
 		return "", err
 	}
-	staged, err := git.Git(path, "--no-optional-locks", "diff", "--cached", "--name-only", "--diff-filter=d", "-z")
+	staged, err := git.Run(path, "--no-optional-locks", "diff", "--cached", "--name-only", "--diff-filter=d", "-z")
 	return out + "\x00" + staged, err
 }
 

@@ -144,7 +144,7 @@ func TestBuildWorktreeClaude(t *testing.T) {
 			if rel != "" {
 				testutil.WriteFile(t, filepath.Join(root, rel), "{}", 0o644)
 			}
-			w := buildWorktree(git.GWorktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
+			w := buildWorktree(git.Worktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 			want := capAbsent
 			if rel != "" {
 				want = capPresent
@@ -159,7 +159,7 @@ func TestBuildWorktreeClaude(t *testing.T) {
 	t.Run("corrupt settings still wired", func(t *testing.T) {
 		root := t.TempDir()
 		testutil.WriteFile(t, filepath.Join(root, claudeSettingsFile), "{not json", 0o644)
-		w := buildWorktree(git.GWorktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
+		w := buildWorktree(git.Worktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 		if w.Caps["claude"] != capPresent {
 			t.Fatalf("corrupt settings: claude = %v, want present", w.Caps["claude"])
 		}

@@ -390,7 +390,7 @@ func TestDiscoverUpstreamsUnavailableReachesNotice(t *testing.T) {
 // mcpConfigFiles as the SSOT. Pinning the exact light-up pairs catches a swap
 // that an "either capability" check would miss.
 func TestBuildWorktreeMCPFiles(t *testing.T) {
-	empty := buildWorktree(git.GWorktree{Path: t.TempDir(), Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
+	empty := buildWorktree(git.Worktree{Path: t.TempDir(), Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 	for _, c := range capabilities() {
 		if empty.Caps[c.id] != capAbsent {
 			t.Fatalf("empty root: %s = %v, want absent", c.id, empty.Caps[c.id])
@@ -406,7 +406,7 @@ func TestBuildWorktreeMCPFiles(t *testing.T) {
 			}
 			root := t.TempDir()
 			testutil.WriteFile(t, filepath.Join(root, rel), "{}", 0o644)
-			w := buildWorktree(git.GWorktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
+			w := buildWorktree(git.Worktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 			for _, c := range []string{"mcp", "pi"} {
 				wantState := capAbsent
 				if slices.Contains(want, c) {
