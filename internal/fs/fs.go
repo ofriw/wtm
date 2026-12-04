@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
+	iofs "io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,12 +106,12 @@ func clonePlatform(src, dst string) error {
 // excluded reports whether d must never be copied between worktrees: a live
 // daemon sidecar (daemon.log, watchman state) would point at the wrong root
 // or lie about a running daemon.
-func excluded(d fs.DirEntry) bool {
+func excluded(d iofs.DirEntry) bool {
 	return d.Name() == "daemon.log" || (d.IsDir() && (d.Name() == "watchman" || d.Name() == ".watchman"))
 }
 
 func removeExcluded(root string) error {
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(root, func(p string, d iofs.DirEntry, err error) error {
 		if err != nil || !excluded(d) {
 			return err
 		}
@@ -146,7 +146,7 @@ func copyTreeDir(p, target string) error {
 	return os.MkdirAll(target, mode)
 }
 
-func copyTreeEntry(src, dst, p string, d fs.DirEntry) error {
+func copyTreeEntry(src, dst, p string, d iofs.DirEntry) error {
 	rel, err := filepath.Rel(src, p)
 	if err != nil || excluded(d) {
 		if d.IsDir() && excluded(d) {
@@ -155,7 +155,7 @@ func copyTreeEntry(src, dst, p string, d fs.DirEntry) error {
 		return err
 	}
 	target := filepath.Join(dst, rel)
-	if d.Type()&fs.ModeSymlink != 0 {
+	if d.Type()&iofs.ModeSymlink != 0 {
 		return copyLink(p, target)
 	}
 	if d.IsDir() {
@@ -168,7 +168,7 @@ func copyTreeEntry(src, dst, p string, d fs.DirEntry) error {
 // watchman state or daemon.log would point at the wrong root or lie about a
 // running daemon.
 func copyTree(src, dst string) error {
-	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(src, func(p string, d iofs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -342,7 +342,7 @@ func FileModeOrDefault(path string) (os.FileMode, error) {
 	if err == nil {
 		return info.Mode().Perm(), nil
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, iofs.ErrNotExist) {
 		return 0o644, nil
 	}
 	return 0, err
