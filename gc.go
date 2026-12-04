@@ -484,7 +484,7 @@ func removeOneWorktree(root string, w worktree, idleOnly bool, now time.Time, re
 	if !removed {
 		return false
 	}
-	// worktreeRemove is always --force, so uncommitted changes are lost.
+	// git.WorktreeRemove is always --force, so uncommitted changes are lost.
 	// Report only once the verdict is known: a skipped checkout lost nothing,
 	// and claiming a forced removal there would contradict the skip warning.
 	if w.Dirty {

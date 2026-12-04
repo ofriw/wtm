@@ -1154,7 +1154,7 @@ func markFetchAttempt(path string, cause error) error {
 func attemptPath(path string) string { return path + ".attempt" }
 
 // fallbackAttemptDir locates cooldown markers when the cache directory is
-// unwritable. userTempDirName provides the platform-specific path component;
+// unwritable. fs.UserTempDirName provides the platform-specific path component;
 // callers use ensureFallbackDir to validate the directory before use.
 func fallbackAttemptDir() string {
 	return filepath.Join(os.TempDir(), fs.UserTempDirName())
@@ -1162,7 +1162,7 @@ func fallbackAttemptDir() string {
 
 // ensureFallbackDir creates or validates the fallback directory. It rejects
 // non-directories and symlinks without chmodding existing paths. Unix requires
-// mode 0700 owned by the current user (privateFallbackDir); Windows relies on
+// mode 0700 owned by the current user (fs.PrivateFallbackDir); Windows relies on
 // the temp directory ACL.
 func ensureFallbackDir() (string, error) {
 	dir := fallbackAttemptDir()
@@ -1312,10 +1312,10 @@ func ratesCachePath() (string, error) {
 	return filepath.Join(home, ".wtm", "rates.json"), nil
 }
 
-// parseCatalogFile reads through readFileLimited: the cap stops a corrupt or
+// parseCatalogFile reads through fs.ReadFileLimited: the cap stops a corrupt or
 // hostile file from exhausting memory, and the guarded open refuses a FIFO,
 // device or directory before reading, so a hostile cache path cannot hang
-// status. openNoBlock still shares delete, so the Windows atomic replace
+// status. fs.OpenNoBlock still shares delete, so the Windows atomic replace
 // (open_windows.go, rename_windows.go) keeps working.
 func parseCatalogFile(path string, warn warnSink) (catalog, error) {
 	data, err := fs.ReadFileLimited(path, ratesMaxBytes)

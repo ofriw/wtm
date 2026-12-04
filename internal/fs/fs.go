@@ -189,7 +189,7 @@ var ErrNotRegularFile = errors.New("not a regular file")
 // OpenRegularFile opens path and refuses a non-regular target. The type check
 // runs on the opened handle, never on the path: a path Stat leaves a window where
 // the target can become a FIFO, and a blocking open then hangs status. The open
-// itself is non-blocking (openNoBlock) so a FIFO handle can be inspected and
+// itself is non-blocking (OpenNoBlock) so a FIFO handle can be inspected and
 // refused. A symlink still works because the handle resolves it.
 func OpenRegularFile(path string) (*os.File, error) {
 	f, err := OpenNoBlock(path)

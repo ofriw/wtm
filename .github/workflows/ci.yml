@@ -73,7 +73,7 @@ jobs:
         env:
           WTM_REQUIRE_RACE: "1"
         run: go test -race -count=1 ./...
-      - name: go test -run 'TestFileBirthTime|TestWorktreeCreated' (required btime)
+      - name: go test -run btime proofs (TestFileBirthTime in internal/fs; root composition)
         # APFS records birth times; some Linux mounts do not, so require the
         # positive assertion only where the filesystem supports it. The root
         # creation proofs run under the same flag: AGE through the full
@@ -91,11 +91,11 @@ jobs:
           for t in TestFileBirthTime; do
             go test -list "^${t}$" ./internal/fs | grep -qx "${t}" || { echo "btime guard: ${t} missing" >&2; exit 1; }
           done
-          for t in TestWorktreeCreated TestWorktreeCreatedIgnoresGitMtime; do
+          for t in TestWorktreeCreated; do
             go test -list "^${t}$" . | grep -qx "${t}" || { echo "btime guard: ${t} missing" >&2; exit 1; }
           done
           go test -count=1 -run '^TestFileBirthTime$' ./internal/fs
-          go test -count=1 -run '^(TestWorktreeCreated|TestWorktreeCreatedIgnoresGitMtime)$' .
+          go test -count=1 -run 'TestWorktreeCreated' .
 
   # Tier 2: container golden filesystem diff, authoritative for integration.
   # Native arm64 (not QEMU) keeps this fast.

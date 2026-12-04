@@ -476,7 +476,7 @@ func verifyAttachStart(root, branch, start string) error {
 }
 
 // occupiedErr names the blocking worktree and a repair the tool itself allows.
-// canonical() gives one spelling: git emits forward slashes on Windows and may
+// fs.Canonical gives one spelling: git emits forward slashes on Windows and may
 // report 8.3 aliases, while every other wtm path is canonical.
 func occupiedErr(branch string, w git.Worktree) error {
 	path := fs.Canonical(w.Path)
