@@ -347,7 +347,7 @@ func TestWorktreeAddThenRemove(t *testing.T) {
 	}
 }
 
-// worktreeDirty must mirror git's removal predicate: ignored files do not block
+// WorktreeDirty must mirror git's removal predicate: ignored files do not block
 // `worktree remove`, non-ignored untracked files do.
 func TestWorktreeDirty(t *testing.T) {
 	repo := testutil.InitRepo(t, "main")

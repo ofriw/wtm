@@ -19,7 +19,7 @@ import (
 
 // control_file_unix_test.go — the hostile-file cases: a FIFO or a symlink to a
 // FIFO must never hang a control-file reader. The type check runs on the opened
-// handle (fs.go openRegularFile), so refusal happens without blocking and
+// handle (fs.OpenRegularFile), so refusal happens without blocking and
 // without a window where the path can be swapped.
 
 func mkfifo(t *testing.T, path string) {
@@ -36,7 +36,7 @@ func assertRefusedQuickly(t *testing.T, read func() error) {
 	select {
 	case err := <-done:
 		if !errors.Is(err, fs.ErrNotRegularFile) {
-			t.Fatalf("read = %v, want errNotRegularFile", err)
+			t.Fatalf("read = %v, want ErrNotRegularFile", err)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("guarded read blocked on a FIFO")
@@ -187,7 +187,7 @@ func TestReadControlFileCapsSymlinkTarget(t *testing.T) {
 	}
 	_, err := fs.ReadControlFile(link)
 	if !errors.Is(err, fs.ErrFileTooLarge) {
-		t.Fatalf("oversized symlink target = %v, want errFileTooLarge", err)
+		t.Fatalf("oversized symlink target = %v, want ErrFileTooLarge", err)
 	}
 }
 
@@ -238,7 +238,7 @@ func TestControlStoresRejectOversizedFile(t *testing.T) {
 			path := filepath.Join(wtmHome(t), tc.file)
 			testutil.WriteFile(t, path, strings.Repeat("a", fs.MaxControlFileBytes+1), 0o600)
 			if err := tc.read(); !errors.Is(err, fs.ErrFileTooLarge) {
-				t.Fatalf("%s = %v, want errFileTooLarge", tc.file, err)
+				t.Fatalf("%s = %v, want ErrFileTooLarge", tc.file, err)
 			}
 		})
 	}

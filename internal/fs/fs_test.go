@@ -136,7 +136,7 @@ func TestWriteJSONConcurrentReadersNeverTruncated(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		accepted[i] = string(append(b, '\n')) // writeJSON's exact encoding
+		accepted[i] = string(append(b, '\n')) // WriteJSON's exact encoding
 	}
 	if err := WriteJSON(path, docs[0]); err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestWriteJSONConcurrentReadersNeverTruncated(t *testing.T) {
 
 // exerciseAtomicReadWrite races one reader against every writer. payloads holds
 // each writer's acceptable output; write emits writer i's payload. The writer is
-// a parameter so a boundary (e.g. writeJSON) can pin its own atomicity.
+// a parameter so a boundary (e.g. WriteJSON) can pin its own atomicity.
 func exerciseAtomicReadWrite(t *testing.T, path string, payloads []string, write func(path string, i int) error) {
 	t.Helper()
 	stop, ready := make(chan struct{}), make(chan struct{})

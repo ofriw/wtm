@@ -105,7 +105,7 @@ func TestWriteJSONContract(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "out.json")
 	in := map[string]any{"known": 1, "extra": "x"}
 	if err := fs.WriteJSON(p, in); err != nil {
-		t.Fatalf("writeJSON: %v", err)
+		t.Fatalf("fs.WriteJSON: %v", err)
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
@@ -134,7 +134,7 @@ func TestWriteJSONPreservesExistingMode(t *testing.T) {
 	testutil.WriteFile(t, p, "{}\n", 0o600)
 	testutil.ChmodTest(t, p, 0o600)
 	if err := fs.WriteJSON(p, map[string]any{"token": "x"}); err != nil {
-		t.Fatalf("writeJSON: %v", err)
+		t.Fatalf("fs.WriteJSON: %v", err)
 	}
 	testutil.FsAssertMode(t, p, 0o600)
 	testutil.AssertAtomicDirectory(t, dir, filepath.Base(p), false)
@@ -164,7 +164,7 @@ func TestExists(t *testing.T) {
 }
 
 // TestWriteJSONStatFailureReturnsError pins the privacy boundary: when the
-// existing mode cannot be read, writeJSON must fail instead of defaulting to
+// existing mode cannot be read, fs.WriteJSON must fail instead of defaulting to
 // 0644 and widening a private file. A self-referential link makes stat fail
 // with a cause other than "missing", which a plain existence check hides.
 func TestWriteJSONStatFailureReturnsError(t *testing.T) {
@@ -177,7 +177,7 @@ func TestWriteJSONStatFailureReturnsError(t *testing.T) {
 		t.Skipf("symlink unavailable: %v", err)
 	}
 	if err := fs.WriteJSON(p, map[string]any{"token": "x"}); err == nil {
-		t.Fatal("writeJSON must surface the stat failure instead of defaulting to 0644")
+		t.Fatal("fs.WriteJSON must surface the stat failure instead of defaulting to 0644")
 	}
 	info, err := os.Lstat(p)
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {

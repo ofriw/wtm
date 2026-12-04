@@ -35,7 +35,7 @@ func TestReadUsageFIFODoesNotBlock(t *testing.T) {
 		t.Fatal("readUsage succeeded on a FIFO, want an error")
 	}
 	if !errors.Is(err, fs.ErrNotRegularFile) {
-		t.Fatalf("readUsage err = %v, want errNotRegularFile", err)
+		t.Fatalf("readUsage err = %v, want ErrNotRegularFile", err)
 	}
 	if _, serr := os.Lstat(fifo); serr != nil {
 		t.Fatalf("fixture FIFO disappeared: %v", serr)

@@ -73,7 +73,7 @@ func mustIndexSessions(t *testing.T) sessionIndex {
 	return idx
 }
 
-// idxContains reports whether idx maps canonical(wt) to a ref holding p.
+// idxContains reports whether idx maps fs.Canonical(wt) to a ref holding p.
 func idxContains(idx sessionIndex, wt, p string) bool {
 	for _, r := range idx[fs.Canonical(wt)] {
 		if r.path == p {

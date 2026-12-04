@@ -12,8 +12,6 @@ import (
 	"runtime"
 )
 
-// fs.go — the only file with filesystem helpers.
-
 // Exists reports whether p exists: stat succeeds. False means missing or
 // unreadable; the two are deliberately not distinguished.
 func Exists(p string) bool {

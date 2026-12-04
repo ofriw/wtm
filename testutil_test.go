@@ -77,7 +77,7 @@ func gitWorktrees(t *testing.T, repo string) string {
 }
 
 // worktreeListed reports whether git's listing holds wt, and returns the
-// listing for failure messages. canonical(wt) resolves Windows 8.3 aliases
+// listing for failure messages. fs.Canonical(wt) resolves Windows 8.3 aliases
 // (RUNNER~1) and casing, so a caller may pass any spelling of an existing path;
 // git itself always emits the long canonical form.
 func worktreeListed(t *testing.T, repo, wt string) (bool, string) {

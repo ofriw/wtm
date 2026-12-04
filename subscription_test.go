@@ -1166,7 +1166,7 @@ func TestClaudeAccountOversizedWarns(t *testing.T) {
 	}
 	subs := loadSubscriptions(true)
 	if subs.claude || !errors.Is(subs.claudeErr, fs.ErrFileTooLarge) {
-		t.Fatalf("proof = %v, err = %v; want no proof and errFileTooLarge", subs.claude, subs.claudeErr)
+		t.Fatalf("proof = %v, err = %v; want no proof and ErrFileTooLarge", subs.claude, subs.claudeErr)
 	}
 	dir, idx := claudeWorktreeDir(t)
 	ratesPath := filepath.Join(t.TempDir(), "rates.json")
