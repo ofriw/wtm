@@ -15,18 +15,20 @@ import (
 
 // importRule pins a leaf directory to its allowed non-stdlib imports.
 type importRule struct {
-	dir        string
-	exceptions []string // extra allowed import paths (exact; subpackages only for golang.org/x/sys)
+	dir            string
+	exceptions     []string // extra allowed import paths for production files (exact; subpackages only for golang.org/x/sys)
+	testExceptions []string // extra allowed import paths for test files only
 }
 
 // importGraphRules pins the leaf-package allowlist: each leaf may import only
-// the standard library plus its documented exceptions below. Any other
-// internal or third-party import breaks the boundary. Focused guard for the
-// phase-2 leaves; the full import-graph guard lands in #19.
+// the standard library plus its documented exceptions below; test files may
+// additionally import each rule's testExceptions. Any other internal or
+// third-party import breaks the boundary. Focused guard for the phase-2
+// leaves; the full import-graph guard lands in #19.
 var importGraphRules = []importRule{
-	{"internal/fs", []string{"golang.org/x/sys"}},
-	{"internal/git", []string{"wtm/internal/fs"}},
-	{"internal/testutil", nil},
+	{"internal/fs", []string{"golang.org/x/sys"}, []string{"wtm/internal/testutil"}},
+	{"internal/git", []string{"wtm/internal/fs"}, []string{"wtm/internal/testutil"}},
+	{"internal/testutil", nil, nil},
 }
 
 // modulePath is this module's import prefix, read from go.mod so a rename of
@@ -67,8 +69,9 @@ func stdlibImport(p string) bool {
 	return stdlibPkgs()[p]
 }
 
-// leafImportAllowed reports whether leaf dir d may import p.
-func leafImportAllowed(d, p string) bool {
+// leafImportAllowed reports whether leaf dir d may import p. Test files may
+// additionally use the rule's testExceptions; production files may not.
+func leafImportAllowed(d, p string, isTest bool) bool {
 	if stdlibImport(p) {
 		return true
 	}
@@ -79,6 +82,13 @@ func leafImportAllowed(d, p string) bool {
 				// exception (here wtm/internal/fs) must match exactly.
 				if p == e || (strings.HasPrefix(e, "golang.org/x/sys") && strings.HasPrefix(p, e+"/")) {
 					return true
+				}
+			}
+			if isTest {
+				for _, e := range rule.testExceptions {
+					if p == e {
+						return true
+					}
 				}
 			}
 		}
@@ -95,9 +105,10 @@ func importPath(literal string) (string, error) {
 	return strconv.Unquote(literal)
 }
 
-// checkLeafImports parses non-test Go files under rule.dir and returns a message
-// per import outside the allowlist (or per malformed literal). Callers decide
-// how to report them.
+// checkLeafImports parses Go files under rule.dir and returns a message per
+// import outside the allowlist (or per malformed literal): production files
+// against exceptions, test files against exceptions plus testExceptions.
+// Callers decide how to report them.
 func checkLeafImports(t *testing.T, rule importRule) []string {
 	t.Helper()
 	var bad []string
@@ -106,9 +117,10 @@ func checkLeafImports(t *testing.T, rule importRule) []string {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if d.IsDir() || !strings.HasSuffix(path, ".go") {
 			return nil
 		}
+		isTest := strings.HasSuffix(path, "_test.go")
 		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
 		if err != nil {
 			return fmt.Errorf("parse %s: %w", path, err)
@@ -119,7 +131,7 @@ func checkLeafImports(t *testing.T, rule importRule) []string {
 				bad = append(bad, fmt.Sprintf("%s: malformed import literal %s: %v", path, imp.Path.Value, err))
 				continue
 			}
-			if !leafImportAllowed(rule.dir, name) {
+			if !leafImportAllowed(rule.dir, name, isTest) {
 				bad = append(bad, fmt.Sprintf("%s imports %s, not allowed for %s", path, name, rule.dir))
 			}
 		}
@@ -156,6 +168,21 @@ func TestImportGraphGuardRejectsForbiddenLiterals(t *testing.T) {
 	}
 }
 
+// TestImportGraphGuardWalksTestFiles pins that the guard checks _test.go files
+// too: a test file importing a package outside the rule's testExceptions must
+// fail.
+func TestImportGraphGuardWalksTestFiles(t *testing.T) {
+	dir := t.TempDir()
+	body := "package leaf\nimport \"wtm/internal/testutil\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "leaf_test.go"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	violations := checkLeafImports(t, importRule{dir: dir})
+	if len(violations) != 1 {
+		t.Fatalf("guard reported %d violations, want 1 for test-file import: %v", len(violations), violations)
+	}
+}
+
 // TestImportGraphGuardRejectsNonStdlibDotless pins that stdlib classification
 // comes from the toolchain, not a dot heuristic: cgo's C and a bare internal
 // segment are not stdlib, while real std packages still are.
@@ -175,13 +202,13 @@ func TestImportGraphGuardRejectsNonStdlibDotless(t *testing.T) {
 // TestImportGraphGuardFsExceptionIsExact pins that golang.org/x/sys keeps
 // subpackage access while wtm/internal/fs does not.
 func TestImportGraphGuardFsExceptionIsExact(t *testing.T) {
-	if !leafImportAllowed("internal/git", "wtm/internal/fs") {
+	if !leafImportAllowed("internal/git", "wtm/internal/fs", false) {
 		t.Error("exact wtm/internal/fs must be allowed for internal/git")
 	}
-	if leafImportAllowed("internal/git", "wtm/internal/fs/sub") {
+	if leafImportAllowed("internal/git", "wtm/internal/fs/sub", false) {
 		t.Error("subpackage wtm/internal/fs/sub must be rejected for internal/git")
 	}
-	if !leafImportAllowed("internal/fs", "golang.org/x/sys/unix") {
+	if !leafImportAllowed("internal/fs", "golang.org/x/sys/unix", false) {
 		t.Error("x/sys subpackage must be allowed for internal/fs")
 	}
 }
