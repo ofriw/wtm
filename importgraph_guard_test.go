@@ -24,6 +24,7 @@ type importRule struct {
 var importGraphRules = []importRule{
 	{"internal/fs", []string{"golang.org/x/sys"}},
 	{"internal/git", []string{"wtm/internal/fs"}},
+	{"internal/testutil", nil},
 }
 
 // moduleRoot is this module's import prefix; paths under it are internal and
