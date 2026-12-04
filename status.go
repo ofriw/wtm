@@ -142,7 +142,7 @@ func (ws *workspace) loadCatalog(p *progress, hasClaude bool, now time.Time) cat
 }
 
 // usageResult carries one worker's outcome, so warnings emit from the parent in
-// worktree order after the join (a worker must not write stderr; parallel.go).
+// worktree order after the join (a worker must not write stderr; internal/fs/parallel.go).
 type usageResult struct {
 	usage    *worktreeUsage
 	err      error
@@ -166,7 +166,7 @@ func (ws *workspace) parseUsage(cat catalog, subs subscriptions, now time.Time, 
 }
 
 // usageResultFor prices one worktree. A worker never writes stderr
-// (parallel.go), so warnings travel in the result and the parent emits them
+// (internal/fs/parallel.go), so warnings travel in the result and the parent emits them
 // after the join.
 func (ws *workspace) usageResultFor(i int, cat catalog, subs subscriptions, now time.Time, p *progress, parts worktreePartitions, budget *usageBudget) usageResult {
 	if err := p.abort(); err != nil {

@@ -213,8 +213,8 @@ func TestCmdConfigSetPreservesUnknownKey(t *testing.T) {
 
 // TestCmdConfigSetConcurrentWriters pins that the settings write path survives
 // concurrent mutations: every writer succeeds and the file ends as one valid
-// document. The never-truncated property itself belongs to writeFileAtomic,
-// which settings now shares with the temp registry (see fs_test.go); this test
+// document. The never-truncated property itself belongs to fs.WriteFileAtomic,
+// which settings now shares with the temp registry (see internal/fs/fs_test.go); this test
 // only guards the wiring, so a settings write that regressed to a direct
 // os.WriteFile cannot pass silently.
 func TestCmdConfigSetConcurrentWriters(t *testing.T) {

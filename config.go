@@ -82,7 +82,7 @@ func decodeSettings(data []byte, p string) (settings, error) {
 
 // loadSettings reads settings.json. The guarded read (fs.ReadControlFile) lets a
 // concurrent `config set` atomically replace the file; its handle shares delete
-// on Windows (open_windows.go), and POSIX rename preserves open handles.
+// on Windows (internal/fs/open_windows.go), and POSIX rename preserves open handles.
 func loadSettings() (settings, string, error) {
 	p, err := settingsPath()
 	if err != nil {

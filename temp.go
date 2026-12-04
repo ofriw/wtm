@@ -124,7 +124,7 @@ func compactWindow(d time.Duration) string {
 
 // readTempStoreUnlocked reads the registry through fs.ReadControlFile, whose
 // handle shares delete so a concurrent mutation can atomically replace the
-// file (fs.go). It is called by both unlocked readers and mutations holding
+// file (internal/fs/fs.go). It is called by both unlocked readers and mutations holding
 // the registry lock. Missing files are empty stores; malformed files remain
 // explicit errors.
 func readTempStoreUnlocked() (tempStore, error) {

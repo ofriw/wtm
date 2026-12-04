@@ -1316,7 +1316,7 @@ func ratesCachePath() (string, error) {
 // hostile file from exhausting memory, and the guarded open refuses a FIFO,
 // device or directory before reading, so a hostile cache path cannot hang
 // status. fs.OpenNoBlock still shares delete, so the Windows atomic replace
-// (open_windows.go, rename_windows.go) keeps working.
+// (internal/fs/open_windows.go, internal/fs/rename_windows.go) keeps working.
 func parseCatalogFile(path string, warn warnSink) (catalog, error) {
 	data, err := fs.ReadFileLimited(path, ratesMaxBytes)
 	if errors.Is(err, fs.ErrFileTooLarge) {

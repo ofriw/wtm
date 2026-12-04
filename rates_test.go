@@ -721,7 +721,7 @@ func assertPersistedCatalog(t *testing.T, path string) {
 	assertNoRatesTempLeak(t, path)
 }
 
-// assertNoRatesTempLeak pins that writeFileAtomic left no sibling temp file.
+// assertNoRatesTempLeak pins that fs.WriteFileAtomic left no sibling temp file.
 // Other entries (e.g. the .attempt marker) are legitimate, so this must not
 // require an otherwise empty directory.
 func assertNoRatesTempLeak(t *testing.T, path string) {

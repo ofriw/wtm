@@ -178,7 +178,7 @@ type claudeAccount struct {
 const claudeAccountMaxBytes = 64 << 20
 
 // readClaudeAccount decodes only the top-level facts, streaming past the history
-// fields instead of buffering the whole file the way readJSON would.
+// fields instead of buffering the whole file the way fs.ReadJSON would.
 func readClaudeAccount(path string) (*claudeAccount, error) {
 	f, err := fs.OpenRegularFile(path)
 	if err != nil {
@@ -551,7 +551,7 @@ func warnParentScopeDisabled(s subscriptions, p *progress) {
 // The returned value is independent: it replaces value fields only and never
 // writes the shared snapshot. status parses worktrees in a pool, so the caller
 // emits the returned warnings after the join instead of a worker writing
-// stderr itself (see parallel.go's contract).
+// stderr itself (see internal/fs/parallel.go's contract).
 func (s subscriptions) forWorktree(root string) (subscriptions, []error) {
 	if !s.claude {
 		return s, nil

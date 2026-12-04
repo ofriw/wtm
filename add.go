@@ -195,7 +195,7 @@ func seedable(w git.Worktree, target string) bool {
 }
 
 // defaultBranchWorktree returns the first usable worktree that has branch
-// checked out. Entries arrive primary-first, then linked by path (git.go), so
+// checked out. Entries arrive primary-first, then linked by path (internal/git/git.go), so
 // the primary wins; otherwise the lowest path wins.
 func defaultBranchWorktree(wts []git.Worktree, branch, target string) (git.Worktree, bool) {
 	for _, w := range wts {

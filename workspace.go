@@ -246,7 +246,7 @@ func discoverInputs(root string, p *progress, sessions sessionDiscovery) (discov
 }
 
 // discoveryResult is one worker's outcome for a shared discovery source, so the
-// batch runs on the one pool (parallel.go) instead of a hand-rolled WaitGroup.
+// batch runs on the one pool (internal/fs/parallel.go) instead of a hand-rolled WaitGroup.
 type discoveryResult struct {
 	raw     []git.Worktree
 	idx     sessionIndex
