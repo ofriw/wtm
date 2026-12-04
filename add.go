@@ -346,7 +346,7 @@ func rollbackAdd(root, path, branch string, attached bool, seedErr error) error 
 
 func reportAddResult(g *globals, res addResult, ttl time.Duration) error {
 	if g.json {
-		return fs.PrintJSON(res)
+		return printJSON(res)
 	}
 	origin := "local"
 	if strings.HasPrefix(res.Base, "refs/remotes/") {

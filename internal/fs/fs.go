@@ -348,10 +348,3 @@ func FileModeOrDefault(path string) (os.FileMode, error) {
 	}
 	return 0, err
 }
-
-// PrintJSON writes indented JSON to stdout (machine output contract).
-func PrintJSON(v any) error {
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
-}

@@ -2,8 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"time"
-	"wtm/internal/fs"
 )
 
 // status_json.go — the status machine contract: the JSON shape, its optional
@@ -113,13 +113,20 @@ func listCostJSON(p costPair) *optCost {
 	return &optCost{v: p.list.jsonValue()}
 }
 
+// printJSON writes indented JSON to stdout (machine output contract).
+func printJSON(v any) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
 func printStatusJSON(wts []worktree, now time.Time, ttl time.Duration, current string) error {
 	active := activeCapabilities(wts)
 	out := make([]jsonWorktree, 0, len(wts))
 	for _, w := range wts {
 		out = append(out, jsonWorktreeFrom(w, now, ttl, active, current))
 	}
-	return fs.PrintJSON(out)
+	return printJSON(out)
 }
 
 // jsonWorktreeFrom projects one worktree into the machine contract.

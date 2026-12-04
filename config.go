@@ -182,7 +182,7 @@ func cmdConfigGet(g *globals) error {
 		return err
 	}
 	if g.json {
-		return fs.PrintJSON(struct {
+		return printJSON(struct {
 			Path      string `json:"path"`
 			UnusedTTL string `json:"unusedTTL"`
 		}{p, s.UnusedTTL})

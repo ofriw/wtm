@@ -865,7 +865,7 @@ func printGCHuman(res gcResult) {
 
 func gcReport(g *globals, res gcResult) error {
 	if g.json {
-		return fs.PrintJSON(res)
+		return printJSON(res)
 	}
 	if len(res.Removed) == 0 && len(res.Failed) == 0 && len(res.Skipped) == 0 && len(res.RemoteDeleted) == 0 && len(res.DeletedBranches) == 0 && res.DeletedBranch == "" {
 		fmt.Println("nothing to do")
