@@ -12,22 +12,10 @@ import (
 
 // git.go — the only file that shells out to git.
 
-// Pinned parser sample (git 2.50 `worktree list --porcelain`): records are
-// separated by blank lines, fields by a single space. The main worktree is
-// listed first (worktree-list docs), linked worktrees follow path-sorted.
-//
-//	worktree /repo/main
-//	HEAD 0123456789012345678901234567890123456789
-//	branch refs/heads/main
-//
-//	worktree /repo/detached
-//	HEAD 0123456789012345678901234567890123456789
-//	detached
-//
-//	worktree /repo/locked
-//	HEAD 0123456789012345678901234567890123456789
-//	branch refs/heads/locked
-//	locked user reason
+// Worktree is one record from `git worktree list --porcelain`: the checkout
+// path, its resolved HEAD commit, the branch it has checked out ("" when
+// detached or bare), and whether it is bare, locked, prunable, or the main
+// worktree (listed first).
 type Worktree struct {
 	Path     string
 	HEAD     string // resolved commit; keys start-point matching in add.go
@@ -76,7 +64,10 @@ func parsePorcelainLine(line string, cur **Worktree, out *[]Worktree) {
 	applyPorcelainField(*cur, key, val)
 }
 
-// parseWorktrees is pure so the porcelain format lives here once.
+// parseWorktrees parses `git worktree list --porcelain` output: records are
+// separated by blank lines and fields by a single space; the main worktree is
+// listed first, linked worktrees follow path-sorted. Pure so the format lives
+// here once.
 func parseWorktrees(porcelain string) []Worktree {
 	var out []Worktree
 	var cur *Worktree
@@ -92,7 +83,7 @@ func parseWorktrees(porcelain string) []Worktree {
 	return out
 }
 
-// Git runs a git command in dir and returns trimmed stdout.
+// Run runs a git command in dir and returns trimmed stdout.
 func Run(dir string, args ...string) (string, error) {
 	cmd := fs.ChildCommand("git", args...)
 	cmd.Dir = dir
@@ -224,6 +215,8 @@ func WorktreeRepair(repoDir string) error {
 	return err
 }
 
+// WorktreePrune clears stale administrative metadata for worktrees whose
+// directories are gone, like `git worktree prune`.
 func WorktreePrune(repoDir string) error {
 	_, err := Run(repoDir, "worktree", "prune")
 	return err
