@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
@@ -87,9 +89,9 @@ func TestCloneDir(t *testing.T) {
 	if err := fs.CloneDir(src, dst); err != nil {
 		t.Fatalf("cloneDir: %v", err)
 	}
-	want := testutil.FsWalkFiles(t, src)
-	testutil.FsDropExcluded(want)
-	if got := testutil.FsWalkFiles(t, dst); !reflect.DeepEqual(got, want) {
+	want := fsWalkFiles(t, src)
+	fsDropExcluded(want)
+	if got := fsWalkFiles(t, dst); !reflect.DeepEqual(got, want) {
 		t.Fatalf("clone tree = %#v, want %#v", got, want)
 	}
 	for _, rel := range testutil.FsExcludedRels() {
@@ -182,4 +184,51 @@ func TestWriteJSONStatFailureReturnsError(t *testing.T) {
 		t.Fatalf("private path was replaced: info=%v err=%v", info, err)
 	}
 	testutil.AssertAtomicDirectory(t, dir, filepath.Base(p), false)
+}
+
+func fsWalkFiles(t *testing.T, root string) map[string]string {
+	t.Helper()
+	m := map[string]string{}
+	err := filepath.WalkDir(root, func(p string, d iofs.DirEntry, err error) error {
+		if err != nil || p == root {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		switch {
+		case d.Type()&iofs.ModeSymlink != 0:
+			target, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			m[rel] = "link:" + target
+		case d.IsDir():
+			m[rel] = "dir"
+		default:
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			m[rel] = string(b)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func fsDropExcluded(m map[string]string) {
+	for k := range m {
+		for _, seg := range strings.Split(k, "/") {
+			if seg == "daemon.log" || seg == "watchman" || seg == ".watchman" {
+				delete(m, k)
+				break
+			}
+		}
+	}
 }

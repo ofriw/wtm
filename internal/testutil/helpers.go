@@ -7,7 +7,6 @@ package testutil
 
 import (
 	"bytes"
-	iofs "io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,55 +80,6 @@ func FsWriteTree(t *testing.T, root string) {
 // FsExcludedRels lists the entries copy/clone must never carry over.
 func FsExcludedRels() []string {
 	return []string{"daemon.log", "sub/daemon.log", "watchman", "sub/watchman", ".watchman", "sub/.watchman"}
-}
-
-// FsWalkFiles snapshots a tree as rel-path -> content, "dir" or "link:<target>".
-func FsWalkFiles(t *testing.T, root string) map[string]string {
-	t.Helper()
-	m := map[string]string{}
-	err := filepath.WalkDir(root, func(p string, d iofs.DirEntry, err error) error {
-		if err != nil || p == root {
-			return err
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		switch {
-		case d.Type()&iofs.ModeSymlink != 0:
-			target, err := os.Readlink(p)
-			if err != nil {
-				return err
-			}
-			m[rel] = "link:" + target
-		case d.IsDir():
-			m[rel] = "dir"
-		default:
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			m[rel] = string(b)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return m
-}
-
-// FsDropExcluded removes the entries copy/clone must never carry over.
-func FsDropExcluded(m map[string]string) {
-	for k := range m {
-		for _, seg := range strings.Split(k, "/") {
-			if seg == "daemon.log" || seg == "watchman" || seg == ".watchman" {
-				delete(m, k)
-				break
-			}
-		}
-	}
 }
 
 // MustSymlink creates link pointing at target, skipping when the host cannot
