@@ -164,9 +164,6 @@ func copyTreeEntry(src, dst, p string, d fs.DirEntry) error {
 	return CopyFile(p, target)
 }
 
-// copyTree mirrors a tree. Live daemon sidecars never cross over: a copied
-// watchman state or daemon.log would point at the wrong root or lie about a
-// running daemon.
 func copyTree(src, dst string) error {
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
