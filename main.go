@@ -2,9 +2,9 @@
 //
 // This package is the root entry point; module boundaries live in internal/
 // (currently internal/fs, internal/git, internal/testutil). The container
-// FS-diff harness under test/ is authoritative for
-// integration, while Go unit tests pin the pure contracts (inventory, JSON
-// schema, width policy). Files left at the root are transient scaffolding that
+// FS-diff harness under test/ is authoritative for integration, while Go unit
+// tests pin the pure contracts (inventory, JSON schema, width policy). No
+// interfaces. Files left at the root are transient scaffolding that
 // shrinks as later restructure phases move them into internal/.
 package main
 
