@@ -88,11 +88,10 @@ jobs:
           # matches, so a -z check never fires. Check each test by exact name:
           # a rename retires the btime proof loudly instead of silently. The
           # primitive lives in internal/fs; the composition stays in root.
-          for t in TestFileBirthTime; do
-            go test -list "^${t}$" ./internal/fs | grep -qx "${t}" || { echo "btime guard: ${t} missing" >&2; exit 1; }
-          done
-          for t in TestWorktreeCreated; do
-            go test -list "^${t}$" . | grep -qx "${t}" || { echo "btime guard: ${t} missing" >&2; exit 1; }
+          for pair in ./internal/fs:TestFileBirthTime .:TestWorktreeCreated; do
+            pkg=${pair%%:*}
+            t=${pair##*:}
+            go test -list "^${t}$" "${pkg}" | grep -qx "${t}" || { echo "btime guard: ${t} missing in ${pkg}" >&2; exit 1; }
           done
           go test -count=1 -run '^TestFileBirthTime$' ./internal/fs
           go test -count=1 -run 'TestWorktreeCreated' .
