@@ -12,6 +12,23 @@ import (
 
 // git.go — the only file that shells out to git.
 
+// Pinned parser sample (git 2.50 `worktree list --porcelain`): records are
+// separated by blank lines, fields by a single space. The main worktree is
+// listed first (worktree-list docs), linked worktrees follow path-sorted.
+//
+//	worktree /repo/main
+//	HEAD 0123456789012345678901234567890123456789
+//	branch refs/heads/main
+//
+//	worktree /repo/detached
+//	HEAD 0123456789012345678901234567890123456789
+//	detached
+//
+//	worktree /repo/locked
+//	HEAD 0123456789012345678901234567890123456789
+//	branch refs/heads/locked
+//	locked user reason
+
 // Worktree is one record from `git worktree list --porcelain`: the checkout
 // path, its resolved HEAD commit, the branch it has checked out ("" when
 // detached or bare), and whether it is bare, locked, prunable, or the main
