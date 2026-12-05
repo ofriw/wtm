@@ -35,7 +35,7 @@ func TestWriteFileAtomicSuccess(t *testing.T) {
 		t.Fatalf("content = %q, want %q", got, data)
 	}
 
-	testutil.FsAssertMode(t, path, 0o600)
+	FsAssertMode(t, path, 0o600)
 }
 
 func TestWriteFileAtomicCreatesParentDirectories(t *testing.T) {
@@ -64,7 +64,7 @@ func TestWriteFileAtomicCleansUpTempFileOnRenameFailure(t *testing.T) {
 		t.Fatal("expected write failure")
 	}
 
-	testutil.AssertAtomicDirectory(t, dir, filepath.Base(blocker), true)
+	AssertAtomicDirectory(t, dir, filepath.Base(blocker), true)
 }
 
 func TestWriteFileAtomicOverwritesExisting(t *testing.T) {
@@ -87,7 +87,7 @@ func TestWriteFileAtomicOverwritesExisting(t *testing.T) {
 		t.Fatalf("content = %q, want %q", got, "new")
 	}
 
-	testutil.FsAssertMode(t, path, 0o600)
+	FsAssertMode(t, path, 0o600)
 }
 
 // TestReadControlFileReturnsContents pins the primitive contract every store reader relies on:
@@ -122,7 +122,7 @@ func TestWriteFileAtomicConcurrentWriters(t *testing.T) {
 	exerciseAtomicReadWrite(t, path, payloads, func(path string, i int) error {
 		return WriteFileAtomic(path, []byte(payloads[i]), 0o600)
 	})
-	testutil.AssertAtomicDirectory(t, dir, filepath.Base(path), false)
+	AssertAtomicDirectory(t, dir, filepath.Base(path), false)
 }
 
 func TestWriteJSONConcurrentReadersNeverTruncated(t *testing.T) {
@@ -144,7 +144,7 @@ func TestWriteJSONConcurrentReadersNeverTruncated(t *testing.T) {
 	exerciseAtomicReadWrite(t, path, accepted, func(path string, i int) error {
 		return WriteJSON(path, docs[i])
 	})
-	testutil.AssertAtomicDirectory(t, dir, filepath.Base(path), false)
+	AssertAtomicDirectory(t, dir, filepath.Base(path), false)
 }
 
 // exerciseAtomicReadWrite races one reader against every writer. payloads holds
@@ -261,7 +261,7 @@ func TestWithFileLockCreatesParentDirectories(t *testing.T) {
 		t.Fatal("lock file not created")
 	}
 
-	testutil.FsAssertMode(t, lockPath, 0o600)
+	FsAssertMode(t, lockPath, 0o600)
 }
 
 func TestWithFileLockSerializesCallbacks(t *testing.T) {

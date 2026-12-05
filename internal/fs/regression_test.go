@@ -62,7 +62,7 @@ func TestCanonical(t *testing.T) {
 func TestCopyFile(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "src.txt")
 	testutil.WriteFile(t, src, "hello", 0o600)
-	testutil.ChmodTest(t, src, 0o600)
+	ChmodTest(t, src, 0o600)
 
 	dst := filepath.Join(t.TempDir(), "dst.txt")
 	if err := CopyFile(src, dst); err != nil {
@@ -71,7 +71,7 @@ func TestCopyFile(t *testing.T) {
 	if b, _ := os.ReadFile(dst); string(b) != "hello" {
 		t.Fatalf("content = %q, want hello", b)
 	}
-	testutil.FsAssertMode(t, dst, 0o600)
+	FsAssertMode(t, dst, 0o600)
 
 	testutil.WriteFile(t, dst, "old", 0o644)
 	if err := CopyFile(src, dst); err != nil {
@@ -84,7 +84,7 @@ func TestCopyFile(t *testing.T) {
 
 func TestCloneDir(t *testing.T) {
 	src := t.TempDir()
-	testutil.FsWriteTree(t, src)
+	FsWriteTree(t, src)
 	dst := filepath.Join(t.TempDir(), "clone")
 	if err := CloneDir(src, dst); err != nil {
 		t.Fatalf("cloneDir: %v", err)
@@ -94,7 +94,7 @@ func TestCloneDir(t *testing.T) {
 	if got := fsWalkFiles(t, dst); !reflect.DeepEqual(got, want) {
 		t.Fatalf("clone tree = %#v, want %#v", got, want)
 	}
-	for _, rel := range testutil.FsExcludedRels() {
+	for _, rel := range FsExcludedRels() {
 		if Exists(filepath.Join(dst, filepath.FromSlash(rel))) {
 			t.Fatalf("clone kept excluded %s", rel)
 		}
@@ -117,7 +117,7 @@ func TestWriteJSONContract(t *testing.T) {
 	if !bytes.Contains(b, []byte("\n  \"known\"")) || bytes.Contains(b, []byte("\t")) {
 		t.Fatalf("must use 2-space indent, got %q", b)
 	}
-	testutil.FsAssertMode(t, p, 0o644)
+	FsAssertMode(t, p, 0o644)
 
 	var out map[string]json.RawMessage
 	if err := ReadJSON(p, &out); err != nil {
@@ -132,12 +132,12 @@ func TestWriteJSONPreservesExistingMode(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "secret.json")
 	testutil.WriteFile(t, p, "{}\n", 0o600)
-	testutil.ChmodTest(t, p, 0o600)
+	ChmodTest(t, p, 0o600)
 	if err := WriteJSON(p, map[string]any{"token": "x"}); err != nil {
 		t.Fatalf("WriteJSON: %v", err)
 	}
-	testutil.FsAssertMode(t, p, 0o600)
-	testutil.AssertAtomicDirectory(t, dir, filepath.Base(p), false)
+	FsAssertMode(t, p, 0o600)
+	AssertAtomicDirectory(t, dir, filepath.Base(p), false)
 }
 
 func TestExists(t *testing.T) {
@@ -172,7 +172,7 @@ func TestWriteJSONStatFailureReturnsError(t *testing.T) {
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("private path was replaced: info=%v err=%v", info, err)
 	}
-	testutil.AssertAtomicDirectory(t, dir, filepath.Base(p), false)
+	AssertAtomicDirectory(t, dir, filepath.Base(p), false)
 }
 
 func fsWalkFiles(t *testing.T, root string) map[string]string {

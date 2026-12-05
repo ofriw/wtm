@@ -41,9 +41,9 @@ func TestCopyTree(t *testing.T) {
 	t.Run("dirs files and modes", func(t *testing.T) {
 		src := t.TempDir()
 		dst := filepath.Join(t.TempDir(), "dst")
-		testutil.FsWriteTree(t, src)
-		testutil.ChmodTest(t, filepath.Join(src, "sub"), 0o700)
-		testutil.ChmodTest(t, filepath.Join(src, "a.txt"), 0o640)
+		FsWriteTree(t, src)
+		ChmodTest(t, filepath.Join(src, "sub"), 0o700)
+		ChmodTest(t, filepath.Join(src, "a.txt"), 0o640)
 		if err := copyTree(src, dst); err != nil {
 			t.Fatalf("copyTree: %v", err)
 		}
@@ -53,18 +53,18 @@ func TestCopyTree(t *testing.T) {
 				t.Fatalf("%s content = %q, want %q", rel, b, rel)
 			}
 		}
-		testutil.FsAssertMode(t, filepath.Join(dst, "sub"), 0o700)
-		testutil.FsAssertMode(t, filepath.Join(dst, "a.txt"), 0o640)
+		FsAssertMode(t, filepath.Join(dst, "sub"), 0o700)
+		FsAssertMode(t, filepath.Join(dst, "a.txt"), 0o640)
 	})
 
 	t.Run("excludes daemon sidecars including nested", func(t *testing.T) {
 		src := t.TempDir()
 		dst := filepath.Join(t.TempDir(), "dst")
-		testutil.FsWriteTree(t, src)
+		FsWriteTree(t, src)
 		if err := copyTree(src, dst); err != nil {
 			t.Fatalf("copyTree: %v", err)
 		}
-		for _, rel := range testutil.FsExcludedRels() {
+		for _, rel := range FsExcludedRels() {
 			if Exists(filepath.Join(dst, filepath.FromSlash(rel))) {
 				t.Fatalf("excluded %s was copied", rel)
 			}
@@ -97,11 +97,11 @@ func TestCopyTree(t *testing.T) {
 
 func TestRemoveExcluded(t *testing.T) {
 	root := t.TempDir()
-	testutil.FsWriteTree(t, root)
+	FsWriteTree(t, root)
 	if err := removeExcluded(root); err != nil {
 		t.Fatalf("removeExcluded: %v", err)
 	}
-	for _, rel := range testutil.FsExcludedRels() {
+	for _, rel := range FsExcludedRels() {
 		if Exists(filepath.Join(root, filepath.FromSlash(rel))) {
 			t.Fatalf("excluded %s survived", rel)
 		}
