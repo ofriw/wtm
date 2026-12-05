@@ -11,8 +11,9 @@ import (
 	"wtm/internal/testutil"
 )
 
-// git_test.go — Tier-1 contracts for git.go. Every fixture drives the real git
-// binary through the production Run() wrapper; no mocks or stubs.
+// git_test.go — Tier-1 contracts for git.go. Fixtures seed repos with the real
+// git binary via testutil.MustGit (no mocks/stubs); only assertions that
+// exercise production code call Run().
 
 // gitTestRepoRoot fails the test on error so callers can compare paths.
 func gitTestRepoRoot(t *testing.T, dir string) string {
