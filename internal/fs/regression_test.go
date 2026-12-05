@@ -3,7 +3,7 @@ package fs
 import (
 	"bytes"
 	"encoding/json"
-	iofs "io/fs"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -178,7 +178,7 @@ func TestWriteJSONStatFailureReturnsError(t *testing.T) {
 func fsWalkFiles(t *testing.T, root string) map[string]string {
 	t.Helper()
 	m := map[string]string{}
-	err := filepath.WalkDir(root, func(p string, d iofs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || p == root {
 			return err
 		}
@@ -188,7 +188,7 @@ func fsWalkFiles(t *testing.T, root string) map[string]string {
 		}
 		rel = filepath.ToSlash(rel)
 		switch {
-		case d.Type()&iofs.ModeSymlink != 0:
+		case d.Type()&fs.ModeSymlink != 0:
 			target, err := os.Readlink(p)
 			if err != nil {
 				return err
