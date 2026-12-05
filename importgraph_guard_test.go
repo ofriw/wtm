@@ -33,6 +33,9 @@ var importGraphRules = []importRule{
 
 // stdlibPkgs is the set of standard-library import paths from the Go toolchain,
 // so a dotless third-party path (e.g. cgo's C) is never mistaken for stdlib.
+// GOROOT's vendored dependency paths (under vendor/) are excluded: they are
+// not importable by application code, and accepting them would let a
+// third-party path masquerade as the standard library.
 var stdlibPkgs = sync.OnceValue(func() map[string]bool {
 	out, err := exec.Command("go", "list", "std").Output()
 	if err != nil {
@@ -40,7 +43,7 @@ var stdlibPkgs = sync.OnceValue(func() map[string]bool {
 	}
 	m := make(map[string]bool)
 	for _, line := range strings.Split(string(out), "\n") {
-		if line != "" {
+		if line != "" && !strings.HasPrefix(line, "vendor/") {
 			m[line] = true
 		}
 	}
@@ -170,7 +173,7 @@ func TestImportGraphGuardWalksTestFiles(t *testing.T) {
 // comes from the toolchain, not a dot heuristic: cgo's C and a bare internal
 // segment are not stdlib, while real std packages still are.
 func TestImportGraphGuardRejectsNonStdlibDotless(t *testing.T) {
-	for _, p := range []string{"C", "internal/secret", "wtm/internal/fs"} {
+	for _, p := range []string{"C", "internal/secret", "wtm/internal/fs", "vendor/golang.org/x/net/http2/hpack"} {
 		if stdlibImport(p) {
 			t.Errorf("stdlibImport(%q) = true, want false", p)
 		}
