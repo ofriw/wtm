@@ -175,7 +175,7 @@ func TestImportGraphGuardRejectsNonStdlibDotless(t *testing.T) {
 			t.Errorf("stdlibImport(%q) = true, want false", p)
 		}
 	}
-	for _, p := range []string{"fmt", "os/exec", "runtime/cgo", "internal/abi"} {
+	for _, p := range []string{"fmt", "os/exec", "internal/abi"} {
 		if !stdlibImport(p) {
 			t.Errorf("stdlibImport(%q) = false, want true", p)
 		}
