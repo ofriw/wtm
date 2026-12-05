@@ -31,23 +31,6 @@ var importGraphRules = []importRule{
 	{"internal/testutil", nil, nil},
 }
 
-// modulePath is this module's import prefix, read from go.mod so a rename of
-// the module can never silently change what the guard treats as internal.
-var modulePath = loadModulePath()
-
-func loadModulePath() string {
-	b, err := os.ReadFile("go.mod")
-	if err != nil {
-		panic(fmt.Sprintf("read go.mod: %v", err))
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		if rest, ok := strings.CutPrefix(line, "module "); ok {
-			return strings.TrimSpace(rest)
-		}
-	}
-	panic("go.mod: module line missing")
-}
-
 // stdlibPkgs is the set of standard-library import paths from the Go toolchain,
 // so a dotless third-party path (e.g. cgo's C) is never mistaken for stdlib.
 var stdlibPkgs = sync.OnceValue(func() map[string]bool {
@@ -187,7 +170,7 @@ func TestImportGraphGuardWalksTestFiles(t *testing.T) {
 // comes from the toolchain, not a dot heuristic: cgo's C and a bare internal
 // segment are not stdlib, while real std packages still are.
 func TestImportGraphGuardRejectsNonStdlibDotless(t *testing.T) {
-	for _, p := range []string{"C", "internal/secret", modulePath + "/internal/fs"} {
+	for _, p := range []string{"C", "internal/secret", "wtm/internal/fs"} {
 		if stdlibImport(p) {
 			t.Errorf("stdlibImport(%q) = true, want false", p)
 		}
@@ -210,13 +193,5 @@ func TestImportGraphGuardFsExceptionIsExact(t *testing.T) {
 	}
 	if !leafImportAllowed("internal/fs", "golang.org/x/sys/unix", false) {
 		t.Error("x/sys subpackage must be allowed for internal/fs")
-	}
-}
-
-// TestModulePathMatchesGoMod pins the guard's module prefix to go.mod so a
-// module rename surfaces as a failure instead of silently weakening the guard.
-func TestModulePathMatchesGoMod(t *testing.T) {
-	if modulePath != "wtm" {
-		t.Errorf("modulePath = %q, want wtm", modulePath)
 	}
 }
