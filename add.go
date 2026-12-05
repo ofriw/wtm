@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 // add.go — create a worktree, then seed it with the source's agent harness and
@@ -138,20 +140,20 @@ type seedSource struct {
 // Otherwise the worktree at the start-point wins, with the main worktree as
 // fallback. A differing tree is disclosed after indexing, when index state is
 // known. defaultName is empty for an explicit start-point and for attach.
-func resolveAddSource(root string, wts []gworktree, base, from, target, defaultName string) (seedSource, error) {
+func resolveAddSource(root string, wts []git.Worktree, base, from, target, defaultName string) (seedSource, error) {
 	if from != "" {
-		src, err := canonicalAbs(from)
+		src, err := fs.CanonicalAbs(from)
 		if err != nil {
 			return seedSource{}, err
 		}
-		if !exists(src) {
+		if !fs.Exists(src) {
 			return seedSource{}, fmt.Errorf("--from %s: not found", src)
 		}
 		return seedSource{path: src}, nil
 	}
 	if defaultName != "" {
 		if w, ok := defaultBranchWorktree(wts, defaultName, target); ok {
-			src := canonical(w.Path)
+			src := fs.Canonical(w.Path)
 			note, differs := seedNotice(root, src, base, defaultName)
 			return seedSource{path: src, note: note, differs: differs}, nil
 		}
@@ -159,7 +161,7 @@ func resolveAddSource(root string, wts []gworktree, base, from, target, defaultN
 	if src, ok := worktreeAt(root, wts, base, target); ok {
 		return seedSource{path: src}, nil
 	}
-	src := canonical(root)
+	src := fs.Canonical(root)
 	note, differs := seedNotice(root, src, base, "")
 	return seedSource{path: src, fallback: true, note: note, differs: differs}, nil
 }
@@ -170,11 +172,11 @@ func resolveAddSource(root string, wts []gworktree, base, from, target, defaultN
 // base^{tree} with the source HEAD^{tree}; live and ignored files are out of
 // scope because git cannot carry them between worktrees.
 func seedNotice(root, src, base, branch string) (string, bool) {
-	want, err := git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", base+"^{tree}")
+	want, err := git.Run(root, "rev-parse", "--verify", "--quiet", "--end-of-options", base+"^{tree}")
 	if err != nil {
 		return "", false
 	}
-	if got, err := git(src, "rev-parse", "--verify", "--quiet", "HEAD^{tree}"); err != nil || got == want {
+	if got, err := git.Run(src, "rev-parse", "--verify", "--quiet", "HEAD^{tree}"); err != nil || got == want {
 		return "", false
 	}
 	if branch == "" {
@@ -185,23 +187,23 @@ func seedNotice(root, src, base, branch string) (string, bool) {
 
 // seedable reports whether w can be a seed source: it needs a directory to copy
 // from, a usable .git backlink, and must not be the checkout being created.
-func seedable(w gworktree, target string) bool {
+func seedable(w git.Worktree, target string) bool {
 	return !w.Prunable &&
-		exists(w.Path) &&
-		!worktreeLinkMissing(w.Path) &&
-		canonical(w.Path) != target
+		fs.Exists(w.Path) &&
+		!git.WorktreeLinkMissing(w.Path) &&
+		fs.Canonical(w.Path) != target
 }
 
 // defaultBranchWorktree returns the first usable worktree that has branch
-// checked out. Entries arrive primary-first, then linked by path (git.go), so
+// checked out. Entries arrive primary-first, then linked by path (internal/git/git.go), so
 // the primary wins; otherwise the lowest path wins.
-func defaultBranchWorktree(wts []gworktree, branch, target string) (gworktree, bool) {
+func defaultBranchWorktree(wts []git.Worktree, branch, target string) (git.Worktree, bool) {
 	for _, w := range wts {
 		if w.Branch == branch && seedable(w, target) {
 			return w, true
 		}
 	}
-	return gworktree{}, false
+	return git.Worktree{}, false
 }
 
 // warnSeedSource discloses the real seed source. A missing checkout is normal
@@ -212,7 +214,7 @@ func defaultBranchWorktree(wts []gworktree, branch, target string) (gworktree, b
 func warnSeedSource(source seedSource, base string, attach, noIndex, hadIndex bool) {
 	note := source.note
 	if attach && source.fallback {
-		note = fmt.Sprintf("branch %s is not checked out; seeding from %s", base, canonical(source.path))
+		note = fmt.Sprintf("branch %s is not checked out; seeding from %s", base, fs.Canonical(source.path))
 	}
 	if note == "" {
 		return
@@ -228,8 +230,8 @@ func warnSeedSource(source seedSource, base string, attach, noIndex, hadIndex bo
 // both require a commit match, so a diverged branch of the same name never
 // masquerades as the start-point. The checkout being created and unusable
 // entries are excluded by seedable.
-func worktreeAt(root string, wts []gworktree, base, target string) (string, bool) {
-	commit, err := git(root, "rev-parse", "--verify", "--quiet", base+"^{commit}")
+func worktreeAt(root string, wts []git.Worktree, base, target string) (string, bool) {
+	commit, err := git.Run(root, "rev-parse", "--verify", "--quiet", base+"^{commit}")
 	if err != nil {
 		return "", false
 	}
@@ -239,7 +241,7 @@ func worktreeAt(root string, wts []gworktree, base, target string) (string, bool
 		if !seedable(w, target) || w.HEAD != commit {
 			continue
 		}
-		p := canonical(w.Path)
+		p := fs.Canonical(w.Path)
 		if branch != "" && w.Branch == branch {
 			exact = p
 			break
@@ -257,7 +259,7 @@ func worktreeAt(root string, wts []gworktree, base, target string) (string, bool
 // baseBranchName maps a start-point ref to its short branch name: refs/heads/x
 // and refs/remotes/<remote>/x both yield x; a tag or raw commit yields "".
 func baseBranchName(root, base string) string {
-	ref, err := git(root, "rev-parse", "--symbolic-full-name", base)
+	ref, err := git.Run(root, "rev-parse", "--symbolic-full-name", base)
 	if err != nil {
 		return ""
 	}
@@ -276,19 +278,19 @@ func baseBranchName(root, base string) string {
 // user is in when it belongs to the target repo, else the parent of the repo's
 // main worktree. Never the cwd itself — a worktree created under the cwd nests
 // inside another and breaks IDE watchers and test runners.
-func locationBase(root string, wts []gworktree) string {
-	fallback := filepath.Dir(canonical(root))
+func locationBase(root string, wts []git.Worktree) string {
+	fallback := filepath.Dir(fs.Canonical(root))
 	cwd, err := os.Getwd()
 	if err != nil {
 		return fallback
 	}
-	top, err := gitTopLevel(cwd)
+	top, err := git.GitTopLevel(cwd)
 	if err != nil {
 		return fallback
 	}
-	top = canonical(top)
+	top = fs.Canonical(top)
 	for _, w := range wts {
-		if canonical(w.Path) == top {
+		if fs.Canonical(w.Path) == top {
 			return filepath.Dir(top)
 		}
 	}
@@ -297,10 +299,10 @@ func locationBase(root string, wts []gworktree) string {
 
 // resolveAddTarget picks the checkout directory: canonical --path or a derived
 // sibling, then one nesting guard shared by both.
-func resolveAddTarget(root string, wts []gworktree, branch, override string) (string, error) {
+func resolveAddTarget(root string, wts []git.Worktree, branch, override string) (string, error) {
 	var target string
 	if override != "" {
-		abs, err := canonicalAbs(override)
+		abs, err := fs.CanonicalAbs(override)
 		if err != nil {
 			return "", err
 		}
@@ -327,15 +329,15 @@ func rollbackAdd(root, path, branch string, attached bool, seedErr error) error 
 	}
 	// --ignored keeps the check honest: a copied MCP config is ignored, yet is
 	// exactly the seeded state a user must be able to inspect.
-	changes, checkErr := git(path, "status", "--porcelain", "--untracked-files=all", "--ignored")
+	changes, checkErr := git.Run(path, "status", "--porcelain", "--untracked-files=all", "--ignored")
 	if checkErr != nil || changes != "" {
 		return fmt.Errorf("%w; partial worktree kept at %s (branch %s); inspect it before removing", seedErr, path, branch)
 	}
-	if cleanup := worktreeRemove(root, path); cleanup != nil {
+	if cleanup := git.WorktreeRemove(root, path); cleanup != nil {
 		return fmt.Errorf("%w; partial worktree kept at %s (branch %s): %v", seedErr, path, branch, cleanup)
 	}
 	if !attached {
-		if _, cleanup := git(root, "branch", "-d", branch); cleanup != nil {
+		if _, cleanup := git.Run(root, "branch", "-d", branch); cleanup != nil {
 			return fmt.Errorf("%w; worktree removed but branch %s remains: %v", seedErr, branch, cleanup)
 		}
 	}
@@ -394,7 +396,7 @@ func prepareAdd(g *globals, branchArg string, o addOptions) (addParams, error) {
 }
 
 func resolveAddParams(p addParams, o addOptions) (addParams, error) {
-	wts, err := worktrees(p.root)
+	wts, err := git.Worktrees(p.root)
 	if err != nil {
 		return addParams{}, err
 	}
@@ -432,8 +434,8 @@ func resolveAddBase(p *addParams, start string) (string, error) {
 		return "", verifyAttachStart(p.root, p.branch, start)
 	}
 	if start == "" {
-		name, remote := defaultBranch(p.root)
-		p.base = baseRefForDefault(p.root, name, remote)
+		name, remote := git.DefaultBranch(p.root)
+		p.base = git.BaseRefForDefault(p.root, name, remote)
 		return name, nil
 	}
 	if _, err := resolveStartPoint(p.root, start); err != nil {
@@ -447,7 +449,7 @@ func resolveAddBase(p *addParams, start string) (string, error) {
 // commit. An unresolvable value is a usage error, so create and attach share one
 // exit contract.
 func resolveStartPoint(root, start string) (string, error) {
-	commit, err := git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", start+"^{commit}")
+	commit, err := git.Run(root, "rev-parse", "--verify", "--quiet", "--end-of-options", start+"^{commit}")
 	if err != nil {
 		return "", usagef("add: start-point %q is not a commit", start)
 	}
@@ -458,7 +460,7 @@ func resolveStartPoint(root, start string) (string, error) {
 // branch tip: attachment never rewinds. An unresolvable ref is a usage error;
 // a valid ref that conflicts with repository state is an operational error.
 func verifyAttachStart(root, branch, start string) error {
-	tip, err := git(root, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
+	tip, err := git.Run(root, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
 	if err != nil {
 		return fmt.Errorf("add: cannot resolve branch %q: %w", branch, err)
 	}
@@ -474,11 +476,11 @@ func verifyAttachStart(root, branch, start string) error {
 }
 
 // occupiedErr names the blocking worktree and a repair the tool itself allows.
-// canonical() gives one spelling: git emits forward slashes on Windows and may
+// fs.Canonical gives one spelling: git emits forward slashes on Windows and may
 // report 8.3 aliases, while every other wtm path is canonical.
-func occupiedErr(branch string, w gworktree) error {
-	path := canonical(w.Path)
-	if w.Prunable || !exists(path) {
+func occupiedErr(branch string, w git.Worktree) error {
+	path := fs.Canonical(w.Path)
+	if w.Prunable || !fs.Exists(path) {
 		return fmt.Errorf("add: branch %q is already checked out at %s (missing; run git worktree prune)", branch, path)
 	}
 	if w.Main {
@@ -502,7 +504,7 @@ func addUsage(err error) error {
 // so normalization never duplicates Feature/X as feature/x. --temp never
 // attaches: adopting a tmp/ branch would hand it to gc.
 func resolveAddBranch(root, raw string, temp bool) (branchChoice, error) {
-	refs, err := localBranches(root)
+	refs, err := git.LocalBranches(root)
 	if err != nil {
 		return branchChoice{}, err
 	}
@@ -529,7 +531,7 @@ func addWorktree(g *globals, branchArg string, o addOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := worktreeAdd(p.root, p.path, p.branch, p.base, p.attach); err != nil {
+	if err := git.WorktreeAdd(p.root, p.path, p.branch, p.base, p.attach); err != nil {
 		return err
 	}
 	hadIndex := hasChunkHoundDB(p.source.path)

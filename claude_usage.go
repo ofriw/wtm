@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"sort"
+	"wtm/internal/fs"
 )
 
 // claude_usage.go — the Claude Code usage parser. Claude writes tokens, never a
@@ -247,7 +248,7 @@ func claudeEvent(rec *claudeUsageRecord, dropped *int) (usageEvent, bool) {
 	if msg.Model == claudeSyntheticModel {
 		return usageEvent{}, false // the synthetic error record bills nothing
 	}
-	at, ok := transcriptTimestamp(rec.Timestamp)
+	at, ok := fs.TranscriptTimestamp(rec.Timestamp)
 	if !ok {
 		*dropped++
 		return usageEvent{}, false
@@ -267,7 +268,7 @@ func claudeActivityFromUsage(rec *claudeUsageRecord) (activityEvent, bool) {
 	if rec.Type != "assistant" || msg == nil {
 		return activityEvent{}, false
 	}
-	at, ok := transcriptTimestamp(rec.Timestamp)
+	at, ok := fs.TranscriptTimestamp(rec.Timestamp)
 	if !ok {
 		return activityEvent{}, false
 	}
@@ -278,7 +279,7 @@ func claudeActivityFromUsage(rec *claudeUsageRecord) (activityEvent, bool) {
 // no billable usage: an assistant record (streaming fragment or empty turn) and
 // a user record (human prompt or tool result).
 func claudeActivityFromRecord(rec *claudeActivityRecord) (activityEvent, bool) {
-	at, ok := transcriptTimestamp(rec.Timestamp)
+	at, ok := fs.TranscriptTimestamp(rec.Timestamp)
 	if !ok {
 		return activityEvent{}, false
 	}

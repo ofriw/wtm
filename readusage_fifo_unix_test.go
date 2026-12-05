@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"wtm/internal/fs"
 )
 
 // TestReadUsageFIFODoesNotBlock pins that the billing pass opens transcripts on
@@ -33,8 +34,8 @@ func TestReadUsageFIFODoesNotBlock(t *testing.T) {
 	if err == nil {
 		t.Fatal("readUsage succeeded on a FIFO, want an error")
 	}
-	if !errors.Is(err, errNotRegularFile) {
-		t.Fatalf("readUsage err = %v, want errNotRegularFile", err)
+	if !errors.Is(err, fs.ErrNotRegularFile) {
+		t.Fatalf("readUsage err = %v, want ErrNotRegularFile", err)
 	}
 	if _, serr := os.Lstat(fifo); serr != nil {
 		t.Fatalf("fixture FIFO disappeared: %v", serr)

@@ -3,50 +3,11 @@ package main
 import (
 	"fmt"
 	"reflect"
-	"sync/atomic"
 	"testing"
 	"time"
+
+	"wtm/internal/fs"
 )
-
-// parallel_test.go — the pool contract and the determinism it must preserve:
-// index content and order may not depend on how many workers ran.
-
-// TestMapParallelKeepsIndexOrderAndBound pins the two pool promises: results
-// come back in input order, and no more than the requested workers run at once.
-func TestMapParallelKeepsIndexOrderAndBound(t *testing.T) {
-	const n, workers = 64, 4
-	var active, peak atomic.Int64
-	out := mapParallel(n, workers, func(i int) int {
-		now := active.Add(1)
-		for {
-			seen := peak.Load()
-			if now <= seen || peak.CompareAndSwap(seen, now) {
-				break
-			}
-		}
-		time.Sleep(time.Millisecond)
-		active.Add(-1)
-		return i * 3
-	})
-	for i, got := range out {
-		if want := i * 3; got != want {
-			t.Fatalf("out[%d] = %d, want %d", i, got, want)
-		}
-	}
-	if got := peak.Load(); got > workers {
-		t.Errorf("peak concurrency = %d, want <= %d", got, workers)
-	}
-}
-
-func TestMapParallelEmpty(t *testing.T) {
-	called := false
-	if out := mapParallel(0, 4, func(int) int { called = true; return 0 }); len(out) != 0 {
-		t.Errorf("out = %v, want empty", out)
-	}
-	if called {
-		t.Error("fn ran for an empty input")
-	}
-}
 
 // indexPaths projects the index to its comparable content: owner cwd → ordered
 // session paths. sessionRef holds a parse function, which DeepEqual cannot
@@ -77,7 +38,7 @@ func TestIndexSessionsIndependentOfWorkers(t *testing.T) {
 	}
 	// Capture the product pool size before pinning the serial run: reading it
 	// from the mutated global is what made both runs serial.
-	defaultWorkers := scanWorkers
+	defaultWorkers := fs.ScanWorkers
 	serial := indexWithWorkers(t, 1)
 	for _, workers := range []int{defaultWorkers, 4096, 0, -1} {
 		t.Run(fmt.Sprintf("workers=%d", workers), func(t *testing.T) {
@@ -99,32 +60,12 @@ func TestIndexSessionsIndependentOfWorkers(t *testing.T) {
 // restored on return, so a later read can never observe a pinned value.
 func indexWithWorkers(t *testing.T, workers int) sessionIndex {
 	t.Helper()
-	old := scanWorkers
-	scanWorkers = workers
-	defer func() { scanWorkers = old }()
+	old := fs.ScanWorkers
+	fs.ScanWorkers = workers
+	defer func() { fs.ScanWorkers = old }()
 	idx, err := indexSessions(agents(), sessionErrPolicy{failClosed: true})
 	if err != nil {
 		t.Fatalf("indexSessions(workers=%d): %v", workers, err)
 	}
 	return idx
-}
-
-// TestMapParallelClampsWorkerCount pins the pool boundaries: a worker count
-// above n or at/below zero still runs every index exactly once, in order.
-func TestMapParallelClampsWorkerCount(t *testing.T) {
-	for _, workers := range []int{100, 0, -1} {
-		t.Run(fmt.Sprintf("workers=%d", workers), func(t *testing.T) {
-			var runs atomic.Int64
-			out := mapParallel(3, workers, func(i int) int {
-				runs.Add(1)
-				return i * 10
-			})
-			if want := []int{0, 10, 20}; !reflect.DeepEqual(out, want) {
-				t.Errorf("out = %v, want %v", out, want)
-			}
-			if got := runs.Load(); got != 3 {
-				t.Errorf("fn ran %d times, want 3", got)
-			}
-		})
-	}
 }

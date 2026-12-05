@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/testutil"
 )
 
 func seedUnknownClaudeSession(t *testing.T, repo, model string) {
@@ -13,7 +14,7 @@ func seedUnknownClaudeSession(t *testing.T, repo, model string) {
 	path := mkClaudeSession(t, repo, "unknown", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	body := fmt.Sprintf("{\"type\":\"user\",\"cwd\":%q}\n", repo)
 	body += fmt.Sprintf(`{"type":"assistant","timestamp":"2026-01-01T00:00:01Z","requestId":"r2","message":{"id":"m2","model":%q,"usage":{"input_tokens":1,"service_tier":"unpriced"}}}`+"\n", model)
-	writeFile(t, path, body, 0o644)
+	testutil.WriteFile(t, path, body, 0o644)
 }
 
 func estimateBinaryRepo(t *testing.T, model string) string {
@@ -105,7 +106,7 @@ func TestEstimateBinaryUnknownListOmitsFlags(t *testing.T) {
 func TestEstimateBinaryHiddenModelsNeedNoLegend(t *testing.T) {
 	repo := estimateBinaryRepo(t, "unpriced-model")
 	other := filepath.Join(t.TempDir(), "other")
-	gitWorktreeAdd(t, repo, other, "other", "main")
+	testutil.GitWorktreeAdd(t, repo, other, "other", "main")
 	// Only unknown totals appear for the non-current worktree; its model rows
 	// are not rendered, so their estimate must not cause a legend.
 	assertEstimateLegend(t, other, false)

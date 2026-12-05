@@ -9,6 +9,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 // temp_test.go — Tier-1 contracts for temp.go: TTL parsing, the idle-window
@@ -48,11 +51,11 @@ func seedTempRecord(t *testing.T, path, branch, ttl string, createdAt time.Time)
 	t.Helper()
 	rec := tempRecord{CreatedAt: createdAt, TTL: ttl, Branch: branch}
 	var err error
-	if _, gitErr := gitPrivateDir(path); gitErr == nil {
-		_, err = addTempRecord(canonical(path), rec)
+	if _, gitErr := git.GitPrivateDir(path); gitErr == nil {
+		_, err = addTempRecord(fs.Canonical(path), rec)
 	} else {
 		rec.Identity = fixtureTempIdentity
-		err = storeTempFixture(canonical(path), rec)
+		err = storeTempFixture(fs.Canonical(path), rec)
 	}
 	if err != nil {
 		t.Fatalf("seedTempRecord(%q): %v", path, err)
@@ -262,13 +265,13 @@ func concurrentFixtureAdds(dir string, n int) <-chan error {
 // registry loses temp metadata but never breaks discovery, so status still runs.
 func TestDiscoveryLenientOnCorruptStore(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
 	p, err := tempPath()
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, p, "{not json", 0o600)
+	testutil.WriteFile(t, p, "{not json", 0o600)
 	var wts []worktree
 	var derr error
 	warnings := captureStderr(t, func() { wts, _, derr = discover(repo, nil, false, time.Now()) })
@@ -286,17 +289,17 @@ func TestDiscoveryLenientOnCorruptStore(t *testing.T) {
 func TestReconcileTempStore(t *testing.T) {
 	sandbox(t)
 	base := t.TempDir()
-	keep, gone := initRepo(t, "tmp/keep"), filepath.Join(base, "gone")
+	keep, gone := testutil.InitRepo(t, "tmp/keep"), filepath.Join(base, "gone")
 	seedTempRecord(t, keep, "tmp/keep", "1h", tempTestTime)
 	seedTempRecord(t, gone, "tmp/gone", "1h", tempTestTime)
 	if err := reconcileTempStore(); err != nil {
 		t.Fatalf("reconcileTempStore: %v", err)
 	}
 	store := mustReadTempStore(t)
-	if _, ok := store[canonical(gone)]; ok {
+	if _, ok := store[fs.Canonical(gone)]; ok {
 		t.Fatalf("missing checkout survived reconcile: %+v", store)
 	}
-	if _, ok := store[canonical(keep)]; !ok {
+	if _, ok := store[fs.Canonical(keep)]; !ok {
 		t.Fatalf("existing checkout dropped by reconcile: %+v", store)
 	}
 }
@@ -305,9 +308,9 @@ func TestReconcileTempStore(t *testing.T) {
 // reconcile drops it: the checkout becomes permanent, never removed.
 func TestReconcileDropsNonCanonicalKeys(t *testing.T) {
 	sandbox(t)
-	keep := initRepo(t, "tmp/keep")
+	keep := testutil.InitRepo(t, "tmp/keep")
 	seedTempRecord(t, keep, "tmp/keep", "1h", tempTestTime)
-	stale := canonical(keep) + string(os.PathSeparator) + "."
+	stale := fs.Canonical(keep) + string(os.PathSeparator) + "."
 	if err := storeTempFixture(stale, fixtureRecord("tmp/keep")); err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +321,7 @@ func TestReconcileDropsNonCanonicalKeys(t *testing.T) {
 	if _, ok := store[stale]; ok {
 		t.Fatalf("non-canonical key survived reconcile: %+v", store)
 	}
-	if _, ok := store[canonical(keep)]; !ok {
+	if _, ok := store[fs.Canonical(keep)]; !ok {
 		t.Fatalf("canonical record dropped by reconcile: %+v", store)
 	}
 }
@@ -344,8 +347,8 @@ func TestPromoteMissingCheckoutClearsStaleRecord(t *testing.T) {
 // Malformed records must not become proven absence during mutation.
 func TestDecodeTempStoreRejectsInvalidEntry(t *testing.T) {
 	sandbox(t)
-	good := canonical(filepath.Join(t.TempDir(), "good"))
-	bad := canonical(filepath.Join(t.TempDir(), "bad"))
+	good := fs.Canonical(filepath.Join(t.TempDir(), "good"))
+	bad := fs.Canonical(filepath.Join(t.TempDir(), "bad"))
 	data, err := json.Marshal(tempStore{
 		good: {CreatedAt: tempTestTime, TTL: "1h", Branch: "tmp/good", Identity: fixtureTempIdentity},
 		bad:  {CreatedAt: tempTestTime, TTL: "bogus", Branch: "tmp/bad", Identity: fixtureTempIdentity},

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"time"
+	"wtm/internal/fs"
 )
 
 // seam_env.go — the program-wide env seams: the clock and creation pins the
@@ -62,7 +63,7 @@ func parseEnvRFC3339(name string) (time.Time, bool) {
 	if raw == "" {
 		return time.Time{}, false
 	}
-	return parseRFC3339(raw)
+	return fs.ParseRFC3339(raw)
 }
 
 // warnTimeSeam discloses a set-but-malformed env time seam once, at dispatch,
@@ -72,7 +73,7 @@ func warnTimeSeam(name, fallback string) {
 	if raw == "" {
 		return
 	}
-	if _, ok := parseRFC3339(raw); !ok {
+	if _, ok := fs.ParseRFC3339(raw); !ok {
 		warnf("%s %q is not RFC3339: using %s", name, raw, fallback)
 	}
 }

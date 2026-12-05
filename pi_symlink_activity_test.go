@@ -7,20 +7,23 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func hiddenSessionDirectory(t *testing.T) string {
 	t.Helper()
 	target := t.TempDir()
 	file := filepath.Join(target, "active.jsonl")
-	writeFile(t, file, "{}\n", 0o600)
+	testutil.WriteFile(t, file, "{}\n", 0o600)
 	if err := os.Chtimes(target, tempTestTime, tempTestTime); err != nil {
 		t.Fatal(err)
 	}
 	// Updating an existing session leaves its containing directory old.
-	writeFile(t, file, "{}\n{}\n", 0o600)
+	testutil.WriteFile(t, file, "{}\n{}\n", 0o600)
 	link := filepath.Join(piAgent.configDir(), "sessions", "hidden")
-	mustSymlink(t, target, link)
+	testutil.MustSymlink(t, target, link)
 	return link
 }
 
@@ -47,7 +50,7 @@ func TestPiSymlinkDirectoryBlocksIdleGC(t *testing.T) {
 	link := hiddenSessionDirectory(t)
 	res, notices, err := cleanupHiddenSession(t, repo, w, idx)
 	assertTempStore(t, before)
-	if !exists(w.Path) || !exists(session) || !refExists(repo, "refs/heads/"+w.Branch) {
+	if !fs.Exists(w.Path) || !fs.Exists(session) || !git.RefExists(repo, "refs/heads/"+w.Branch) {
 		t.Fatal("unknown-age session directory must preserve checkout, sessions and branch")
 	}
 	// Unknown age fails closed as a skip, not a failure: the checkout is safe.
@@ -80,12 +83,12 @@ func TestPiSymlinkFileRetainsTargetAge(t *testing.T) {
 		t.Run(age.Format(time.RFC3339), func(t *testing.T) {
 			sandbox(t)
 			target := filepath.Join(t.TempDir(), "target.jsonl")
-			writeFile(t, target, "{}\n", 0o600)
+			testutil.WriteFile(t, target, "{}\n", 0o600)
 			if err := os.Chtimes(target, age, age); err != nil {
 				t.Fatal(err)
 			}
 			link := filepath.Join(piAgent.configDir(), "sessions", "linked.jsonl")
-			mustSymlink(t, target, link)
+			testutil.MustSymlink(t, target, link)
 			_, unverified, err := indexSessionsStrict(nil)
 			if err != nil || len(unverified) != 1 || !unverified[0].ModTime.Equal(age) {
 				t.Fatalf("file symlink target age = %+v, %v; want %v", unverified, err, age)

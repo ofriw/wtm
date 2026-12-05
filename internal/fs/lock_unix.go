@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package fs
 
 import (
 	"os"
@@ -17,6 +17,7 @@ func lockFile(f *os.File) error {
 	return unix.Flock(int(f.Fd()), unix.LOCK_EX)
 }
 
-func unlockFile(f *os.File) error {
+// UnlockFile releases the exclusive advisory lock taken by lockFile.
+func UnlockFile(f *os.File) error {
 	return unix.Flock(int(f.Fd()), unix.LOCK_UN)
 }

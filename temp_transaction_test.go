@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"wtm/internal/fs"
+	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func TestRemoveTempWorktree(t *testing.T) {
@@ -26,7 +29,7 @@ func TestRemoveTempWorktreeRejectsChangedRecord(t *testing.T) {
 
 func TestRemoveTempWorktreeFailurePreservesRecord(t *testing.T) {
 	repo, path, w := identityCheckout(t)
-	mustGit(t, repo, "worktree", "lock", path)
+	testutil.MustGit(t, repo, "worktree", "lock", path)
 	want := mustReadTempStore(t)
 	if removed, _, err := removeTempWorktreeIf(w, false, tempNow); removed || err == nil {
 		t.Fatalf("locked removal = %v, %v", removed, err)
@@ -79,7 +82,7 @@ func TestTempPromotionRemovalOrders(t *testing.T) {
 				assertTempPromotion(t, path, true)
 				assertTempRemoval(t, w, false)
 				assertPermanentAfterReconcile(t, path, w.Branch)
-				if _, err := repoRoot(path); err != nil {
+				if _, err := git.RepoRoot(path); err != nil {
 					t.Fatalf("promoted checkout was removed: %v", err)
 				}
 				return
@@ -174,7 +177,7 @@ func TestTempRemovalConcurrentPromotion(t *testing.T) {
 	if p.err != nil || r.removed == p.removed || (r.removed && r.err != nil) || (p.removed && r.err == nil) {
 		t.Fatalf("removal %+v, promotion %+v: want removal or promotion to win", r, p)
 	}
-	if exists(path) != p.removed {
+	if fs.Exists(path) != p.removed {
 		t.Fatalf("checkout existence differs from promotion outcome: %+v", p)
 	}
 	if len(mustReadTempStore(t)) != 0 {
@@ -218,13 +221,13 @@ func assertRegisteredCheckout(t *testing.T, path string, old worktree) {
 
 func TestReconcilePreservesUnrelatedRepositoryGitFailure(t *testing.T) {
 	_, _, _ = identityCheckout(t)
-	other := initRepo(t, "unrelated")
+	other := testutil.InitRepo(t, "unrelated")
 	seedTempRecord(t, other, "unrelated", "1h", tempTestTime)
 	want := mustReadTempStore(t)
 	if err := os.WriteFile(filepath.Join(other, ".git", "config"), []byte("[invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	gone := canonical(filepath.Join(t.TempDir(), "gone"))
+	gone := fs.Canonical(filepath.Join(t.TempDir(), "gone"))
 	seedTempRecord(t, gone, "tmp/gone", "1h", tempTestTime)
 	assertErrorNamesPath(t, "unrelated Git failure was not reported", reconcileTempStore(), other)
 	assertTempStore(t, want)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"wtm/internal/git"
 )
 
 // delete.go — branch-addressed reclamation. `delete <branch>` runs the same
@@ -57,7 +58,7 @@ func prepareDelete(g *globals, o deleteOptions) (workspace, worktree, remotePlan
 		warnf("%s is ACTIVE (%s)", w.Path, w.status(now, ws.ttl))
 	}
 	// Dirty is computed here, not inside the shared resolver.
-	w.Dirty = worktreeDirty(w.Path)
+	w.Dirty = git.WorktreeDirty(w.Path)
 	selected := []worktree{*w}
 	plan := planRemotes(selected, survivingWorktrees(ws.wts, selected), o.keepRemote, ws.root)
 	return ws, *w, plan, nil
@@ -84,7 +85,7 @@ func deleteWorktree(g *globals, o deleteOptions) error {
 // branch plus the stored default branch. delete and promote share it so target
 // identity never depends on the caller's spelling.
 func resolveRepoBranch(root, raw string) (branchChoice, string, error) {
-	refs, err := localBranches(root)
+	refs, err := git.LocalBranches(root)
 	if err != nil {
 		return branchChoice{}, "", err
 	}
@@ -92,7 +93,7 @@ func resolveRepoBranch(root, raw string) (branchChoice, string, error) {
 	if err != nil {
 		return branchChoice{}, "", err
 	}
-	def, _ := defaultBranch(root)
+	def, _ := git.DefaultBranch(root)
 	return choice, storedBranchName(refs, def), nil
 }
 
@@ -167,7 +168,7 @@ func finishLocalDelete(root, branch string, res *gcResult, runErr error) error {
 		warnf("kept local branch %s due to deletion failure; fix the cause and retry `delete %s --yes`", branch, branch)
 		return runErr
 	}
-	if derr := branchDelete(root, branch); derr != nil {
+	if derr := git.BranchDelete(root, branch); derr != nil {
 		res.Failed = append(res.Failed, gcFailure{Path: root, Error: "delete local branch: " + derr.Error()})
 		return fmt.Errorf("delete local branch %s: %w", branch, derr)
 	}
@@ -228,7 +229,7 @@ func runBranchOnlyDelete(g *globals, o deleteOptions, root string, wts []worktre
 		return fmt.Errorf("refusing branch-only delete of %q: checked out at %s", branch, displayPath(w.Path))
 	}
 	warnf("no worktree for branch %q; continuing with branch-only cleanup", branch)
-	ups, _ := branchUpstreams(root)
+	ups, _ := git.BranchUpstreams(root)
 	w := worktree{Branch: branch, Upstream: ups[branch]}
 	plan := planRemotes([]worktree{w}, wts, o.keepRemote, root)
 	if cerr := confirmDelete(g, w, plan); cerr != nil {
@@ -246,7 +247,7 @@ func runBranchOnlyDelete(g *globals, o deleteOptions, root string, wts []worktre
 func runOrphanDelete(g *globals, root string, w worktree, plan remotePlan, keepSessions bool) (gcResult, error) {
 	res := emptyGCResult(keepSessions, plan.keptRemote())
 	runErr := withProgress(g, progressOptions{}, func(p *progress) error {
-		if !plan.keep && w.Upstream.onRemote() {
+		if !plan.keep && w.Upstream.OnRemote() {
 			purgeRemoteWorktree(root, w, plan, &res, p, map[string]error{})
 		}
 		return nil

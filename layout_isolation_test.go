@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/testutil"
 )
 
 func TestExplicitLayoutIgnoresColumns(t *testing.T) {
@@ -40,7 +41,7 @@ func captureStatusLayout(t *testing.T, wts []worktree, budget int) [2]string {
 
 func TestCLIChildTerminalIsolation(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
+	repo := testutil.InitRepo(t, "main")
 	wantOut, wantErr, wantRC := runWTM(t, repo, nil, "status", "--color=never")
 	for _, key := range []string{"COLUMNS", "LINES", "TERM", "COLORTERM", "NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE"} {
 		t.Setenv(key, "5")

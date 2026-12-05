@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 // workspace.go — the worktree/workspace model, the discovery pipeline that
@@ -17,7 +19,7 @@ import (
 type worktree struct {
 	Path     string
 	Branch   string
-	Upstream upstream // configured tracking branch; zero value = none
+	Upstream git.Upstream // configured tracking branch; zero value = none
 	Main     bool
 	Dirty    bool // uncommitted changes; surfaced for gc (picker label, forced-removal warning), never a filter
 	LastUsed time.Time
@@ -49,17 +51,17 @@ func (w worktree) branchName() string {
 // of the repo containing the current directory.
 func resolveRoot(g *globals) (string, error) {
 	if g.root != "" {
-		return canonicalAbs(g.root)
+		return fs.CanonicalAbs(g.root)
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
-	root, err := repoRoot(cwd)
+	root, err := git.RepoRoot(cwd)
 	if err != nil {
 		return "", fmt.Errorf("no repository here; use --root: %w", err)
 	}
-	return canonical(root), nil
+	return fs.Canonical(root), nil
 }
 
 // workspace is one discovery pass: the repo root, the TTL, the inventory and
@@ -128,14 +130,14 @@ func loadWorkspaceWithSessions(g *globals, p *progress, sessions sessionDiscover
 	return ws, err
 }
 
-func buildWorktree(g gworktree, idx sessionIndex, ups map[string]upstream, temps tempStore, p *progress, now time.Time) worktree {
+func buildWorktree(g git.Worktree, idx sessionIndex, ups map[string]git.Upstream, temps tempStore, p *progress, now time.Time) worktree {
 	w := worktreeInventory(g, idx, ups, p, now)
 	applyTempRecord(&w, temps, p)
 	return w
 }
 
-func worktreeInventory(g gworktree, idx sessionIndex, ups map[string]upstream, p *progress, now time.Time) worktree {
-	pth := canonical(g.Path)
+func worktreeInventory(g git.Worktree, idx sessionIndex, ups map[string]git.Upstream, p *progress, now time.Time) worktree {
+	pth := fs.Canonical(g.Path)
 	configs := mcpConfigs(pth, p)
 	return worktree{
 		Path: pth, Branch: g.Branch, Upstream: ups[g.Branch], Main: g.Main,
@@ -159,7 +161,7 @@ func worktreeCreated(path string, now time.Time) time.Time {
 	if t, ok := parseCreatedAtEnv(); ok {
 		created = t
 	} else {
-		created = fileBirthTime(filepath.Join(path, ".git"))
+		created = fs.FileBirthTime(filepath.Join(path, ".git"))
 	}
 	if created.After(now) {
 		return time.Time{}
@@ -213,10 +215,10 @@ func discoverWithSessions(root string, p *progress, sessions sessionDiscovery, n
 // discoverUpstreams returns the configured tracking branches, or the warning
 // that explains their absence. It reports upward because the caller emits
 // warnings after the parallel batch joins, which keeps their order stable.
-func discoverUpstreams(root string) (map[string]upstream, string) {
-	ups, err := branchUpstreams(root)
+func discoverUpstreams(root string) (map[string]git.Upstream, string) {
+	ups, err := git.BranchUpstreams(root)
 	if err != nil {
-		return map[string]upstream{}, fmt.Sprintf("upstreams unavailable: %s", err)
+		return map[string]git.Upstream{}, fmt.Sprintf("upstreams unavailable: %s", err)
 	}
 	return ups, ""
 }
@@ -224,10 +226,10 @@ func discoverUpstreams(root string) (map[string]upstream, string) {
 // discoveryInputs is one batch of shared reads. Every source is read exactly
 // once and reused by inventory, activity and reclamation.
 type discoveryInputs struct {
-	raw     []gworktree
+	raw     []git.Worktree
 	idx     sessionIndex
 	unknown []unverifiedSession
-	ups     map[string]upstream
+	ups     map[string]git.Upstream
 	temps   tempStore
 }
 
@@ -244,12 +246,12 @@ func discoverInputs(root string, p *progress, sessions sessionDiscovery) (discov
 }
 
 // discoveryResult is one worker's outcome for a shared discovery source, so the
-// batch runs on the one pool (parallel.go) instead of a hand-rolled WaitGroup.
+// batch runs on the one pool (internal/fs/parallel.go) instead of a hand-rolled WaitGroup.
 type discoveryResult struct {
-	raw     []gworktree
+	raw     []git.Worktree
 	idx     sessionIndex
 	unknown []unverifiedSession
-	ups     map[string]upstream
+	ups     map[string]git.Upstream
 	temps   tempStore
 	warn    string
 	err     error
@@ -262,10 +264,10 @@ type discoveryResult struct {
 // interrupt preempts their results.
 func fetchDiscoveryInputs(root string, p *progress, sessions sessionDiscovery) (in discoveryInputs, upsWarn, tempWarn string, err error) {
 	p.phase("indexing sessions", 0)
-	results := mapParallel(4, scanWorkers, func(i int) discoveryResult {
+	results := fs.MapParallel(4, fs.ScanWorkers, func(i int) discoveryResult {
 		switch i {
 		case 0:
-			raw, err := worktrees(root)
+			raw, err := git.Worktrees(root)
 			return discoveryResult{raw: raw, err: err}
 		case 1:
 			idx, unknown, err := sessions(p)
@@ -341,7 +343,7 @@ type inventoryResult struct {
 // the warnings they carry.
 func scanWorktrees(in discoveryInputs, p *progress, now time.Time) ([]worktree, error) {
 	p.phase("scanning worktrees", len(in.raw))
-	results := mapParallel(len(in.raw), scanWorkers, func(i int) inventoryResult {
+	results := fs.MapParallel(len(in.raw), fs.ScanWorkers, func(i int) inventoryResult {
 		if err := p.abort(); err != nil {
 			return inventoryResult{err: err}
 		}
@@ -385,8 +387,8 @@ func sortWorktrees(wts []worktree) {
 // the repo (for example with an explicit --root).
 func currentWorktreePath(ws workspace) string {
 	if cwd, err := os.Getwd(); err == nil {
-		if top, err := gitTopLevel(cwd); err == nil {
-			c := canonical(top)
+		if top, err := git.GitTopLevel(cwd); err == nil {
+			c := fs.Canonical(top)
 			for _, w := range ws.wts {
 				if w.Path == c {
 					return c

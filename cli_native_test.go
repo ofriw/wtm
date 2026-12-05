@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 // cli_native_test.go — Tier 3: exec the real wtm binary on the host OS. These
@@ -15,9 +18,9 @@ import (
 
 func nativeRepo(t *testing.T) string {
 	t.Helper()
-	repo := initRepo(t, "main")
-	writeFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
-	gitCommit(t, repo, "seed", "README.md")
+	repo := testutil.InitRepo(t, "main")
+	testutil.WriteFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
+	testutil.GitCommit(t, repo, "seed", "README.md")
 	return repo
 }
 
@@ -77,7 +80,7 @@ func TestNativeExitCodes(t *testing.T) {
 	sandbox(t)
 	outside := t.TempDir()
 	repo := nativeRepo(t)
-	gitTestBranch(t, repo, "feature/existing")
+	testutil.GitTestBranch(t, repo, "feature/existing")
 
 	cases := []struct {
 		name string
@@ -132,8 +135,8 @@ func TestNativeStatusJSON(t *testing.T) {
 	if len(wts) != 1 || !wts[0].Main || wts[0].Branch != "main" {
 		t.Fatalf("status JSON = %+v, want one main worktree on branch main", wts)
 	}
-	if canonical(wts[0].Path) != canonical(repo) {
-		t.Fatalf("status path = %q, want %q", wts[0].Path, canonical(repo))
+	if fs.Canonical(wts[0].Path) != fs.Canonical(repo) {
+		t.Fatalf("status path = %q, want %q", wts[0].Path, fs.Canonical(repo))
 	}
 }
 
@@ -154,7 +157,7 @@ func TestNativeNoTerminalQueries(t *testing.T) {
 func TestNativeAddNoIndex(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
-	target := canonical(filepath.Join(filepath.Dir(repo), "repo-wt-native"))
+	target := fs.Canonical(filepath.Join(filepath.Dir(repo), "repo-wt-native"))
 	out, errOut, rc := runWTM(t, repo, nil, "add", "wt-native", "--no-index", "--json")
 	if rc != 0 {
 		t.Fatalf("add rc = %d, stderr = %s", rc, errOut)
@@ -204,16 +207,16 @@ func TestNativeGC(t *testing.T) {
 	}
 
 	target := filepath.Join(filepath.Dir(repo), "wt-gc")
-	gitWorktreeAdd(t, repo, target, "wt-gc", "main")
-	if _, err := git(target, "log", "-1", "--format=%ct"); err != nil {
+	testutil.GitWorktreeAdd(t, repo, target, "wt-gc", "main")
+	if _, err := git.Run(target, "log", "-1", "--format=%ct"); err != nil {
 		t.Fatalf("worktree not usable: %v", err)
 	}
 	out, errOut, rc := runWTM(t, repo, nil, "gc", "--path", target, "--yes")
 	if rc != 0 {
 		t.Fatalf("gc --path rc = %d, stderr = %s", rc, errOut)
 	}
-	if !strings.Contains(out, "removed "+canonical(target)) {
-		t.Fatalf("gc output = %q, want removal of %s", out, canonical(target))
+	if !strings.Contains(out, "removed "+fs.Canonical(target)) {
+		t.Fatalf("gc output = %q, want removal of %s", out, fs.Canonical(target))
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("worktree %s still present after gc", target)
@@ -226,7 +229,7 @@ func TestNativeGCJSON(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	target := filepath.Join(filepath.Dir(repo), "wt-json")
-	gitWorktreeAdd(t, repo, target, "wt-json", "main")
+	testutil.GitWorktreeAdd(t, repo, target, "wt-json", "main")
 	out, errOut, rc := runWTM(t, repo, nil, "gc", "--path", target, "--yes", "--json")
 	if rc != 0 {
 		t.Fatalf("gc --json rc = %d, stderr = %s", rc, errOut)
@@ -235,8 +238,8 @@ func TestNativeGCJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("gc JSON invalid: %v\n%s", err, out)
 	}
-	if len(res.Removed) != 1 || res.Removed[0] != canonical(target) {
-		t.Fatalf("Removed = %v, want [%s]", res.Removed, canonical(target))
+	if len(res.Removed) != 1 || res.Removed[0] != fs.Canonical(target) {
+		t.Fatalf("Removed = %v, want [%s]", res.Removed, fs.Canonical(target))
 	}
 	if !res.Pruned || res.SessionsPurged != 0 || res.KeptSessions {
 		t.Fatalf("report = %+v, want pruned, 0 purged, sessions not kept", res)
@@ -252,7 +255,7 @@ func TestNativeDeleteSmoke(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	target := filepath.Join(filepath.Dir(repo), "wt-del")
-	gitWorktreeAdd(t, repo, target, "feature/to-del", "main")
+	testutil.GitWorktreeAdd(t, repo, target, "feature/to-del", "main")
 	out, errOut, rc := runWTM(t, repo, nil, "delete", "feature/to-del", "--yes", "--json")
 	if rc != 0 {
 		t.Fatalf("delete --json rc = %d, stderr = %s", rc, errOut)
@@ -261,16 +264,16 @@ func TestNativeDeleteSmoke(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("delete JSON invalid: %v\n%s", err, out)
 	}
-	if len(res.Removed) != 1 || res.Removed[0] != canonical(target) {
-		t.Fatalf("Removed = %v, want [%s]", res.Removed, canonical(target))
+	if len(res.Removed) != 1 || res.Removed[0] != fs.Canonical(target) {
+		t.Fatalf("Removed = %v, want [%s]", res.Removed, fs.Canonical(target))
 	}
 	if res.DeletedBranch != "feature/to-del" {
 		t.Fatalf("DeletedBranch = %q, want feature/to-del", res.DeletedBranch)
 	}
-	if exists(target) {
+	if fs.Exists(target) {
 		t.Fatalf("worktree %s survived delete", target)
 	}
-	if refExists(repo, "refs/heads/feature/to-del") {
+	if git.RefExists(repo, "refs/heads/feature/to-del") {
 		t.Fatal("local branch feature/to-del survived delete")
 	}
 }
@@ -282,7 +285,7 @@ func TestNativeGCKeepRemote(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	target := filepath.Join(filepath.Dir(repo), "wt-keepremote")
-	gitWorktreeAdd(t, repo, target, "wt-keepremote", "main")
+	testutil.GitWorktreeAdd(t, repo, target, "wt-keepremote", "main")
 	out, errOut, rc := runWTM(t, repo, nil, "gc", "--path", target, "--yes", "--keep-remote", "--json")
 	if rc != 0 {
 		t.Fatalf("gc --keep-remote rc = %d, stderr = %s", rc, errOut)
@@ -296,15 +299,15 @@ func TestNativeGCKeepRemote(t *testing.T) {
 	}
 }
 
-// TestNativeGCWarnsDirty pins the forced-removal disclosure: worktreeRemove is
+// TestNativeGCWarnsDirty pins the forced-removal disclosure: git.WorktreeRemove is
 // always --force, so a dirty worktree removed via --path must warn on stderr
 // (stdout stays machine-clean) while a clean removal stays silent.
 func TestNativeGCWarnsDirty(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	target := filepath.Join(filepath.Dir(repo), "wt-dirty")
-	gitWorktreeAdd(t, repo, target, "wt-dirty", "main")
-	writeFile(t, filepath.Join(target, "README.md"), "dirty-edit\n", 0o644)
+	testutil.GitWorktreeAdd(t, repo, target, "wt-dirty", "main")
+	testutil.WriteFile(t, filepath.Join(target, "README.md"), "dirty-edit\n", 0o644)
 	out, errOut, rc := runWTM(t, repo, nil, "gc", "--path", target, "--yes")
 	if rc != 0 {
 		t.Fatalf("gc rc = %d, stderr = %s", rc, errOut)
@@ -335,8 +338,8 @@ func TestNativeRootFlag(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &wts); err != nil {
 		t.Fatalf("status JSON invalid: %v\n%s", err, out)
 	}
-	if len(wts) != 1 || !wts[0].Main || canonical(wts[0].Path) != canonical(repo) {
-		t.Fatalf("--root status = %+v, want main %s", wts, canonical(repo))
+	if len(wts) != 1 || !wts[0].Main || fs.Canonical(wts[0].Path) != fs.Canonical(repo) {
+		t.Fatalf("--root status = %+v, want main %s", wts, fs.Canonical(repo))
 	}
 }
 
@@ -346,7 +349,7 @@ func TestNativeGCDoesNotSelectFresh(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
 	target := filepath.Join(filepath.Dir(repo), "wt-fresh")
-	gitWorktreeAdd(t, repo, target, "wt-fresh", "main")
+	testutil.GitWorktreeAdd(t, repo, target, "wt-fresh", "main")
 	if err := os.Chtimes(target, time.Now(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +453,7 @@ func assertNativeTempDeadline(t *testing.T, res addResult, wantBranch string, de
 	if got, err := time.ParseDuration(res.TTL); err != nil || got != delta {
 		t.Fatalf("ttl = %q, want %s (err %v)", res.TTL, delta, err)
 	}
-	rec, ok := mustReadTempStore(t)[canonical(res.Path)]
+	rec, ok := mustReadTempStore(t)[fs.Canonical(res.Path)]
 	if !ok {
 		t.Fatalf("no temp record for %s", res.Path)
 	}
@@ -465,7 +468,7 @@ func assertNativeTempDeadline(t *testing.T, res addResult, wantBranch string, de
 func TestNativeAddTempJSON(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
-	target := canonical(filepath.Join(filepath.Dir(repo), "repo-tmp-native"))
+	target := fs.Canonical(filepath.Join(filepath.Dir(repo), "repo-tmp-native"))
 	out, errOut, rc := runWTM(t, repo, nil, "add", "native", "--temp", "--no-index", "--json")
 	if rc != 0 {
 		t.Fatalf("add --temp rc = %d, stderr = %s", rc, errOut)
@@ -498,7 +501,7 @@ func TestNativePromoteTempThenGCIdle(t *testing.T) {
 	if _, err := os.Stat(linked); err != nil {
 		t.Fatalf("promoted checkout was collected: %v", err)
 	}
-	if !refExists(repo, "refs/heads/tmp/promo") {
+	if !git.RefExists(repo, "refs/heads/tmp/promo") {
 		t.Fatal("promotion or GC removed the retained branch")
 	}
 }
@@ -508,7 +511,7 @@ func addNativeExpiredTemp(t *testing.T, repo string) string {
 	if _, errOut, rc := runWTM(t, repo, nil, "add", "promo", "--ttl", "1h", "--no-index"); rc != 0 {
 		t.Fatalf("add --temp rc = %d, stderr = %s", rc, errOut)
 	}
-	linked := canonical(filepath.Join(filepath.Dir(repo), "repo-tmp-promo"))
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "repo-tmp-promo"))
 	lastUsed := time.Now().Add(-2 * time.Hour)
 	seedTempRecord(t, linked, "tmp/promo", "1h", lastUsed.Add(-time.Hour))
 	backdateGitActivity(t, linked, lastUsed)

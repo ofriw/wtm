@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"wtm/internal/testutil"
 )
 
 // progress_tui_test.go — Tier-2 e2e of inline progress on a real stderr PTY.
@@ -184,11 +185,11 @@ func interruptFixture(t *testing.T) string {
 	t.Helper()
 	sandbox(t)
 	writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
-	repo := initRepo(t, "main")
-	writeFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
-	gitCommit(t, repo, "seed", "README.md")
+	repo := testutil.InitRepo(t, "main")
+	testutil.WriteFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
+	testutil.GitCommit(t, repo, "seed", "README.md")
 	wt1 := filepath.Join(filepath.Dir(repo), "wt1")
-	gitWorktreeAdd(t, repo, wt1, "wt1", "main")
+	testutil.GitWorktreeAdd(t, repo, wt1, "wt1", "main")
 	mkClaudeSession(t, wt1, "s-wt1", gcTUISeedTime())
 	return repo
 }

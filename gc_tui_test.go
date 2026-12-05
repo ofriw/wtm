@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"wtm/internal/testutil"
+
 	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
 )
@@ -227,11 +229,11 @@ func exitCode(t *testing.T, what string, err error) int {
 func gcTUIFixture(t *testing.T) (repo, wt1, session string) {
 	t.Helper()
 	sandbox(t)
-	repo = initRepo(t, "main")
-	writeFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
-	gitCommit(t, repo, "seed", "README.md")
+	repo = testutil.InitRepo(t, "main")
+	testutil.WriteFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
+	testutil.GitCommit(t, repo, "seed", "README.md")
 	wt1 = filepath.Join(filepath.Dir(repo), "wt1")
-	gitWorktreeAdd(t, repo, wt1, "wt1", "main")
+	testutil.GitWorktreeAdd(t, repo, wt1, "wt1", "main")
 	session = mkSession(t, wt1, "s-wt1", gcTUISeedTime())
 	backdateGitActivity(t, wt1, gcTUISeedTime())
 	return repo, wt1, session
@@ -240,7 +242,7 @@ func gcTUIFixture(t *testing.T) (repo, wt1, session string) {
 // gcTUISeedTime converts the fixed fixture date; panicking is fine for a
 // constant literal that cannot fail.
 func gcTUISeedTime() time.Time {
-	when, err := time.Parse(time.RFC3339, testGitDate)
+	when, err := time.Parse(time.RFC3339, testutil.GitTestDate)
 	if err != nil {
 		panic(err)
 	}

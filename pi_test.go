@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // pi_test.go — Tier-1 contracts for pi.go against the real agent-dir layout
@@ -39,7 +41,7 @@ func TestSessionCWD(t *testing.T) {
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			p := filepath.Join(dir, fmt.Sprintf("s%d.jsonl", i))
-			writeFile(t, p, tc.content, 0o644)
+			testutil.WriteFile(t, p, tc.content, 0o644)
 			if got, err := piAgent.readSessionOwner(p); err != nil || got != tc.want {
 				t.Fatalf("session owner = %q, error %v, want %q", got, err, tc.want)
 			}
@@ -48,7 +50,7 @@ func TestSessionCWD(t *testing.T) {
 
 	t.Run("oversize header returns empty", func(t *testing.T) {
 		p := filepath.Join(dir, "big.jsonl")
-		writeFile(t, p, "{\"cwd\":\""+strings.Repeat("a", maxSessionHeader)+"\"}\n", 0o644)
+		testutil.WriteFile(t, p, "{\"cwd\":\""+strings.Repeat("a", maxSessionHeader)+"\"}\n", 0o644)
 		if got, err := piAgent.readSessionOwner(p); err != nil || got != "" {
 			t.Fatalf("oversize must return empty, got %d chars, error %v", len(got), err)
 		}
@@ -71,9 +73,9 @@ func mustIndexSessions(t *testing.T) sessionIndex {
 	return idx
 }
 
-// idxContains reports whether idx maps canonical(wt) to a ref holding p.
+// idxContains reports whether idx maps fs.Canonical(wt) to a ref holding p.
 func idxContains(idx sessionIndex, wt, p string) bool {
-	for _, r := range idx[canonical(wt)] {
+	for _, r := range idx[fs.Canonical(wt)] {
 		if r.path == p {
 			return true
 		}
@@ -89,33 +91,33 @@ func TestIndexPiSessions(t *testing.T) {
 		p := mkSession(t, wt, "s1", time.Now())
 		idx := mustIndexSessions(t)
 		if !idxContains(idx, wt, p) {
-			t.Fatalf("index[%s] = %v, want %s", canonical(wt), idx[canonical(wt)], p)
+			t.Fatalf("index[%s] = %v, want %s", fs.Canonical(wt), idx[fs.Canonical(wt)], p)
 		}
 	})
 
 	t.Run("symlinked worktree path still matches", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "wtlink")
-		mustSymlink(t, wt, link)
+		testutil.MustSymlink(t, wt, link)
 		p := mkSession(t, link, "s2", time.Now())
 		idx := mustIndexSessions(t)
 		if !idxContains(idx, wt, p) {
-			t.Fatalf("index(real) = %v, want %s", idx[canonical(wt)], p)
+			t.Fatalf("index(real) = %v, want %s", idx[fs.Canonical(wt)], p)
 		}
 		if !idxContains(idx, link, p) {
-			t.Fatalf("index(link) = %v, want %s", idx[canonical(link)], p)
+			t.Fatalf("index(link) = %v, want %s", idx[fs.Canonical(link)], p)
 		}
 	})
 
 	t.Run("recursive walk ignores non-jsonl entries", func(t *testing.T) {
 		base := filepath.Join(piAgent.configDir(), "sessions")
 		header := "{\"cwd\":" + fmt.Sprintf("%q", wt) + "}\n"
-		writeFile(t, filepath.Join(base, "loose.jsonl"), header, 0o644)
-		writeFile(t, filepath.Join(base, "sdir", "notes.txt"), header, 0o644)
+		testutil.WriteFile(t, filepath.Join(base, "loose.jsonl"), header, 0o644)
+		testutil.WriteFile(t, filepath.Join(base, "sdir", "notes.txt"), header, 0o644)
 		idx := mustIndexSessions(t)
 		if !idxContains(idx, wt, filepath.Join(base, "loose.jsonl")) {
 			t.Fatalf("recursive walk must index a loose jsonl session")
 		}
-		for _, r := range idx[canonical(wt)] {
+		for _, r := range idx[fs.Canonical(wt)] {
 			if strings.HasSuffix(r.path, "notes.txt") {
 				t.Fatalf("non-session entry returned: %s", r.path)
 			}
@@ -137,7 +139,7 @@ func TestIndexSessionsSymlinkedRoot(t *testing.T) {
 	if err := os.MkdirAll(real, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	mustSymlink(t, real, sessions)
+	testutil.MustSymlink(t, real, sessions)
 
 	p := mkSession(t, wt, "s1", time.Now())
 	want, err := filepath.EvalSymlinks(p)
@@ -146,7 +148,7 @@ func TestIndexSessionsSymlinkedRoot(t *testing.T) {
 	}
 	idx := mustIndexSessions(t)
 	if !idxContains(idx, wt, want) {
-		t.Fatalf("symlinked root: index[%s] = %v, want %s", canonical(wt), idx[canonical(wt)], want)
+		t.Fatalf("symlinked root: index[%s] = %v, want %s", fs.Canonical(wt), idx[fs.Canonical(wt)], want)
 	}
 }
 
@@ -182,14 +184,14 @@ func TestPurgePiSessions(t *testing.T) {
 		t.Fatalf("purged %d, want 2", n)
 	}
 	for _, p := range []string{p1, p2} {
-		if exists(p) {
+		if fs.Exists(p) {
 			t.Fatalf("session file survived: %s", p)
 		}
-		if exists(filepath.Dir(p)) {
+		if fs.Exists(filepath.Dir(p)) {
 			t.Fatalf("emptied session dir survived: %s", filepath.Dir(p))
 		}
 	}
-	if !exists(keep) {
+	if !fs.Exists(keep) {
 		t.Fatalf("other worktree session was purged: %s", keep)
 	}
 }
@@ -207,33 +209,33 @@ func TestCopyPiHarnessMCP(t *testing.T) {
 				tag = "ignored"
 			}
 			t.Run(rel+"/"+tag, func(t *testing.T) {
-				src := initRepo(t, "main")
-				dst := initRepo(t, "main")
+				src := testutil.InitRepo(t, "main")
+				dst := testutil.InitRepo(t, "main")
 				if ignored {
-					writeFile(t, filepath.Join(dst, ".gitignore"), ".mcp.json\n.pi/mcp.json\n.pi/note.txt\n", 0o644)
+					testutil.WriteFile(t, filepath.Join(dst, ".gitignore"), ".mcp.json\n.pi/mcp.json\n.pi/note.txt\n", 0o644)
 				}
 				dstFile := filepath.Join(dst, rel)
 
 				if err := copyHarness(src, dst); err != nil {
 					t.Fatalf("absent src no-op: %v", err)
 				}
-				if exists(dstFile) {
+				if fs.Exists(dstFile) {
 					t.Fatalf("absent source must not create %s", rel)
 				}
 
-				writeFile(t, filepath.Join(src, rel), "SRC", 0o644)
-				writeFile(t, filepath.Join(src, ".pi", "note.txt"), "NOTE", 0o644)
+				testutil.WriteFile(t, filepath.Join(src, rel), "SRC", 0o644)
+				testutil.WriteFile(t, filepath.Join(src, ".pi", "note.txt"), "NOTE", 0o644)
 				if err := copyHarness(src, dst); err != nil {
 					t.Fatalf("copyHarness: %v", err)
 				}
 				if b, _ := os.ReadFile(dstFile); string(b) != "SRC" {
 					t.Fatalf("%s %s = %q, want SRC", rel, tag, b)
 				}
-				if got := exists(filepath.Join(dst, ".pi", "note.txt")); got != ignored {
+				if got := fs.Exists(filepath.Join(dst, ".pi", "note.txt")); got != ignored {
 					t.Fatalf("gated control copied=%v, want %v", got, ignored)
 				}
 
-				writeFile(t, dstFile, "DST", 0o644)
+				testutil.WriteFile(t, dstFile, "DST", 0o644)
 				if err := copyHarness(src, dst); err != nil {
 					t.Fatalf("re-copy: %v", err)
 				}
@@ -250,7 +252,7 @@ func TestCopyPiHarnessMCP(t *testing.T) {
 func TestCorruptMCPConfigTreatedAsAbsent(t *testing.T) {
 	for _, rel := range mcpConfigFiles() {
 		root := t.TempDir()
-		writeFile(t, filepath.Join(root, rel), "{not json", 0o644)
+		testutil.WriteFile(t, filepath.Join(root, rel), "{not json", 0o644)
 		if configs := mcpConfigs(root, nil); configs[rel] {
 			t.Fatalf("corrupt %s must count as absent, got %v", rel, configs)
 		}
@@ -258,17 +260,17 @@ func TestCorruptMCPConfigTreatedAsAbsent(t *testing.T) {
 }
 
 func TestCopyPiHarnessPI(t *testing.T) {
-	src := initRepo(t, "main")
-	dst := initRepo(t, "main")
-	writeFile(t, filepath.Join(dst, ".gitignore"), ".pi/ignored.txt\n.pi/keep.txt\n", 0o644)
-	writeFile(t, filepath.Join(dst, ".pi", "tracked.txt"), "from-dst", 0o644)
-	gitCommit(t, dst, "tracked pi file", ".gitignore", ".pi/tracked.txt")
-	writeFile(t, filepath.Join(dst, ".pi", "keep.txt"), "keep", 0o644)
+	src := testutil.InitRepo(t, "main")
+	dst := testutil.InitRepo(t, "main")
+	testutil.WriteFile(t, filepath.Join(dst, ".gitignore"), ".pi/ignored.txt\n.pi/keep.txt\n", 0o644)
+	testutil.WriteFile(t, filepath.Join(dst, ".pi", "tracked.txt"), "from-dst", 0o644)
+	testutil.GitCommit(t, dst, "tracked pi file", ".gitignore", ".pi/tracked.txt")
+	testutil.WriteFile(t, filepath.Join(dst, ".pi", "keep.txt"), "keep", 0o644)
 
-	writeFile(t, filepath.Join(src, ".pi", "ignored.txt"), "from-src", 0o644)
-	writeFile(t, filepath.Join(src, ".pi", "keep.txt"), "from-src", 0o644)
-	writeFile(t, filepath.Join(src, ".pi", "tracked.txt"), "from-src", 0o644)
-	writeFile(t, filepath.Join(src, ".pi", "plain.txt"), "from-src", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".pi", "ignored.txt"), "from-src", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".pi", "keep.txt"), "from-src", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".pi", "tracked.txt"), "from-src", 0o644)
+	testutil.WriteFile(t, filepath.Join(src, ".pi", "plain.txt"), "from-src", 0o644)
 
 	if err := copyHarness(src, dst); err != nil {
 		t.Fatalf("copyHarness: %v", err)
@@ -283,7 +285,7 @@ func TestCopyPiHarnessPI(t *testing.T) {
 	if b, _ := os.ReadFile(piFile("tracked.txt")); string(b) != "from-dst" {
 		t.Fatalf("dst-tracked file overwritten: %q", b)
 	}
-	if exists(piFile("plain.txt")) {
+	if fs.Exists(piFile("plain.txt")) {
 		t.Fatal("src-unignored file must not be copied")
 	}
 }
@@ -293,7 +295,7 @@ func TestCopyPiHarnessPI(t *testing.T) {
 // frame would erase.
 func TestCorruptMCPConfigWarnsThroughRenderer(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, projectMCPFile), "{not json", 0o644)
+	testutil.WriteFile(t, filepath.Join(root, projectMCPFile), "{not json", 0o644)
 	events := make(chan progressEvent, 8)
 	p := &progress{ctx: t.Context(), events: events}
 	mcpConfigs(root, p)

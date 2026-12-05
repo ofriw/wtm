@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // config_test.go — Tier-1 contracts for config.go. Settings are exercised
@@ -87,7 +89,7 @@ func TestLoadSettingsRoundTrip(t *testing.T) {
 // (The approved plan named this RejectsUnknownField; the code is the SSOT.)
 func TestLoadSettingsToleratesUnknownField(t *testing.T) {
 	sandbox(t)
-	writeFile(t, settingsFile(t), "{\"unusedTTL\":\"45d\",\"futureKey\":true}\n", 0o600)
+	testutil.WriteFile(t, settingsFile(t), "{\"unusedTTL\":\"45d\",\"futureKey\":true}\n", 0o600)
 	s, _, err := loadSettings()
 	if err != nil {
 		t.Fatalf("unknown key must be tolerated, got %v", err)
@@ -99,7 +101,7 @@ func TestLoadSettingsToleratesUnknownField(t *testing.T) {
 
 func TestLoadSettingsRejectsTrailingJSON(t *testing.T) {
 	sandbox(t)
-	writeFile(t, settingsFile(t), "{\"unusedTTL\":\"30d\"}\n{\"extra\":1}\n", 0o600)
+	testutil.WriteFile(t, settingsFile(t), "{\"unusedTTL\":\"30d\"}\n{\"extra\":1}\n", 0o600)
 	_, _, err := loadSettings()
 	if err == nil || !strings.Contains(err.Error(), "trailing JSON data") {
 		t.Fatalf("want trailing JSON error, got %v", err)
@@ -179,7 +181,7 @@ func TestCmdConfigUsageError(t *testing.T) {
 	if err := cmdConfig(&globals{}, []string{"set", "unusedTTL", "0d"}); !isUsage(err) {
 		t.Fatalf("invalid TTL = %v, want usageError", err)
 	}
-	if exists(settingsFile(t)) {
+	if fs.Exists(settingsFile(t)) {
 		t.Fatal("invalid TTL must not create a settings file")
 	}
 }
@@ -188,7 +190,7 @@ func TestCmdConfigUsageError(t *testing.T) {
 // must not drop forward-compat keys already present in settings.json.
 func TestCmdConfigSetPreservesUnknownKey(t *testing.T) {
 	sandbox(t)
-	writeFile(t, settingsFile(t), "{\"unusedTTL\":\"30d\",\"futureKey\":true}\n", 0o600)
+	testutil.WriteFile(t, settingsFile(t), "{\"unusedTTL\":\"30d\",\"futureKey\":true}\n", 0o600)
 	if err := cmdConfig(&globals{}, []string{"set", "unusedTTL", "7d"}); err != nil {
 		t.Fatalf("cmdConfig set: %v", err)
 	}
@@ -211,13 +213,13 @@ func TestCmdConfigSetPreservesUnknownKey(t *testing.T) {
 
 // TestCmdConfigSetConcurrentWriters pins that the settings write path survives
 // concurrent mutations: every writer succeeds and the file ends as one valid
-// document. The never-truncated property itself belongs to writeFileAtomic,
-// which settings now shares with the temp registry (see fs_test.go); this test
+// document. The never-truncated property itself belongs to fs.WriteFileAtomic,
+// which settings now shares with the temp registry (see internal/fs/fs_test.go); this test
 // only guards the wiring, so a settings write that regressed to a direct
 // os.WriteFile cannot pass silently.
 func TestCmdConfigSetConcurrentWriters(t *testing.T) {
 	sandbox(t)
-	writeFile(t, settingsFile(t), "{\"unusedTTL\":\"30d\"}\n", 0o600)
+	testutil.WriteFile(t, settingsFile(t), "{\"unusedTTL\":\"30d\"}\n", 0o600)
 	windows := []string{"1d", "2d", "3d", "5d", "7d", "11d", "13d", "17d"}
 	var wg sync.WaitGroup
 	for _, window := range windows {
@@ -241,7 +243,7 @@ func TestCmdConfigSetConcurrentWriters(t *testing.T) {
 
 // TestCmdConfigConcurrentReadWrite pins that reads and writes of settings
 // survive each other. On Windows a reader's open handle would block a writer's
-// os.Rename (ERROR_ACCESS_DENIED); the guarded read handle (openNoBlock) grants
+// os.Rename (ERROR_ACCESS_DENIED); the guarded read handle (OpenNoBlock) grants
 // FILE_SHARE_DELETE so it cannot. On POSIX the rename is already safe, so this
 // guards the read/write wiring everywhere.
 func TestCmdConfigConcurrentReadWrite(t *testing.T) {

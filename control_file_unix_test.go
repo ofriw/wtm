@@ -11,13 +11,16 @@ import (
 	"testing"
 	"time"
 
+	"wtm/internal/fs"
+	"wtm/internal/testutil"
+
 	"golang.org/x/sys/unix"
 )
 
-// control_file_unix_test.go — the hostile-file cases: a FIFO or a symlink to a
-// FIFO must never hang a control-file reader. The type check runs on the opened
-// handle (fs.go openRegularFile), so refusal happens without blocking and
-// without a window where the path can be swapped.
+// control_file_unix_test.go — hostile control files (FIFO, device symlink,
+// oversized) refused at the command boundary: catalog loads, the Claude
+// account, MCP config, and the shared stores. The primitive ReadControlFile
+// cases live in internal/fs.
 
 func mkfifo(t *testing.T, path string) {
 	t.Helper()
@@ -32,35 +35,12 @@ func assertRefusedQuickly(t *testing.T, read func() error) {
 	go func() { done <- read() }()
 	select {
 	case err := <-done:
-		if !errors.Is(err, errNotRegularFile) {
-			t.Fatalf("read = %v, want errNotRegularFile", err)
+		if !errors.Is(err, fs.ErrNotRegularFile) {
+			t.Fatalf("read = %v, want ErrNotRegularFile", err)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("guarded read blocked on a FIFO")
 	}
-}
-
-func TestReadControlFileRejectsFIFO(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	mkfifo(t, path)
-	assertRefusedQuickly(t, func() error {
-		_, err := readControlFile(path)
-		return err
-	})
-}
-
-func TestReadControlFileRejectsSymlinkToFIFO(t *testing.T) {
-	dir := t.TempDir()
-	fifo := filepath.Join(dir, "fifo")
-	mkfifo(t, fifo)
-	link := filepath.Join(dir, "settings.json")
-	if err := os.Symlink(fifo, link); err != nil {
-		t.Fatal(err)
-	}
-	assertRefusedQuickly(t, func() error {
-		_, err := readControlFile(link)
-		return err
-	})
 }
 
 // TestLoadCatalogRejectsFIFO pins the status hang: a FIFO at WTM_RATES is the
@@ -89,49 +69,6 @@ func TestLoadCatalogRejectsSymlinkToFIFO(t *testing.T) {
 	t.Setenv(ratesEnv, link)
 	assertRefusedQuickly(t, func() error {
 		_, err := loadCatalog()
-		return err
-	})
-}
-
-func TestReadControlFileAllowsSymlinkToRegularFile(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "target.json")
-	writeFile(t, target, `{"ok":true}`, 0o600)
-	link := filepath.Join(dir, "settings.json")
-	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
-	}
-	b, err := readControlFile(link)
-	if err != nil || string(b) != `{"ok":true}` {
-		t.Fatalf("symlinked control file = (%q, %v), want the target body", b, err)
-	}
-}
-
-func TestReadControlFileRejectsSymlinkToDevice(t *testing.T) {
-	dir := t.TempDir()
-	link := filepath.Join(dir, "settings.json")
-	if err := os.Symlink("/dev/null", link); err != nil {
-		t.Fatal(err)
-	}
-	// A device opens cleanly, so only a check on the handle can refuse it.
-	assertRefusedQuickly(t, func() error {
-		_, err := readControlFile(link)
-		return err
-	})
-}
-
-func TestReadControlFileRefusesFIFODespiteWriter(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	mkfifo(t, path)
-	// O_RDWR keeps a live writer on the FIFO without a blocking handshake, so a
-	// type check that came after the open would read forever instead of refusing.
-	writer, err := os.OpenFile(path, os.O_RDWR|unix.O_NONBLOCK, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = writer.Close() }()
-	assertRefusedQuickly(t, func() error {
-		_, err := readControlFile(path)
 		return err
 	})
 }
@@ -169,22 +106,6 @@ func TestValidMCPConfigRejectsFIFO(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("FIFO MCP config was refused without a warning")
-	}
-}
-
-// TestReadControlFileCapsSymlinkTarget pins the review case: a symlink to a
-// large regular file must hit the size cap, not read past it.
-func TestReadControlFileCapsSymlinkTarget(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "target.json")
-	writeFile(t, target, strings.Repeat("a", maxControlFileBytes+1), 0o600)
-	link := filepath.Join(dir, "settings.json")
-	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
-	}
-	_, err := readControlFile(link)
-	if !errors.Is(err, errFileTooLarge) {
-		t.Fatalf("oversized symlink target = %v, want errFileTooLarge", err)
 	}
 }
 
@@ -233,9 +154,9 @@ func TestControlStoresRejectOversizedFile(t *testing.T) {
 	for _, tc := range controlStores() {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(wtmHome(t), tc.file)
-			writeFile(t, path, strings.Repeat("a", maxControlFileBytes+1), 0o600)
-			if err := tc.read(); !errors.Is(err, errFileTooLarge) {
-				t.Fatalf("%s = %v, want errFileTooLarge", tc.file, err)
+			testutil.WriteFile(t, path, strings.Repeat("a", fs.MaxControlFileBytes+1), 0o600)
+			if err := tc.read(); !errors.Is(err, fs.ErrFileTooLarge) {
+				t.Fatalf("%s = %v, want ErrFileTooLarge", tc.file, err)
 			}
 		})
 	}

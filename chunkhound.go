@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"wtm/internal/fs"
 )
 
 // chunkhound.go — the only file that knows ChunkHound's workspace layout.
@@ -34,14 +35,14 @@ var errNoChunkHound = errors.New("chunkhound not on PATH")
 // existence paths come from the same helpers the capability registry uses for
 // its ChunkHound state, so the two views cannot drift.
 func hasChunkHoundWorkspace(root string) bool {
-	return exists(filepath.Join(root, chunkhoundConfigFile)) || exists(chunkhoundDBPath(root))
+	return fs.Exists(filepath.Join(root, chunkhoundConfigFile)) || fs.Exists(chunkhoundDBPath(root))
 }
 
 // hasChunkHoundDB reports whether root carries the database file, the only
 // workspace part that gives a copied index. Config alone means a fresh index is
 // built. copyChunkHound still copies the directory: a copy rule, not presence.
 func hasChunkHoundDB(root string) bool {
-	return exists(chunkhoundDBPath(root))
+	return fs.Exists(chunkhoundDBPath(root))
 }
 
 func chunkhoundDBDir(root string) string {
@@ -55,13 +56,13 @@ func chunkhoundDBPath(root string) string {
 // copyChunkHound replicates config and db from srcRoot to dstRoot. Live daemon
 // state is never copied: it is root-specific and lies about a running daemon.
 func copyChunkHound(srcRoot, dstRoot string) error {
-	if src := filepath.Join(srcRoot, chunkhoundConfigFile); exists(src) {
-		if err := copyFile(src, filepath.Join(dstRoot, chunkhoundConfigFile)); err != nil {
+	if src := filepath.Join(srcRoot, chunkhoundConfigFile); fs.Exists(src) {
+		if err := fs.CopyFile(src, filepath.Join(dstRoot, chunkhoundConfigFile)); err != nil {
 			return err
 		}
 	}
-	if src := chunkhoundDBDir(srcRoot); exists(src) {
-		if err := cloneDir(src, chunkhoundDBDir(dstRoot)); err != nil {
+	if src := chunkhoundDBDir(srcRoot); fs.Exists(src) {
+		if err := fs.CloneDir(src, chunkhoundDBDir(dstRoot)); err != nil {
 			return err
 		}
 	}
@@ -73,21 +74,21 @@ func copyChunkHound(srcRoot, dstRoot string) error {
 // differs (DuckDBIndexedRootMismatchError). Unknown keys are preserved.
 func rewriteRootGuard(dstRoot string) error {
 	p := filepath.Join(chunkhoundDBDir(dstRoot), rootGuardName)
-	if !exists(p) {
+	if !fs.Exists(p) {
 		return nil
 	}
 	var m map[string]json.RawMessage
-	if err := readJSON(p, &m); err != nil {
+	if err := fs.ReadJSON(p, &m); err != nil {
 		return fmt.Errorf("root guard %s: %w", p, err)
 	}
-	raw, err := json.Marshal(filepath.ToSlash(canonical(dstRoot)))
+	raw, err := json.Marshal(filepath.ToSlash(fs.Canonical(dstRoot)))
 	// WHY canonical, not Clean: symlinked parents (/tmp -> /private/tmp on
 	// macOS) must match what DuckDB records, else IndexedRootMismatch.
 	if err != nil {
 		return err
 	}
 	m["indexed_root_path"] = raw
-	return writeJSON(p, m)
+	return fs.WriteJSON(p, m)
 }
 
 func rewriteDBPath(srcRoot, dstRoot string, db map[string]json.RawMessage) (bool, error) {
@@ -95,7 +96,7 @@ func rewriteDBPath(srcRoot, dstRoot string, db map[string]json.RawMessage) (bool
 	if pr, ok := db["path"]; !ok || json.Unmarshal(pr, &path) != nil || !filepath.IsAbs(path) {
 		return false, nil
 	}
-	rel, err := filepath.Rel(srcRoot, canonical(path))
+	rel, err := filepath.Rel(srcRoot, fs.Canonical(path))
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return false, nil
 	}
@@ -113,7 +114,7 @@ func applyPatchedDB(p string, m, db map[string]json.RawMessage) error {
 		return err
 	}
 	m["database"] = raw
-	return writeJSON(p, m)
+	return fs.WriteJSON(p, m)
 }
 
 // patchDatabasePath rewrites an absolute database.path located inside srcRoot
@@ -126,11 +127,11 @@ func applyPatchedDB(p string, m, db map[string]json.RawMessage) error {
 // claim) rather than failing the run or passing silently.
 func patchDatabasePath(srcRoot, dstRoot string) error {
 	p := filepath.Join(dstRoot, chunkhoundConfigFile)
-	if !exists(p) {
+	if !fs.Exists(p) {
 		return nil
 	}
 	var m map[string]json.RawMessage
-	if err := readJSON(p, &m); err != nil {
+	if err := fs.ReadJSON(p, &m); err != nil {
 		warnf("%s is not valid JSON (%s); leaving unpatched", p, err)
 		return nil
 	}
