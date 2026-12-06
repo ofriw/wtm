@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/testutil"
 )
 
@@ -74,10 +75,10 @@ func TestClaudeUsageDedupePrefersLargest(t *testing.T) {
 	// The two records for turn x collapse to the one with output 400 and the
 	// web-search count.
 	first := events[0]
-	if first.tokens.output != 400 {
-		t.Errorf("output = %d, want 400 (largest stream wins)", first.tokens.output)
+	if first.tokens.Output != 400 {
+		t.Errorf("output = %d, want 400 (largest stream wins)", first.tokens.Output)
 	}
-	if first.tokens.cacheWrite5m != 20 || first.tokens.cacheWrite1h != 0 {
+	if first.tokens.CacheWrite5m != 20 || first.tokens.CacheWrite1h != 0 {
 		t.Errorf("cache classes = %+v, want 5m=20 1h=0", first.tokens)
 	}
 	if first.webSearch != 2 {
@@ -94,7 +95,7 @@ func TestClaudeUsageDedupePrefersLargest(t *testing.T) {
 // holds it.
 func TestClaudeUsageDedupeAcrossSessions(t *testing.T) {
 	event := func(id string, output int64) usageEvent {
-		return usageEvent{at: at(0), key: id + ":r1", model: "m", tokens: promptTokens{output: output}}
+		return usageEvent{at: at(0), key: id + ":r1", model: "m", tokens: core.PromptTokens{Output: output}}
 	}
 	sessions := [][]usageEvent{
 		{event("m1", 100), event("m2", 10)},
@@ -108,7 +109,7 @@ func TestClaudeUsageDedupeAcrossSessions(t *testing.T) {
 	if a[0].key != "m2:r1" {
 		t.Errorf("session a kept %q, want m2 only", a[0].key)
 	}
-	if len(b) != 1 || b[0].tokens.output != 400 {
+	if len(b) != 1 || b[0].tokens.Output != 400 {
 		t.Errorf("session b = %+v, want the largest m1 record alone", b)
 	}
 }
@@ -118,7 +119,7 @@ func TestClaudeUsageDedupeAcrossSessions(t *testing.T) {
 // price is real money.
 func TestClaudeDedupeWebSearchBreaksTokenTie(t *testing.T) {
 	mk := func(web int64) usageEvent {
-		return usageEvent{at: at(0), key: "m1:r1", model: "m", tokens: promptTokens{output: 10}, webSearch: web}
+		return usageEvent{at: at(0), key: "m1:r1", model: "m", tokens: core.PromptTokens{Output: 10}, webSearch: web}
 	}
 	sessions := [][]usageEvent{{mk(1)}, {mk(3)}}
 	billed := dedupeKeyedEvents(sessions, nil)
@@ -211,8 +212,8 @@ func TestClaudeUsageTruncatedFinalRecordKeepsCompleted(t *testing.T) {
 func TestClaudeUsageUnclassifiedCacheWrite(t *testing.T) {
 	events := dedupeOne(parseClaudeFixture(t))
 	second := events[1]
-	if second.tokens.unclassifiedCacheWrite != 50 {
-		t.Fatalf("unclassifiedCacheWrite = %d, want 50", second.tokens.unclassifiedCacheWrite)
+	if second.tokens.UnclassifiedCacheWrite != 50 {
+		t.Fatalf("unclassifiedCacheWrite = %d, want 50", second.tokens.UnclassifiedCacheWrite)
 	}
 }
 
@@ -249,7 +250,7 @@ func TestClaudeUsageOversizedRecordIsDropped(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("got %d events, want only the good record: %+v", len(events), events)
 	}
-	if events[0].tokens.input != 100 || events[0].tokens.output != 10 {
+	if events[0].tokens.Input != 100 || events[0].tokens.Output != 10 {
 		t.Errorf("good record tokens = %+v, want input=100 output=10", events[0].tokens)
 	}
 }
@@ -302,11 +303,11 @@ func TestClaudeUsageSkipsCorruptLines(t *testing.T) {
 	}
 	deduped := dedupeOne(events)
 	first := deduped[0]
-	if first.tokens.output != 400 || first.webSearch != 2 || first.tier != "standard" {
+	if first.tokens.Output != 400 || first.webSearch != 2 || first.tier != "standard" {
 		t.Errorf("good turn corrupted: %+v, want output=400 webSearch=2 tier=standard", first)
 	}
-	if second := deduped[1]; second.tokens.unclassifiedCacheWrite != 50 {
-		t.Errorf("unclassifiedCacheWrite = %d, want 50", second.tokens.unclassifiedCacheWrite)
+	if second := deduped[1]; second.tokens.UnclassifiedCacheWrite != 50 {
+		t.Errorf("unclassifiedCacheWrite = %d, want 50", second.tokens.UnclassifiedCacheWrite)
 	}
 }
 
@@ -328,7 +329,7 @@ func TestClaudeActivityCausalTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 	blocks := sessionBlocks(parsed.activity)
-	if got := unionDuration(blocks); got != 70*time.Second {
+	if got := core.UnionDuration(blocks); got != 70*time.Second {
 		t.Fatalf("active = %v, want 70s", got)
 	}
 	if len(blocks) != 2 {

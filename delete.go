@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"wtm/internal/core"
 	"wtm/internal/git"
 )
 
@@ -39,27 +40,27 @@ func cmdDelete(g *globals, args []string) error {
 	return deleteWorktree(g, o)
 }
 
-func prepareDelete(g *globals, o deleteOptions) (workspace, worktree, remotePlan, error) {
+func prepareDelete(g *globals, o deleteOptions) (workspace, core.Worktree, remotePlan, error) {
 	ws, err := loadWorkspaceProgress(g, true)
 	if err != nil {
-		return workspace{}, worktree{}, remotePlan{}, err
+		return workspace{}, core.Worktree{}, remotePlan{}, err
 	}
 	branch, def, err := resolveRepoBranch(ws.root, o.branch)
 	if err != nil {
-		return workspace{}, worktree{}, remotePlan{}, err
+		return workspace{}, core.Worktree{}, remotePlan{}, err
 	}
-	w, err := checkedDeleteTarget(exactBranch(ws.wts, branch.name), branch.name, def)
+	w, err := checkedDeleteTarget(exactBranch(ws.wts, branch.Name), branch.Name, def)
 	if err != nil {
-		return workspace{}, worktree{}, remotePlan{}, err
+		return workspace{}, core.Worktree{}, remotePlan{}, err
 	}
 	now := nowFunc()
 	// Same ACTIVE disclosure as gc --path (findWorktreeByPath).
-	if !w.unused(now, ws.ttl) {
-		warnf("%s is ACTIVE (%s)", w.Path, w.status(now, ws.ttl))
+	if !w.Unused(now, ws.ttl) {
+		warnf("%s is ACTIVE (%s)", w.Path, w.Status(now, ws.ttl))
 	}
 	// Dirty is computed here, not inside the shared resolver.
 	w.Dirty = git.WorktreeDirty(w.Path)
-	selected := []worktree{*w}
+	selected := []core.Worktree{*w}
 	plan := planRemotes(selected, survivingWorktrees(ws.wts, selected), o.keepRemote, ws.root)
 	return ws, *w, plan, nil
 }
@@ -84,20 +85,20 @@ func deleteWorktree(g *globals, o deleteOptions) error {
 // resolveRepoBranch resolves raw against local refs and returns the stored
 // branch plus the stored default branch. delete and promote share it so target
 // identity never depends on the caller's spelling.
-func resolveRepoBranch(root, raw string) (branchChoice, string, error) {
+func resolveRepoBranch(root, raw string) (core.BranchChoice, string, error) {
 	refs, err := git.LocalBranches(root)
 	if err != nil {
-		return branchChoice{}, "", err
+		return core.BranchChoice{}, "", err
 	}
-	choice, err := resolveLocalBranch(refs, raw, branchForAddress)
+	choice, err := core.ResolveLocalBranch(refs, raw, core.BranchForAddress)
 	if err != nil {
-		return branchChoice{}, "", err
+		return core.BranchChoice{}, "", err
 	}
 	def, _ := git.DefaultBranch(root)
-	return choice, storedBranchName(refs, def), nil
+	return choice, core.StoredBranchName(refs, def), nil
 }
 
-func exactBranch(wts []worktree, branch string) *worktree {
+func exactBranch(wts []core.Worktree, branch string) *core.Worktree {
 	for i := range wts {
 		if branch != "" && wts[i].Branch == branch {
 			return &wts[i]
@@ -106,7 +107,7 @@ func exactBranch(wts []worktree, branch string) *worktree {
 	return nil
 }
 
-func checkedDeleteTarget(w *worktree, branch, defBranch string) (*worktree, error) {
+func checkedDeleteTarget(w *core.Worktree, branch, defBranch string) (*core.Worktree, error) {
 	if w == nil {
 		return nil, fmt.Errorf("%w %q", errNoWorktreeForBranch, branch)
 	}
@@ -121,9 +122,9 @@ func checkedDeleteTarget(w *worktree, branch, defBranch string) (*worktree, erro
 
 // confirmDelete obtains consent unless --yes. The branch names the target, but
 // the removal still destroys uncommitted work, remote history and sessions.
-func confirmDelete(g *globals, w worktree, plan remotePlan) error {
+func confirmDelete(g *globals, w core.Worktree, plan remotePlan) error {
 	if w.Dirty {
-		warnf("%s has uncommitted changes", displayPath(w.Path))
+		warnf("%s has uncommitted changes", core.DisplayPath(w.Path))
 	}
 	if g.yes {
 		return nil
@@ -142,7 +143,7 @@ func confirmDelete(g *globals, w worktree, plan remotePlan) error {
 	return nil
 }
 
-func deletePromptTitle(w worktree, remotes int) string {
+func deletePromptTitle(w core.Worktree, remotes int) string {
 	// An orphan retry has no worktree path; name the branch only.
 	if w.Path == "" {
 		title := fmt.Sprintf("Delete local branch %s", w.Branch)
@@ -151,7 +152,7 @@ func deletePromptTitle(w worktree, remotes int) string {
 		}
 		return title + "?"
 	}
-	title := fmt.Sprintf("Delete worktree %s, local branch %s", displayPath(w.Path), w.Branch)
+	title := fmt.Sprintf("Delete worktree %s, local branch %s", core.DisplayPath(w.Path), w.Branch)
 	if remotes > 0 {
 		title += fmt.Sprintf(", and %d remote branch(es)", remotes)
 	}
@@ -178,14 +179,14 @@ func finishLocalDelete(root, branch string, res *gcResult, runErr error) error {
 
 // runDelete performs the gc removal, then force-deletes the local branch the
 // command is addressed by. Keep this recovery ref until all cleanup succeeds.
-func runDelete(g *globals, root string, w worktree, plan remotePlan, keepSessions bool, idx sessionIndex) (gcResult, error) {
+func runDelete(g *globals, root string, w core.Worktree, plan remotePlan, keepSessions bool, idx sessionIndex) (gcResult, error) {
 	// confirmDelete already disclosed uncommitted changes before consent, so
 	// clear Dirty to keep removeOneWorktree from warning a second time.
 	w.Dirty = false
 	var res gcResult
 	runErr := withProgress(g, progressOptions{}, func(p *progress) error {
 		var rerr error
-		res, rerr = gcCleanup(root, []worktree{w}, plan, keepSessions, idx, gcMode{}, nowFunc(), p)
+		res, rerr = gcCleanup(root, []core.Worktree{w}, plan, keepSessions, idx, gcMode{}, nowFunc(), p)
 		return rerr
 	})
 	if len(res.Removed) > 0 {
@@ -211,27 +212,27 @@ func deleteOrphanFallback(g *globals, o deleteOptions, cause error) error {
 	if err != nil {
 		return err
 	}
-	if !branch.exists {
+	if !branch.Exists {
 		return cause
 	}
-	if branch.name == def {
-		return fmt.Errorf("refusing to remove default branch %q", branch.name)
+	if branch.Name == def {
+		return fmt.Errorf("refusing to remove default branch %q", branch.Name)
 	}
-	return runBranchOnlyDelete(g, o, ws.root, ws.wts, branch.name)
+	return runBranchOnlyDelete(g, o, ws.root, ws.wts, branch.Name)
 }
 
 // runBranchOnlyDelete confirms and runs the worktree-less retry: the remote
 // upstream (unless kept) via the shared veto-aware purge, then the branch. It
 // refuses a branch a live worktree still holds; the resolved stored name makes
 // that comparison independent of the argument spelling.
-func runBranchOnlyDelete(g *globals, o deleteOptions, root string, wts []worktree, branch string) error {
+func runBranchOnlyDelete(g *globals, o deleteOptions, root string, wts []core.Worktree, branch string) error {
 	if w := exactBranch(wts, branch); w != nil {
-		return fmt.Errorf("refusing branch-only delete of %q: checked out at %s", branch, displayPath(w.Path))
+		return fmt.Errorf("refusing branch-only delete of %q: checked out at %s", branch, core.DisplayPath(w.Path))
 	}
 	warnf("no worktree for branch %q; continuing with branch-only cleanup", branch)
 	ups, _ := git.BranchUpstreams(root)
-	w := worktree{Branch: branch, Upstream: ups[branch]}
-	plan := planRemotes([]worktree{w}, wts, o.keepRemote, root)
+	w := core.Worktree{Branch: branch, Upstream: ups[branch]}
+	plan := planRemotes([]core.Worktree{w}, wts, o.keepRemote, root)
 	if cerr := confirmDelete(g, w, plan); cerr != nil {
 		if errors.Is(cerr, errAborted) && g.json {
 			return gcReport(g, abortGCResult(gcOptions{keepSessions: o.keepSessions, keepRemote: o.keepRemote}))
@@ -244,7 +245,7 @@ func runBranchOnlyDelete(g *globals, o deleteOptions, root string, wts []worktre
 
 // runOrphanDelete deletes the orphan's remote upstream (unless kept) and the
 // local branch, reusing the shared purge and branch finishers.
-func runOrphanDelete(g *globals, root string, w worktree, plan remotePlan, keepSessions bool) (gcResult, error) {
+func runOrphanDelete(g *globals, root string, w core.Worktree, plan remotePlan, keepSessions bool) (gcResult, error) {
 	res := emptyGCResult(keepSessions, plan.keptRemote())
 	runErr := withProgress(g, progressOptions{}, func(p *progress) error {
 		if !plan.keep && w.Upstream.OnRemote() {

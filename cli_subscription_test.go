@@ -287,7 +287,7 @@ func TestPiDualModeMeteredTwinWinsBothOrders(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			u := piUsageWorktree(t, sessions...)
-			if got := u.cost().cell(); got != "$1.00" {
+			if got := costPairCell(u.Cost()); got != "$1.00" {
 				t.Fatalf("cost = %q, want the metered list price $1.00 (the covered anthropic copy never substitutes)", got)
 			}
 			if j := worktreeJSON(t, &u); j["cost"] != 1.0 {
@@ -318,7 +318,7 @@ func TestPiCoveredPricedTwinBillsAtListBothOrders(t *testing.T) {
 			if j["cost"] != 1.0 {
 				t.Errorf("json cost = %v, want 1 (preserve the priced covered list)", j["cost"])
 			}
-			if u.partial {
+			if u.Partial {
 				t.Error("a disputed duplicate must not taint partial")
 			}
 			if _, ok := j["listCost"]; ok {

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"wtm/internal/core"
 	"wtm/internal/testutil"
 )
 
@@ -17,12 +18,12 @@ func TestChunkhoundCapabilityState(t *testing.T) {
 		name string
 		cfg  bool
 		db   bool
-		want capState
+		want core.CapState
 	}{
-		{"none", false, false, capAbsent},
-		{"config only", true, false, capPartial},
-		{"db only", false, true, capPartial},
-		{"both", true, true, capPresent},
+		{"none", false, false, core.CapAbsent},
+		{"config only", true, false, core.CapPartial},
+		{"db only", false, true, core.CapPartial},
+		{"both", true, true, core.CapPresent},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,9 +45,9 @@ func TestChunkhoundCapabilityState(t *testing.T) {
 // TestCapabilityApplicability pins the n/a distinction: a capability no
 // worktree uses is not applicable, while an applicable one absent here is "-".
 func TestCapabilityApplicability(t *testing.T) {
-	wts := []worktree{
-		{Path: "/a", Caps: map[string]capState{"mcp": capPresent}},
-		{Path: "/b", Caps: map[string]capState{"chunkhound": capPartial}},
+	wts := []core.Worktree{
+		{Path: "/a", Caps: map[string]core.CapState{"mcp": core.CapPresent}},
+		{Path: "/b", Caps: map[string]core.CapState{"chunkhound": core.CapPartial}},
 	}
 	active := activeCapabilities(wts)
 	for _, id := range []string{"mcp", "chunkhound"} {
@@ -86,7 +87,7 @@ func TestMCPCapabilityEquallySupported(t *testing.T) {
 			root := t.TempDir()
 			testutil.WriteFile(t, filepath.Join(root, rel), "{}", 0o644)
 			in := capInput{root: root, mcp: mcpConfigs(root, nil)}
-			if got := mcpCapability.probe(in); got != capPresent {
+			if got := mcpCapability.probe(in); got != core.CapPresent {
 				t.Errorf("%s: mcp = %v, want present", rel, got)
 			}
 		})
@@ -95,7 +96,7 @@ func TestMCPCapabilityEquallySupported(t *testing.T) {
 		root := t.TempDir()
 		testutil.WriteFile(t, filepath.Join(root, piNativeMCPFile), "{not json", 0o644)
 		in := capInput{root: root, mcp: mcpConfigs(root, nil)}
-		if got := mcpCapability.probe(in); got != capAbsent {
+		if got := mcpCapability.probe(in); got != core.CapAbsent {
 			t.Errorf("corrupt config: mcp = %v, want absent", got)
 		}
 	})
@@ -106,22 +107,22 @@ func TestGroupedCell(t *testing.T) {
 	ctx := columnContext{active: active}
 	cases := []struct {
 		name string
-		caps map[string]capState
+		caps map[string]core.CapState
 		want string
 	}{
-		{"all present", map[string]capState{"chunkhound": capPresent, "mcp": capPresent}, "chunk mcp"},
-		{"partial and absent", map[string]capState{"chunkhound": capPartial}, "chunk~"},
-		{"present and absent", map[string]capState{"chunkhound": capPresent}, "chunk"},
+		{"all present", map[string]core.CapState{"chunkhound": core.CapPresent, "mcp": core.CapPresent}, "chunk mcp"},
+		{"partial and absent", map[string]core.CapState{"chunkhound": core.CapPartial}, "chunk~"},
+		{"present and absent", map[string]core.CapState{"chunkhound": core.CapPresent}, "chunk"},
 		{"empty", nil, "-"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := cellIntegrations(worktree{Caps: tc.caps}, ctx); got != tc.want {
+			if got := cellIntegrations(core.Worktree{Caps: tc.caps}, ctx); got != tc.want {
 				t.Errorf("cellIntegrations = %q, want %q", got, tc.want)
 			}
 		})
 	}
-	if got := cellIntegrations(worktree{}, columnContext{}); got != "-" {
+	if got := cellIntegrations(core.Worktree{}, columnContext{}); got != "-" {
 		t.Errorf("no applicable capability must render %q, got %q", "-", got)
 	}
 }

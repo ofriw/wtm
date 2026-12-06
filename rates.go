@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 )
 
@@ -129,13 +130,13 @@ func invalidCost(v float64) string { return invalidAmount(v, maxSessionCost, "US
 // addReportedCost trusts a harness-reported figure only inside the cost bound.
 // A rejected figure taints the value as unknown and warns once, so corrupt
 // money never renders as exact dollars.
-func addReportedCost(m *money, v float64, field string, warn warnSink) {
+func addReportedCost(m *core.Money, v float64, field string, warn warnSink) {
 	if cause := invalidCost(v); cause != "" {
-		m.addUnknown()
+		m.AddUnknown()
 		doWarnSink(warn, fmt.Errorf("%s: %s", field, cause))
 		return
 	}
-	m.addKnown(v)
+	m.AddKnown(v)
 }
 
 // invalidCount names why a count cannot be used; zero is a real "none".
@@ -153,13 +154,13 @@ func invalidCount(n int64) string {
 
 // sanitizeTokens zeroes every rejected class and marks its tier, so neither the
 // price nor the cell shows a corrupt count. The mark is sticky across folding.
-func sanitizeTokens(t promptTokens, model string, warn warnSink) promptTokens {
-	t.sanitize(&t.input, tierInput, model, "input", warn)
-	t.sanitize(&t.output, tierOutput, model, "output", warn)
-	t.sanitize(&t.cacheRead, tierCacheRead, model, "cacheRead", warn)
-	t.sanitize(&t.cacheWrite5m, tierCacheWrite, model, "cacheWrite5m", warn)
-	t.sanitize(&t.cacheWrite1h, tierCacheWrite, model, "cacheWrite1h", warn)
-	t.sanitize(&t.unclassifiedCacheWrite, tierCacheWrite, model, "unclassifiedCacheWrite", warn)
+func sanitizeTokens(t core.PromptTokens, model string, warn warnSink) core.PromptTokens {
+	sanitizeTokenClass(&t, &t.Input, core.TierInput, model, "input", warn)
+	sanitizeTokenClass(&t, &t.Output, core.TierOutput, model, "output", warn)
+	sanitizeTokenClass(&t, &t.CacheRead, core.TierCacheRead, model, "cacheRead", warn)
+	sanitizeTokenClass(&t, &t.CacheWrite5m, core.TierCacheWrite, model, "cacheWrite5m", warn)
+	sanitizeTokenClass(&t, &t.CacheWrite1h, core.TierCacheWrite, model, "cacheWrite1h", warn)
+	sanitizeTokenClass(&t, &t.UnclassifiedCacheWrite, core.TierCacheWrite, model, "unclassifiedCacheWrite", warn)
 	sanitizeWriteConflict(&t, model, warn)
 	return t
 }
@@ -167,22 +168,22 @@ func sanitizeTokens(t promptTokens, model string, warn warnSink) promptTokens {
 // sanitizeWriteConflict rejects a cache-write split the parser found contradicted
 // by its own stated total. The parser has no warning sink, so it flags the tier
 // and this single sanitizing site names it and zeroes every write class.
-func sanitizeWriteConflict(t *promptTokens, model string, warn warnSink) {
-	if !t.conflicts.has(tierCacheWrite) {
+func sanitizeWriteConflict(t *core.PromptTokens, model string, warn warnSink) {
+	if !t.Conflicts.Has(core.TierCacheWrite) {
 		return
 	}
 	doWarnSink(warn, fmt.Errorf("model %s cache write split: contradicts the stated cache_creation total; count stays unknown", model))
-	t.corrupt = t.corrupt.with(tierCacheWrite)
-	t.cacheWrite5m, t.cacheWrite1h, t.unclassifiedCacheWrite = 0, 0, 0
+	t.Corrupt = t.Corrupt.With(core.TierCacheWrite)
+	t.CacheWrite5m, t.CacheWrite1h, t.UnclassifiedCacheWrite = 0, 0, 0
 	// Clear the flag so a second sanitize of the same events cannot re-emit the
-	// warning: this site is the single-warning owner (see promptTokens.conflicts).
-	t.conflicts = 0
+	// warning: this site is the single-warning owner (see PromptTokens.Conflicts).
+	t.Conflicts = 0
 }
 
-func (t *promptTokens) sanitize(n *int64, id tier, model, class string, warn warnSink) {
+func sanitizeTokenClass(t *core.PromptTokens, n *int64, id core.Tier, model, class string, warn warnSink) {
 	if cause := invalidCount(*n); cause != "" {
 		doWarnSink(warn, fmt.Errorf("model %s token %s: %s; count stays unknown", model, class, cause))
-		t.corrupt = t.corrupt.with(id)
+		t.Corrupt = t.Corrupt.With(id)
 		*n = 0
 	}
 }
@@ -316,7 +317,7 @@ type modelRate struct {
 
 // ratesFor picks the tier and context set. nil means the pair is unpriced, so
 // the record reads unknown rather than silently mispriced.
-func (r modelRate) ratesFor(tier string, t promptTokens) *tokenRates {
+func (r modelRate) ratesFor(tier string, t core.PromptTokens) *tokenRates {
 	above, ok := r.aboveContext(t)
 	if !ok {
 		return nil
@@ -340,14 +341,14 @@ func (r modelRate) ratesFor(tier string, t promptTokens) *tokenRates {
 // the context unknown, so choosing a set would invent a price; ok=false refuses
 // the event. Without long rates the standard set is context-free, so a model
 // with only standard rates still prices valid sibling tokens.
-func (r modelRate) aboveContext(t promptTokens) (above bool, ok bool) {
+func (r modelRate) aboveContext(t core.PromptTokens) (above bool, ok bool) {
 	if !r.hasAbove {
 		return false, true
 	}
-	if t.corruptPrompt() {
+	if t.CorruptPrompt() {
 		return false, false
 	}
-	return t.context() > longContextThreshold, true
+	return t.Context() > longContextThreshold, true
 }
 
 // standardRates selects the standard set, or the long-context set when the
@@ -404,26 +405,26 @@ func (c catalog) priceWith(e usageEvent, warn warnSink) pricedEvent {
 // billed side mirrors the list here; usagePricer substitutes coverage per tier.
 func priceRates(r modelRate, rates tokenRates, e usageEvent, searchCorrupt bool, warn warnSink) pricedEvent {
 	p := pricedEvent{tiers: priceTiers(rates, e.tokens, e.model, warn)}
-	p.tiers.taintCorrupt(e.tokens.corrupt)
-	p.total.list.addKnown(0)           // resolved: a zero is a real zero
-	p.total.list.add(p.tiers.totals()) // a tainted tier taints the total
-	priceWebSearch(&p.total.list, r, e, warn)
+	p.tiers.TaintCorrupt(e.tokens.Corrupt)
+	p.total.List.AddKnown(0)           // resolved: a zero is a real zero
+	p.total.List.Add(p.tiers.Totals()) // a tainted tier taints the total
+	priceWebSearch(&p.total.List, r, e, warn)
 	if searchCorrupt {
-		p.total.list.addUnknown()
+		p.total.List.AddUnknown()
 	}
-	if cause := invalidCost(p.total.list.amount); cause != "" && p.total.list.known() {
+	if cause := invalidCost(p.total.List.Amount); cause != "" && p.total.List.Known() {
 		doWarnSink(warn, fmt.Errorf("model %s event price: %s; cost stays unknown", e.model, cause))
-		p.total.list.addUnknown()
+		p.total.List.AddUnknown()
 	}
-	p.total.billed = p.total.list
+	p.total.Billed = p.total.List
 	return p
 }
 
 // unpriced is an event with no resolvable rate: both sides unknown and no tiers.
 func unpriced() pricedEvent {
 	var p pricedEvent
-	p.total.list.addUnknown()
-	p.total.billed.addUnknown()
+	p.total.List.AddUnknown()
+	p.total.Billed.AddUnknown()
 	return p
 }
 
@@ -431,28 +432,18 @@ func unpriced() pricedEvent {
 // classes (5m, 1h) collapse into the single write tier, while an unclassified
 // write is priced at the 5-minute rate and marked estimated. The billed side
 // starts equal to the list; the subscription substitution replaces it later.
-func priceTiers(r tokenRates, t promptTokens, model string, warn warnSink) tokenTiers {
-	var tiers tokenTiers
-	addClass(&tiers[tierInput].list, r.input, t.input, model, "input", warn)
-	addClass(&tiers[tierOutput].list, r.output, t.output, model, "output", warn)
-	addClass(&tiers[tierCacheRead].list, r.cacheRead, t.cacheRead, model, "cacheRead", warn)
-	addClass(&tiers[tierCacheWrite].list, r.cacheWrite5m, t.cacheWrite5m, model, "cacheWrite5m", warn)
-	addClass(&tiers[tierCacheWrite].list, r.cacheWrite1h, t.cacheWrite1h, model, "cacheWrite1h", warn)
-	addEstimatedClass(&tiers[tierCacheWrite].list, r.cacheWrite5m, t.unclassifiedCacheWrite, model, "unclassifiedCacheWrite", warn)
+func priceTiers(r tokenRates, t core.PromptTokens, model string, warn warnSink) core.TokenTiers {
+	var tiers core.TokenTiers
+	addClass(&tiers[core.TierInput].List, r.input, t.Input, model, "input", warn)
+	addClass(&tiers[core.TierOutput].List, r.output, t.Output, model, "output", warn)
+	addClass(&tiers[core.TierCacheRead].List, r.cacheRead, t.CacheRead, model, "cacheRead", warn)
+	addClass(&tiers[core.TierCacheWrite].List, r.cacheWrite5m, t.CacheWrite5m, model, "cacheWrite5m", warn)
+	addClass(&tiers[core.TierCacheWrite].List, r.cacheWrite1h, t.CacheWrite1h, model, "cacheWrite1h", warn)
+	addEstimatedClass(&tiers[core.TierCacheWrite].List, r.cacheWrite5m, t.UnclassifiedCacheWrite, model, "unclassifiedCacheWrite", warn)
 	for i := range tiers {
-		tiers[i].billed = tiers[i].list
+		tiers[i].Billed = tiers[i].List
 	}
 	return tiers
-}
-
-// taintCorrupt marks each rejected tier unknown on both sides, so a zeroed count
-// never renders as a partial exact price while good sibling classes keep theirs.
-func (t *tokenTiers) taintCorrupt(mask tierMask) {
-	for id := tier(0); id < numTiers; id++ {
-		if mask.has(id) {
-			t[id].addUnknown()
-		}
-	}
 }
 
 // rejectSearchCount names a corrupt web-search count before any rate lookup, so
@@ -475,24 +466,24 @@ func countCauseError(model, class, cause string) error {
 	return fmt.Errorf("model %s %s: %s; count stays unknown", model, class, cause)
 }
 
-func priceWebSearch(m *money, r modelRate, e usageEvent, warn warnSink) {
+func priceWebSearch(m *core.Money, r modelRate, e usageEvent, warn warnSink) {
 	priceClass(m, r.webSearch, e.webSearch, e.model, "webSearch", warn, 0)
 }
 
-func addClass(m *money, rate *float64, n int64, model, class string, warn warnSink) {
+func addClass(m *core.Money, rate *float64, n int64, model, class string, warn warnSink) {
 	priceClass(m, rate, n, model, class, warn, 0)
 }
 
 // addEstimatedClass prices a class whose split is unknown, at an assumed rate.
 // A nil rate leaves the part unknown: without any basis, an estimate would
 // invent a number, which is worse than an honest gap.
-func addEstimatedClass(m *money, rate *float64, n int64, model, class string, warn warnSink) {
-	priceClass(m, rate, n, model, class, warn, causeCacheWrite)
+func addEstimatedClass(m *core.Money, rate *float64, n int64, model, class string, warn warnSink) {
+	priceClass(m, rate, n, model, class, warn, core.CauseCacheWrite)
 }
 
 // priceClass prices one catalog class under the maxSessionCost ceiling: an
 // accepted count times an accepted rate can still exceed it. cause marks an assumed price.
-func priceClass(m *money, rate *float64, n int64, model, class string, warn warnSink, cause estimateCause) {
+func priceClass(m *core.Money, rate *float64, n int64, model, class string, warn warnSink, cause core.EstimateCause) {
 	if n == 0 {
 		return
 	}
@@ -501,33 +492,33 @@ func priceClass(m *money, rate *float64, n int64, model, class string, warn warn
 	case !ok:
 		return
 	case cause != 0:
-		m.addEstimated(v, cause)
+		m.AddEstimated(v, cause)
 	default:
-		m.addKnown(v)
+		m.AddKnown(v)
 	}
 }
 
 // classProduct validates one class's count, rate, and amount; ok reports whether a price exists.
 // The rate is revalidated at this pricing boundary, so a rate that reached
 // multiplication without catalog validation can never produce a wrong exact price.
-func classProduct(m *money, rate *float64, n int64, model, class string, warn warnSink) (float64, bool) {
+func classProduct(m *core.Money, rate *float64, n int64, model, class string, warn warnSink) (float64, bool) {
 	cause := invalidCount(n)
 	if cause != "" || rate == nil {
 		if cause != "" {
 			doWarnSink(warn, countCauseError(model, class, cause))
 		}
-		m.addUnknown()
+		m.AddUnknown()
 		return 0, false
 	}
 	if c := invalidAmount(*rate, maxCatalogRate, "USD/token"); c != "" {
 		doWarnSink(warn, fmt.Errorf("model %s %s price: %s; cost stays unknown", model, class, c))
-		m.addUnknown()
+		m.AddUnknown()
 		return 0, false
 	}
 	v := float64(n) * *rate
 	if c := invalidCost(v); c != "" {
 		doWarnSink(warn, fmt.Errorf("model %s %s price: %s; cost stays unknown", model, class, c))
-		m.addUnknown()
+		m.AddUnknown()
 		return 0, false
 	}
 	return v, true

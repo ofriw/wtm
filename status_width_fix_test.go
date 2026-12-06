@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 )
 
 // status_width_fix_test.go — the measurement-preserving fit contract: AGE,
@@ -123,23 +124,23 @@ func containsName(names []string, want string) bool { return slices.Contains(nam
 // names, every token class, and a proven list price so LIST participates in the
 // fit. Its natural width is driven by real cell content, so the test derives
 // the budgets instead of hard-coding the report's 116.
-func detailTokenWorktree(t *testing.T, now time.Time) worktree {
+func detailTokenWorktree(t *testing.T, now time.Time) core.Worktree {
 	t.Helper()
-	var u worktreeUsage
-	u.addSession("pi", []usageEvent{
-		{at: now, model: "deepseek/deepseek-v4-flash-vision-exp", tokens: promptTokens{
-			input: 54_000_000, output: 20_000_000, cacheRead: 1_900_000_000, cacheWrite5m: 500_000,
+	var u core.WorktreeUsage
+	addSession(&u, "pi", []usageEvent{
+		{at: now, model: "deepseek/deepseek-v4-flash-vision-exp", tokens: core.PromptTokens{
+			Input: 54_000_000, Output: 20_000_000, CacheRead: 1_900_000_000, CacheWrite5m: 500_000,
 		}},
-		{at: now.Add(time.Hour), model: "mimo-v2.5-pro", tokens: promptTokens{
-			input: 3_900_000, output: 667_100, cacheRead: 75_900_000,
+		{at: now.Add(time.Hour), model: "mimo-v2.5-pro", tokens: core.PromptTokens{
+			Input: 3_900_000, Output: 667_100, CacheRead: 75_900_000,
 		}},
 	}, func(usageEvent) pricedEvent {
-		var list, billed money
-		list.addKnown(41.20)
-		billed.addKnown(0)
-		return pricedEvent{total: costPair{list: list, billed: billed, subscription: true}}
+		var list, billed core.Money
+		list.AddKnown(41.20)
+		billed.AddKnown(0)
+		return pricedEvent{total: core.CostPair{List: list, Billed: billed, Subscription: true}}
 	})
-	return worktree{Path: filepath.Join(t.TempDir(), "wt"), Usage: &u}
+	return core.Worktree{Path: filepath.Join(t.TempDir(), "wt"), Usage: &u}
 }
 
 // detailFitWidths is the width vector the renderer uses for a fitted detail
@@ -229,7 +230,7 @@ func TestDetailTokenGroupDropsWholeOnlyAtModelFloor(t *testing.T) {
 			var errOut string
 			out := captureStdout(t, func() {
 				errOut = captureStderr(t, func() {
-					printStatusDetail([]worktree{cur}, cur.Path, now, colorNever, tc.budget, nil)
+					printStatusDetail([]core.Worktree{cur}, cur.Path, now, colorNever, tc.budget, nil)
 				})
 			})
 			header := detailHeaderLine(out)

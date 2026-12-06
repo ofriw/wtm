@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"time"
+	"wtm/internal/core"
 )
 
 // status_json.go — the status machine contract: the JSON shape, its optional
@@ -106,11 +107,11 @@ func (o optCost) MarshalJSON() ([]byte, error) {
 // one side is priced. Unproven output, a proven equal price, and a proven
 // both-unknown partial all omit the key. When present, a null value means the
 // list is unknown.
-func listCostJSON(p costPair) *optCost {
-	if !p.showsList() || p.bothUnpriced() {
+func listCostJSON(p core.CostPair) *optCost {
+	if !pairShowsList(p) || pairBothUnpriced(p) {
 		return nil
 	}
-	return &optCost{v: p.list.jsonValue()}
+	return &optCost{v: moneyJSONValue(p.List)}
 }
 
 // printJSON writes indented JSON to stdout (machine output contract).
@@ -120,7 +121,7 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 
-func printStatusJSON(wts []worktree, now time.Time, ttl time.Duration, current string) error {
+func printStatusJSON(wts []core.Worktree, now time.Time, ttl time.Duration, current string) error {
 	active := activeCapabilities(wts)
 	out := make([]jsonWorktree, 0, len(wts))
 	for _, w := range wts {
@@ -130,14 +131,14 @@ func printStatusJSON(wts []worktree, now time.Time, ttl time.Duration, current s
 }
 
 // jsonWorktreeFrom projects one worktree into the machine contract.
-func jsonWorktreeFrom(w worktree, now time.Time, ttl time.Duration, active []capability, current string) jsonWorktree {
+func jsonWorktreeFrom(w core.Worktree, now time.Time, ttl time.Duration, active []capability, current string) jsonWorktree {
 	j := jsonWorktree{
 		// WHY: branchName() is the SSOT for detached display so JSON matches the table's "(detached)".
-		Path: w.Path, Branch: w.branchName(), Upstream: w.Upstream.Short, Main: w.Main,
-		Current: w.Path == current, Status: w.status(now, ttl),
+		Path: w.Path, Branch: w.BranchName(), Upstream: w.Upstream.Short, Main: w.Main,
+		Current: w.Path == current, Status: w.Status(now, ttl),
 		Integrations: integrationStates(w, active),
 	}
-	applyCostJSON(&j, w.cost())
+	applyCostJSON(&j, w.Cost())
 	j.LastUsed = rfc3339Ptr(w.LastUsed)
 	j.AgeSeconds = ageSeconds(w, now)
 	j.InputOutputRatio = inputOutputRatioJSON(w.Usage)
@@ -148,21 +149,21 @@ func jsonWorktreeFrom(w worktree, now time.Time, ttl time.Duration, active []cap
 
 // applyCostJSON projects the billed/list pair; listCost is emitted only when a
 // proven subscription makes it differ, and its estimate flag qualifies it.
-func applyCostJSON(j *jsonWorktree, cost costPair) {
-	j.Cost = cost.billed.jsonValue()
-	j.CostEstimated = cost.billed.isEstimated()
+func applyCostJSON(j *jsonWorktree, cost core.CostPair) {
+	j.Cost = moneyJSONValue(cost.Billed)
+	j.CostEstimated = moneyIsEstimated(cost.Billed)
 	if lc := listCostJSON(cost); lc != nil {
 		j.ListCost = lc
-		j.ListCostEst = cost.list.isEstimated()
+		j.ListCostEst = moneyIsEstimated(cost.List)
 	}
 }
 
 // applyTempJSON mirrors the table's TEMP cell: expiresAt is emitted only for a
 // temp checkout, so a permanent one serializes temp:false/expiresAt:null.
-func applyTempJSON(j *jsonWorktree, w worktree) {
+func applyTempJSON(j *jsonWorktree, w core.Worktree) {
 	j.Temp = w.Temp
 	if w.Temp {
-		s := formatTempDeadline(w.tempExpiresAt())
+		s := formatTempDeadline(w.TempExpiresAt())
 		j.ExpiresAt = &s
 	}
 }
@@ -175,7 +176,7 @@ func rfc3339Ptr(t time.Time) *string {
 	return &s
 }
 
-func ageSeconds(w worktree, now time.Time) *int64 {
+func ageSeconds(w core.Worktree, now time.Time) *int64 {
 	if w.Created.IsZero() {
 		return nil
 	}
@@ -186,48 +187,48 @@ func ageSeconds(w worktree, now time.Time) *int64 {
 // applyUsageJSON adds the event-derived fields; an eventless worktree omits
 // them. A total loss keeps partial:true but no measured values: activeSeconds
 // and usage would otherwise read as a false measured zero.
-func applyUsageJSON(j *jsonWorktree, u *worktreeUsage) {
+func applyUsageJSON(j *jsonWorktree, u *core.WorktreeUsage) {
 	if u == nil {
 		return
 	}
-	j.Partial = u.partial
-	if !u.hasEvents() {
+	j.Partial = u.Partial
+	if !u.HasEvents() {
 		return
 	}
-	a := seconds(u.active())
+	a := seconds(u.Active())
 	j.ActiveSeconds = &a
 	j.Usage = usageJSON(u)
 }
 
-func usageJSON(u *worktreeUsage) map[string]jsonHarnessUsage {
-	out := make(map[string]jsonHarnessUsage, len(u.harnesses))
-	for name, h := range u.harnesses {
+func usageJSON(u *core.WorktreeUsage) map[string]jsonHarnessUsage {
+	out := make(map[string]jsonHarnessUsage, len(u.Harnesses))
+	for name, h := range u.Harnesses {
 		out[name] = harnessUsageJSON(h)
 	}
 	return out
 }
 
 // harnessUsageJSON projects one harness's totals and its per-model contracts.
-func harnessUsageJSON(h *harnessUsage) jsonHarnessUsage {
-	models := make(map[string]jsonModelUsage, len(h.models))
-	for model, m := range h.models {
+func harnessUsageJSON(h *core.HarnessUsage) jsonHarnessUsage {
+	models := make(map[string]jsonModelUsage, len(h.Models))
+	for model, m := range h.Models {
 		models[model] = modelUsageJSON(m)
 	}
-	hu := jsonHarnessUsage{Cost: h.cost.billed.jsonValue(), CostEstimated: h.cost.billed.isEstimated(), ActiveSeconds: seconds(h.active()), Partial: h.partial, Models: models}
-	if lc := listCostJSON(h.cost); lc != nil {
+	hu := jsonHarnessUsage{Cost: moneyJSONValue(h.Cost.Billed), CostEstimated: moneyIsEstimated(h.Cost.Billed), ActiveSeconds: seconds(h.Active()), Partial: h.Partial, Models: models}
+	if lc := listCostJSON(h.Cost); lc != nil {
 		hu.ListCost = lc
-		hu.ListCostEst = h.cost.list.isEstimated()
+		hu.ListCostEst = moneyIsEstimated(h.Cost.List)
 	}
 	return hu
 }
 
 // modelUsageJSON projects one model's totals, derived cache metrics and list price.
-func modelUsageJSON(m *modelUsage) jsonModelUsage {
-	mu := jsonModelUsage{Cost: m.cost.billed.jsonValue(), CostEstimated: m.cost.billed.isEstimated(), ActiveSeconds: seconds(m.active()), Partial: m.partial, Tiers: tiersJSON(m.tokens, m.tiers)}
-	mu.CacheMissTokens, mu.CacheHitRate = cacheJSON(m.tokens)
-	if lc := listCostJSON(m.cost); lc != nil {
+func modelUsageJSON(m *core.ModelUsage) jsonModelUsage {
+	mu := jsonModelUsage{Cost: moneyJSONValue(m.Cost.Billed), CostEstimated: moneyIsEstimated(m.Cost.Billed), ActiveSeconds: seconds(m.Active()), Partial: m.Partial, Tiers: tiersJSON(m.Tokens, m.Tiers)}
+	mu.CacheMissTokens, mu.CacheHitRate = cacheJSON(m.Tokens)
+	if lc := listCostJSON(m.Cost); lc != nil {
 		mu.ListCost = lc
-		mu.ListCostEst = m.cost.list.isEstimated()
+		mu.ListCostEst = moneyIsEstimated(m.Cost.List)
 	}
 	return mu
 }
@@ -236,20 +237,33 @@ func modelUsageJSON(m *modelUsage) jsonModelUsage {
 // nil when no tier recorded tokens and none was rejected, so a cost-only legacy
 // record omits the breakdown. A rejected tier emits null, not an omission that
 // would read as "never recorded".
-func tiersJSON(tokens promptTokens, tiers tokenTiers) map[string]jsonTierUsage {
-	if tokens.total() == 0 && tokens.corrupt == 0 {
+// tierMeta is each tier's JSON key, indexed by tier and kept in tier order, so
+// the machine contract and the accumulator can never disagree on which tier is
+// which.
+var tierMeta = [...]string{
+	core.TierInput:    "input",
+	core.TierCacheRead:  "cacheRead",
+	core.TierCacheWrite: "cacheWrite",
+	core.TierOutput:     "output",
+}
+
+// compile-time guard: tierMeta must index every tier.
+var _ [core.NumTiers]string = tierMeta
+
+func tiersJSON(tokens core.PromptTokens, tiers core.TokenTiers) map[string]jsonTierUsage {
+	if tokens.Total() == 0 && tokens.Corrupt == 0 {
 		return nil
 	}
-	out := make(map[string]jsonTierUsage, numTiers)
-	for t := tier(0); t < numTiers; t++ {
-		tu := jsonTierUsage{Cost: tiers[t].billed.jsonValue(), CostEstimated: tiers[t].billed.isEstimated()}
-		if !tokens.corrupt.has(t) {
-			n := tokens.tier(t)
+	out := make(map[string]jsonTierUsage, core.NumTiers)
+	for t := core.Tier(0); t < core.NumTiers; t++ {
+		tu := jsonTierUsage{Cost: moneyJSONValue(tiers[t].Billed), CostEstimated: moneyIsEstimated(tiers[t].Billed)}
+		if !tokens.Corrupt.Has(t) {
+			n := tokens.Tier(t)
 			tu.Tokens = &n
 		}
 		if lc := listCostJSON(tiers[t]); lc != nil {
 			tu.ListCost = lc
-			tu.ListCostEst = tiers[t].list.isEstimated()
+			tu.ListCostEst = moneyIsEstimated(tiers[t].List)
 		}
 		out[tierMeta[t]] = tu
 	}
@@ -260,13 +274,13 @@ func tiersJSON(tokens promptTokens, tiers tokenTiers) map[string]jsonTierUsage {
 // Both keys are omitted without prompt tokens or with a rejected prompt count:
 // a zeroed count would make the subtotal and share a lie. The hit rate also
 // omits undefined builds, so the contract carries no false 100%.
-func cacheJSON(t promptTokens) (*int64, *float64) {
-	if t.context() == 0 || t.corruptPrompt() {
+func cacheJSON(t core.PromptTokens) (*int64, *float64) {
+	if t.Context() == 0 || t.CorruptPrompt() {
 		return nil, nil
 	}
-	miss := t.miss()
-	if rate, ok := t.hitRate(); ok {
-		r := roundRate(rate)
+	miss := t.Miss()
+	if rate, ok := t.HitRate(); ok {
+		r := core.RoundRate(rate)
 		return &miss, &r
 	}
 	return &miss, nil
@@ -275,21 +289,21 @@ func cacheJSON(t promptTokens) (*int64, *float64) {
 // inputOutputRatioJSON projects the worktree's input:output ratios. It returns
 // nil when no output was recorded: a ratio without a denominator is undefined,
 // so the contract stays silent rather than emit an infinity.
-func inputOutputRatioJSON(u *worktreeUsage) *jsonInputOutputRatio {
+func inputOutputRatioJSON(u *core.WorktreeUsage) *jsonInputOutputRatio {
 	if u == nil {
 		return nil
 	}
-	t := u.tokens()
-	if !t.ratiosDefined() {
+	t := u.Tokens()
+	if !t.RatiosDefined() {
 		return nil
 	}
-	r := jsonInputOutputRatio{Partial: u.partial}
+	r := jsonInputOutputRatio{Partial: u.Partial}
 	for _, d := range detailRatioMeta {
 		if d.set == nil {
 			panic("detailRatioMeta row has no JSON projection")
 		}
-		v, _ := t.outputRatio(d.num(t))
-		d.set(&r, roundRate(v))
+		v, _ := t.OutputRatio(d.num(t))
+		d.set(&r, core.RoundRate(v))
 	}
 	return &r
 }
@@ -297,7 +311,7 @@ func inputOutputRatioJSON(u *worktreeUsage) *jsonInputOutputRatio {
 // integrationStates is the stable JSON contract: every capability id is always
 // present, so adding an agent adds a key without changing the shape consumers
 // switch on.
-func integrationStates(w worktree, active []capability) map[string]string {
+func integrationStates(w core.Worktree, active []capability) map[string]string {
 	m := make(map[string]string, len(capabilities()))
 	for _, c := range capabilities() {
 		m[c.id] = wideText(w.Caps[c.id], applicable(active, c.id))

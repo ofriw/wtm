@@ -3,23 +3,15 @@ package main
 import (
 	"path/filepath"
 	"strings"
+
+	"wtm/internal/core"
 	"wtm/internal/fs"
 )
 
 // capability.go — the integration registry. The grouped INTEGRATIONS cell, the
 // opt-in --wide columns and the JSON contract all derive from capabilities(),
-// so a new integration is one descriptor, never a renderer or schema edit.
-
-// capState is one worktree's relationship to a capability. Applicability ("the
-// project uses this capability nowhere") is a view concern and never stored, so
-// a probe sees only the worktree in front of it.
-type capState int
-
-const (
-	capAbsent capState = iota
-	capPartial
-	capPresent
-)
+// so a new integration is one descriptor, never a renderer or schema edit. The
+// capState type itself moved to internal/core.
 
 // capInput is the per-worktree evidence a probe reads. It carries the parsed
 // MCP inventory so probes never re-parse a config.
@@ -34,7 +26,7 @@ type capInput struct {
 type capability struct {
 	id    string
 	token string
-	probe func(capInput) capState
+	probe func(capInput) core.CapState
 }
 
 // capabilities is the SSOT. The fixed project integrations come first, then
@@ -53,7 +45,7 @@ var (
 	// workspace is a state the old CONFIG/DB columns could not express.
 	chunkhoundCapability = capability{
 		id: "chunkhound", token: "chunk",
-		probe: func(in capInput) capState {
+		probe: func(in capInput) core.CapState {
 			cfg := fs.Exists(filepath.Join(in.root, chunkhoundConfigFile))
 			db := fs.Exists(chunkhoundDBPath(in.root))
 			return presence(cfg && db, cfg || db)
@@ -65,32 +57,32 @@ var (
 	// wires a harness additionally lights that harness's own capability.
 	mcpCapability = capability{
 		id: "mcp", token: "mcp",
-		probe: func(in capInput) capState { return presentIf(anyMCPConfig(in.mcp)) },
+		probe: func(in capInput) core.CapState { return presentIf(anyMCPConfig(in.mcp)) },
 	}
 )
 
-func presentIf(ok bool) capState {
+func presentIf(ok bool) core.CapState {
 	if ok {
-		return capPresent
+		return core.CapPresent
 	}
-	return capAbsent
+	return core.CapAbsent
 }
 
 // presence reports partial when only some of a capability's artifacts exist.
-func presence(full, some bool) capState {
+func presence(full, some bool) core.CapState {
 	switch {
 	case full:
-		return capPresent
+		return core.CapPresent
 	case some:
-		return capPartial
+		return core.CapPartial
 	default:
-		return capAbsent
+		return core.CapAbsent
 	}
 }
 
 // capabilityStates classifies one worktree for every registered capability.
-func capabilityStates(in capInput) map[string]capState {
-	states := make(map[string]capState, len(capabilities()))
+func capabilityStates(in capInput) map[string]core.CapState {
+	states := make(map[string]core.CapState, len(capabilities()))
 	for _, c := range capabilities() {
 		states[c.id] = c.probe(in)
 	}
@@ -100,7 +92,7 @@ func capabilityStates(in capInput) map[string]capState {
 // activeCapabilities keeps, in registry order, the capabilities at least one
 // worktree carries. A capability no worktree carries is not applicable to the
 // project: it stays out of the grouped cell but reports "n/a" in wide/JSON.
-func activeCapabilities(wts []worktree) []capability {
+func activeCapabilities(wts []core.Worktree) []capability {
 	var active []capability
 	for _, c := range capabilities() {
 		if anyWorktreeHas(wts, c.id) {
@@ -110,9 +102,9 @@ func activeCapabilities(wts []worktree) []capability {
 	return active
 }
 
-func anyWorktreeHas(wts []worktree, id string) bool {
+func anyWorktreeHas(wts []core.Worktree, id string) bool {
 	for _, w := range wts {
-		if w.Caps[id] != capAbsent {
+		if w.Caps[id] != core.CapAbsent {
 			return true
 		}
 	}
@@ -143,8 +135,8 @@ func isCapabilityHeader(header string) bool {
 // groupedToken renders a capability the worktree carries: the token when fully
 // wired, token~ when partial (shared notExactMarker). Absent capabilities never
 // reach here.
-func (c capability) groupedToken(s capState) string {
-	if s == capPartial {
+func (c capability) groupedToken(s core.CapState) string {
+	if s == core.CapPartial {
 		return c.token + notExactMarker
 	}
 	return c.token
@@ -153,14 +145,14 @@ func (c capability) groupedToken(s capState) string {
 // wideText is the --wide/JSON state word. inUse false yields "n/a", which
 // keeps "this project does not use it" distinct from an applicable-but-absent
 // "-".
-func wideText(s capState, inUse bool) string {
+func wideText(s core.CapState, inUse bool) string {
 	if !inUse {
 		return "n/a"
 	}
 	switch s {
-	case capPresent:
+	case core.CapPresent:
 		return "yes"
-	case capPartial:
+	case core.CapPartial:
 		return "partial"
 	default:
 		return dashValue
@@ -172,7 +164,7 @@ func wideText(s capState, inUse bool) string {
 func (c capability) column() worktreeColumn {
 	return worktreeColumn{
 		header: strings.ToUpper(c.id),
-		cell: func(w worktree, ctx columnContext) string {
+		cell: func(w core.Worktree, ctx columnContext) string {
 			return wideText(w.Caps[c.id], applicable(ctx.active, c.id))
 		},
 		// Rank 1 elides capability columns before any core column gives up

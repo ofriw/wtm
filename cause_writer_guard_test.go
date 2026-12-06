@@ -17,20 +17,33 @@ import (
 // onto rows that never earned it.
 type causeWriterRule struct {
 	cause string // identifier for the assumed price
-	file  string // base name of the file the write must live in
+	file  string // relative path of the file the write must live in
 	fn    string // enclosing function name
 }
 
 var causeWriterRules = []causeWriterRule{
-	{"causeSubscriptionOverage", "usage.go", "estimatedZero"},
-	{"causeCacheWrite", "rates.go", "addEstimatedClass"},
+	{"CauseSubscriptionOverage", "internal/core/usage.go", "EstimatedZero"},
+	{"CauseCacheWrite", "rates.go", "addEstimatedClass"},
 }
 
 // isEstimateCaller reports whether a callee name is an estimate sink:
-// addEstimated* (the money method and the class variant) and priceClass are
-// the only functions that may receive a cause that marks a price as assumed.
+// AddEstimated/addEstimated* (the money method and the class variant) and
+// priceClass are the only functions that may receive a cause that marks a
+// price as assumed.
 func isEstimateCaller(name string) bool {
-	return strings.HasPrefix(name, "addEstimated") || strings.HasPrefix(name, "priceClass")
+	return strings.HasPrefix(name, "AddEstimated") || strings.HasPrefix(name, "addEstimated") || strings.HasPrefix(name, "priceClass")
+}
+
+// causeName resolves a cause argument to its bare identifier name: a package
+// selector (core.CauseCacheWrite) or a same-package identifier.
+func causeName(expr ast.Expr) (string, bool) {
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return e.Name, true
+	case *ast.SelectorExpr:
+		return e.Sel.Name, true
+	}
+	return "", false
 }
 
 // calleeName resolves a call's function to its bare name, whether a free
@@ -76,14 +89,14 @@ func TestCauseWriterGuard(t *testing.T) {
 						return true
 					}
 					for _, arg := range call.Args {
-						id, ok := arg.(*ast.Ident)
-						if !ok || id.Name != rule.cause {
+						name, ok := causeName(arg)
+						if !ok || name != rule.cause {
 							continue
 						}
-						if fd.Name.Name != rule.fn || filepath.Base(path) != rule.file {
+						if fd.Name.Name != rule.fn || filepath.Clean(path) != filepath.FromSlash(rule.file) {
 							violations = append(violations,
 								fmt.Sprintf("%s:%d: %s passed to %s inside %s (want %s in %s)",
-									path, fset.Position(id.Pos()).Line,
+									path, fset.Position(arg.Pos()).Line,
 									rule.cause, calleeName(call), fd.Name.Name,
 									rule.fn, rule.file))
 						}

@@ -4,6 +4,8 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"wtm/internal/core"
 )
 
 // usage_activity.go — the causal turn model behind ACTIVE. A transcript is an
@@ -51,7 +53,7 @@ type activityEvent struct {
 // model's first assistant record, which bounds the turn's opening; a turn with
 // no assistant record leaves both empty and falls back to its usage events.
 type turn struct {
-	span
+	core.Span
 	answer   string
 	answerAt time.Time
 }
@@ -82,7 +84,7 @@ type turnState struct {
 
 func (s *turnState) closeAt(end time.Time) {
 	if end.After(s.start) {
-		t := turn{span: span{start: s.start, end: end}}
+		t := turn{Span: core.Span{Start: s.start, End: end}}
 		t.answer, t.answerAt = turnAnswer(s.marks)
 		s.blocks = append(s.blocks, t)
 	}
@@ -100,14 +102,14 @@ func (s *turnState) apply(e activityEvent) {
 		s.openAt(e.at)
 	case activityWork:
 		if s.open {
-			s.last = maxTime(s.last, e.at)
+			s.last = core.MaxTime(s.last, e.at)
 		} else {
 			s.openAt(e.at)
 		}
 		s.mark(e)
 	case activityEnd:
 		if s.open {
-			s.last = maxTime(s.last, e.at)
+			s.last = core.MaxTime(s.last, e.at)
 			s.mark(e)
 			s.closeAt(s.last)
 		}
@@ -158,10 +160,10 @@ func buildTurns(events []activityEvent) []turn {
 
 // turnSpans projects turns to their intervals; the walk keeps them sorted and
 // disjoint.
-func turnSpans(turns []turn) []span {
-	out := make([]span, len(turns))
+func turnSpans(turns []turn) []core.Span {
+	out := make([]core.Span, len(turns))
 	for i, t := range turns {
-		out[i] = t.span
+		out[i] = t.Span
 	}
 	return out
 }
@@ -194,14 +196,14 @@ func sessionTurns(activity []activityEvent, events []usageEvent) []turn {
 // clampSpans bounds every span by the report clock. A span wholly after now is
 // dropped; a straddling span ends at now. It clones its input like mergeSpans,
 // so callers keep ownership of the slice they pass.
-func clampSpans(spans []span, now time.Time) []span {
-	out := make([]span, 0, len(spans))
+func clampSpans(spans []core.Span, now time.Time) []core.Span {
+	out := make([]core.Span, 0, len(spans))
 	for _, s := range spans {
-		if s.start.After(now) {
+		if s.Start.After(now) {
 			continue
 		}
-		if s.end.After(now) {
-			s.end = now
+		if s.End.After(now) {
+			s.End = now
 		}
 		out = append(out, s)
 	}
@@ -214,23 +216,23 @@ func clampSpans(spans []span, now time.Time) []span {
 // names no assistant model falls back to its first point usage event after the
 // turn start; the boundary record stays with the turn it closed. covered is the
 // session's merged clipped model time, which an opening may not duplicate.
-func turnOpenings(turns []turn, events []usageEvent, covered []span) map[string][]span {
-	out := map[string][]span{}
+func turnOpenings(turns []turn, events []usageEvent, covered []core.Span) map[string][]core.Span {
+	out := map[string][]core.Span{}
 	if len(turns) == 0 {
 		return out
 	}
 	points := pointsForFallback(turns, events)
 	for _, t := range turns {
-		points = skipThrough(points, t.start)
+		points = skipThrough(points, t.Start)
 		model, end := t.answer, t.answerAt
-		if model == "" && len(points) > 0 && !points[0].at.After(t.end) {
+		if model == "" && len(points) > 0 && !points[0].at.After(t.End) {
 			model, end = points[0].model, points[0].at
 		}
-		points = skipThrough(points, t.end)
-		if model == "" || !end.After(t.start) {
+		points = skipThrough(points, t.End)
+		if model == "" || !end.After(t.Start) {
 			continue
 		}
-		if gaps := subtractSpans(span{start: t.start, end: end}, covered); len(gaps) > 0 {
+		if gaps := subtractSpans(core.Span{Start: t.Start, End: end}, covered); len(gaps) > 0 {
 			out[model] = append(out[model], gaps...)
 		}
 	}
@@ -265,18 +267,18 @@ func skipThrough(points []usageEvent, before time.Time) []usageEvent {
 // subtractSpans returns the parts of s not covered by merged, which must be
 // merged, sorted and disjoint (see mergeSpans). A binary search finds the first
 // candidate, so a turn never rescans the session's whole coverage.
-func subtractSpans(s span, merged []span) []span {
-	var out []span
-	cur := s.start
-	i := sort.Search(len(merged), func(i int) bool { return merged[i].end.After(s.start) })
-	for ; i < len(merged) && merged[i].start.Before(s.end); i++ {
-		if merged[i].start.After(cur) {
-			out = append(out, span{start: cur, end: merged[i].start})
+func subtractSpans(s core.Span, merged []core.Span) []core.Span {
+	var out []core.Span
+	cur := s.Start
+	i := sort.Search(len(merged), func(i int) bool { return merged[i].End.After(s.Start) })
+	for ; i < len(merged) && merged[i].Start.Before(s.End); i++ {
+		if merged[i].Start.After(cur) {
+			out = append(out, core.Span{Start: cur, End: merged[i].Start})
 		}
-		cur = maxTime(cur, merged[i].end)
+		cur = core.MaxTime(cur, merged[i].End)
 	}
-	if cur.Before(s.end) {
-		out = append(out, span{start: cur, end: s.end})
+	if cur.Before(s.End) {
+		out = append(out, core.Span{Start: cur, End: s.End})
 	}
 	return out
 }
@@ -285,26 +287,26 @@ func subtractSpans(s span, merged []span) []span {
 // Per-model spans keep a spawn child's call-to-result time; clipping removes the
 // idle between turns without changing model attribution inside a turn. Both
 // sides are merged once, so one long run cannot rescan every turn.
-func clipSpans(raw, blocks []span) []span {
+func clipSpans(raw, blocks []core.Span) []core.Span {
 	if len(raw) == 0 || len(blocks) == 0 {
 		return nil
 	}
-	return intersectSpans(mergeSpans(raw), mergeSpans(blocks))
+	return intersectSpans(core.MergeSpans(raw), core.MergeSpans(blocks))
 }
 
 // intersectSpans intersects two merged, sorted span lists in one walk. A
 // zero-length overlap adds no time and no coverage, so it is dropped.
-func intersectSpans(spans, blocks []span) []span {
-	out := make([]span, 0, len(spans))
+func intersectSpans(spans, blocks []core.Span) []core.Span {
+	out := make([]core.Span, 0, len(spans))
 	j := 0
 	for _, s := range spans {
-		for j < len(blocks) && !blocks[j].end.After(s.start) {
+		for j < len(blocks) && !blocks[j].End.After(s.Start) {
 			j++
 		}
-		for k := j; k < len(blocks) && blocks[k].start.Before(s.end); k++ {
-			start, end := maxTime(s.start, blocks[k].start), minTime(s.end, blocks[k].end)
+		for k := j; k < len(blocks) && blocks[k].Start.Before(s.End); k++ {
+			start, end := core.MaxTime(s.Start, blocks[k].Start), core.MinTime(s.End, blocks[k].End)
 			if start.Before(end) {
-				out = append(out, span{start: start, end: end})
+				out = append(out, core.Span{Start: start, End: end})
 			}
 		}
 	}

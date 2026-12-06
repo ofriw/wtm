@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
@@ -162,7 +163,7 @@ func TestPromoteRefusesMainAndDefaultBranch(t *testing.T) {
 			if tc.name == "default branch" {
 				// A linked worktree on the default branch; only the main worktree
 				// can satisfy that, so call the resolver directly.
-				_, err = checkedDeleteTarget(&worktree{Path: "/linked", Branch: "main"}, "main", "main")
+				_, err = checkedDeleteTarget(&core.Worktree{Path: "/linked", Branch: "main"}, "main", "main")
 			} else {
 				err = cmdPromote(&globals{root: repo}, []string{tc.branch})
 			}
@@ -274,7 +275,7 @@ func TestDeleteMatchesTempPrefix(t *testing.T) {
 }
 
 func TestDeletePromptTitle(t *testing.T) {
-	w := worktree{Path: "/path/to/wt", Branch: "feat"}
+	w := core.Worktree{Path: "/path/to/wt", Branch: "feat"}
 	if got := deletePromptTitle(w, 0); got != "Delete worktree /path/to/wt, local branch feat?" {
 		t.Fatalf("deletePromptTitle(0) = %q", got)
 	}
@@ -380,7 +381,7 @@ func TestAddressResolutionSkipsOptionLikeRaw(t *testing.T) {
 	repo := testutil.InitRepo(t, "main")
 	testutil.GitTestCommit(t, repo)
 	choice, _, err := resolveRepoBranch(repo, "-D")
-	if err != nil || choice.exists {
+	if err != nil || choice.Exists {
 		t.Fatalf("option-like argument resolved to %+v (err %v)", choice, err)
 	}
 }

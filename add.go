@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 )
@@ -308,11 +309,11 @@ func resolveAddTarget(root string, wts []git.Worktree, branch, override string) 
 		}
 		target = abs
 	} else {
-		target = filepath.Join(locationBase(root, wts), deriveDirName(projectName(wts), branch))
+		target = filepath.Join(locationBase(root, wts), core.DeriveDirName(core.ProjectName(wts), branch))
 	}
 	// The derived path shares this guard: locationBase can return a directory
 	// inside another worktree when the current worktree is nested.
-	if parent, nested := nestedIn(target, wts); nested {
+	if parent, nested := core.NestedIn(target, wts); nested {
 		return "", usagef("add: refusing to create a worktree inside %s; worktrees must be siblings, not nested", parent)
 	}
 	return target, nil
@@ -385,11 +386,11 @@ func prepareAdd(g *globals, branchArg string, o addOptions) (addParams, error) {
 	if err != nil {
 		return addParams{}, err
 	}
-	warnBranchConvention(branch.name)
+	warnBranchConvention(branch.Name)
 	return resolveAddParams(addParams{
 		root:   root,
-		branch: branch.name,
-		attach: branch.exists,
+		branch: branch.Name,
+		attach: branch.Exists,
 		temp:   o.temp,
 		ttl:    ttl,
 	}, o)
@@ -503,21 +504,21 @@ func addUsage(err error) error {
 // resolveAddBranch adopts an existing local branch with git's stored spelling,
 // so normalization never duplicates Feature/X as feature/x. --temp never
 // attaches: adopting a tmp/ branch would hand it to gc.
-func resolveAddBranch(root, raw string, temp bool) (branchChoice, error) {
+func resolveAddBranch(root, raw string, temp bool) (core.BranchChoice, error) {
 	refs, err := git.LocalBranches(root)
 	if err != nil {
-		return branchChoice{}, err
+		return core.BranchChoice{}, err
 	}
-	mode := branchForAdd
+	mode := core.BranchForAdd
 	if temp {
-		mode = branchForTempAdd
+		mode = core.BranchForTempAdd
 	}
-	branch, err := resolveLocalBranch(refs, raw, mode)
+	branch, err := core.ResolveLocalBranch(refs, raw, mode)
 	if err != nil {
-		return branchChoice{}, addUsage(err)
+		return core.BranchChoice{}, addUsage(err)
 	}
-	if temp && branch.exists {
-		return branchChoice{}, fmt.Errorf("add: refusing --temp for existing branch %q; attach it without --temp, or remove the branch first", branch.name)
+	if temp && branch.Exists {
+		return core.BranchChoice{}, fmt.Errorf("add: refusing --temp for existing branch %q; attach it without --temp, or remove the branch first", branch.Name)
 	}
 	return branch, nil
 }

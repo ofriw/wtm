@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 )
 
@@ -95,10 +96,10 @@ func (l *usageLoss) recordTailLoss(harness string, n int, unsupported map[string
 	}
 }
 
-func buildUsageSessionsReport(wtPath string, refs []sessionRef, cat catalog, subs subscriptions, now time.Time, budget *usageBudget) (worktreeUsage, []error, error) {
+func buildUsageSessionsReport(wtPath string, refs []sessionRef, cat catalog, subs subscriptions, now time.Time, budget *usageBudget) (core.WorktreeUsage, []error, error) {
 	proofs := newProofCache(subs, wtPath)
 	sessions, loss := parseWorktreeSessions(refs, cat, proofs, budget)
-	var u worktreeUsage
+	var u core.WorktreeUsage
 	foldParsedSessions(&u, sessions, now, proofs.sink())
 	markPartial(&u, loss.lost)
 	markTailPartial(&u, loss.tailLost)
@@ -203,7 +204,7 @@ type worktreePartitions map[string][]sessionRef
 // it. Exact cwd==root refs keep index order; descendant refs follow in cwd
 // order, so a partition matches the nested-checkout attribution for cost and
 // report paths.
-func partitionSessions(wts []worktree, idx sessionIndex) worktreePartitions {
+func partitionSessions(wts []core.Worktree, idx sessionIndex) worktreePartitions {
 	roots := make([]string, len(wts))
 	for i, w := range wts {
 		roots[i] = fs.Canonical(w.Path)
@@ -382,7 +383,7 @@ func sanitizeEventCost(e *usageEvent, costWarned map[string]bool, warn warnSink)
 	}
 }
 
-func foldParsedSessions(u *worktreeUsage, sessions []parsedSession, now time.Time, warn warnSink) {
+func foldParsedSessions(u *core.WorktreeUsage, sessions []parsedSession, now time.Time, warn warnSink) {
 	lists := make([][]usageEvent, len(sessions))
 	proofs := make([]coveredProof, len(sessions))
 	for i, s := range sessions {
@@ -401,7 +402,7 @@ func foldParsedSessions(u *worktreeUsage, sessions []parsedSession, now time.Tim
 		if len(disputed) > 0 {
 			price = meterDisputed(price, disputed, warn)
 		}
-		u.addBilledSession(s.harness, s.events, s.activity, billed[i], price, now)
+		addBilledSession(u, s.harness, s.events, s.activity, billed[i], price, now)
 	}
 }
 
@@ -413,13 +414,13 @@ func meterDisputed(price func(usageEvent) pricedEvent, disputed map[string]bool,
 	warned := false
 	return func(e usageEvent) pricedEvent {
 		p := price(e)
-		if p.total.subscription && disputed[e.key] {
-			p.total.billed = p.total.list
-			p.total.subscription = false
+		if p.total.Subscription && disputed[e.key] {
+			p.total.Billed = p.total.List
+			p.total.Subscription = false
 			for i := range p.tiers {
-				if p.tiers[i].subscription {
-					p.tiers[i].billed = p.tiers[i].list
-					p.tiers[i].subscription = false
+				if p.tiers[i].Subscription {
+					p.tiers[i].Billed = p.tiers[i].List
+					p.tiers[i].Subscription = false
 				}
 			}
 			if !warned {
@@ -468,21 +469,21 @@ func droppedRecordsMsg(dropped int, unsupported map[string]int) string {
 // instead of none, so the worktree-level flag carries that loss instead. Every
 // model in an affected harness is marked because the lost records may have
 // belonged to any of them; an unaffected harness stays exact.
-func markPartial(u *worktreeUsage, lost map[string]bool) {
+func markPartial(u *core.WorktreeUsage, lost map[string]bool) {
 	if len(lost) == 0 {
 		return
 	}
-	u.partial = true
+	u.Partial = true
 	for name := range lost {
-		h, ok := u.harnesses[name]
+		h, ok := u.Harnesses[name]
 		if !ok {
 			continue
 		}
-		h.partial = true
-		h.cost.addUnknown()
-		for _, m := range h.models {
-			m.partial = true
-			m.cost.addUnknown()
+		h.Partial = true
+		h.Cost.AddUnknown()
+		for _, m := range h.Models {
+			m.Partial = true
+			m.Cost.AddUnknown()
 		}
 	}
 }
@@ -490,19 +491,19 @@ func markPartial(u *worktreeUsage, lost map[string]bool) {
 // markTailPartial taints a harness partial after record-level tail loss without
 // blanking its measured cost: the completed records survived, so only the lost
 // tail makes the total inexact.
-func markTailPartial(u *worktreeUsage, tailLost map[string]bool) {
+func markTailPartial(u *core.WorktreeUsage, tailLost map[string]bool) {
 	if len(tailLost) == 0 {
 		return
 	}
-	u.partial = true
+	u.Partial = true
 	for name := range tailLost {
-		h, ok := u.harnesses[name]
+		h, ok := u.Harnesses[name]
 		if !ok {
 			continue
 		}
-		h.partial = true
-		for _, m := range h.models {
-			m.partial = true
+		h.Partial = true
+		for _, m := range h.Models {
+			m.Partial = true
 		}
 	}
 }

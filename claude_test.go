@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
@@ -145,9 +146,9 @@ func TestBuildWorktreeClaude(t *testing.T) {
 				testutil.WriteFile(t, filepath.Join(root, rel), "{}", 0o644)
 			}
 			w := buildWorktree(git.Worktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
-			want := capAbsent
+			want := core.CapAbsent
 			if rel != "" {
-				want = capPresent
+				want = core.CapPresent
 			}
 			if w.Caps["claude"] != want {
 				t.Fatalf("%s: claude = %v, want %v", rel, w.Caps["claude"], want)
@@ -160,7 +161,7 @@ func TestBuildWorktreeClaude(t *testing.T) {
 		root := t.TempDir()
 		testutil.WriteFile(t, filepath.Join(root, claudeSettingsFile), "{not json", 0o644)
 		w := buildWorktree(git.Worktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
-		if w.Caps["claude"] != capPresent {
+		if w.Caps["claude"] != core.CapPresent {
 			t.Fatalf("corrupt settings: claude = %v, want present", w.Caps["claude"])
 		}
 	})

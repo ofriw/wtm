@@ -4,48 +4,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"time"
+
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 )
 
-// workspace.go — the worktree/workspace model, the discovery pipeline that
-// fills it, and the shared path display: root resolution, inventory, session
-// indexing, temp records and the activity scan that seeds LAST USED.
-
-// worktree is the shared model: one git worktree plus its harness inventory.
-type worktree struct {
-	Path     string
-	Branch   string
-	Upstream git.Upstream // configured tracking branch; zero value = none
-	Main     bool
-	Dirty    bool // uncommitted changes; surfaced for gc (picker label, forced-removal warning), never a filter
-	LastUsed time.Time
-
-	// Temp metadata is applied only after registry identity and branch checks.
-	Temp         bool
-	TempTTL      time.Duration
-	TempCreated  time.Time
-	TempIdentity string
-	// Caps uses the capability registry's ids and states.
-	Caps map[string]capState
-	// Created is the worktree creation mark: the filesystem birth time of its
-	// .git entry. Zero when the filesystem records none, which renders as an
-	// unknown age.
-	Created time.Time
-	// Usage is the cost/active-time summary; nil when the worktree has no agent
-	// events. Only status fills it; gc and add leave it nil.
-	Usage *worktreeUsage
-}
-
-func (w worktree) branchName() string {
-	if w.Branch == "" {
-		return detachedValue
-	}
-	return w.Branch
-}
+// workspace.go — the worktree/workspace discovery pipeline that fills the core
+// model, and the shared path display: root resolution, inventory, session
+// indexing, temp records and the activity scan that seeds LAST USED. The model
+// itself (core.Worktree) and its pure rules live in internal/core.
 
 // resolveRoot returns the repo root: --root if given, else the main worktree
 // of the repo containing the current directory.
@@ -70,7 +39,7 @@ func resolveRoot(g *globals) (string, error) {
 type workspace struct {
 	root string
 	ttl  time.Duration
-	wts  []worktree
+	wts  []core.Worktree
 	idx  sessionIndex
 }
 
@@ -113,7 +82,7 @@ func loadGCWorkspace(g *globals, paths []string) (workspace, error) {
 	return ws, err
 }
 
-type sessionDiscovery func(*progress) (sessionIndex, []unverifiedSession, error)
+type sessionDiscovery func(*progress) (sessionIndex, []core.UnverifiedSession, error)
 
 func loadWorkspaceWithSessions(g *globals, p *progress, sessions sessionDiscovery, now time.Time) (workspace, error) {
 	var ws workspace
@@ -130,16 +99,16 @@ func loadWorkspaceWithSessions(g *globals, p *progress, sessions sessionDiscover
 	return ws, err
 }
 
-func buildWorktree(g git.Worktree, idx sessionIndex, ups map[string]git.Upstream, temps tempStore, p *progress, now time.Time) worktree {
+func buildWorktree(g git.Worktree, idx sessionIndex, ups map[string]git.Upstream, temps tempStore, p *progress, now time.Time) core.Worktree {
 	w := worktreeInventory(g, idx, ups, p, now)
 	applyTempRecord(&w, temps, p)
 	return w
 }
 
-func worktreeInventory(g git.Worktree, idx sessionIndex, ups map[string]git.Upstream, p *progress, now time.Time) worktree {
+func worktreeInventory(g git.Worktree, idx sessionIndex, ups map[string]git.Upstream, p *progress, now time.Time) core.Worktree {
 	pth := fs.Canonical(g.Path)
 	configs := mcpConfigs(pth, p)
-	return worktree{
+	return core.Worktree{
 		Path: pth, Branch: g.Branch, Upstream: ups[g.Branch], Main: g.Main,
 		// Dirty is set lazily by the gc picker; status does not use it.
 		LastUsed: worktreeLastUsed(pth, idx, p, now),
@@ -172,18 +141,18 @@ func worktreeCreated(path string, now time.Time) time.Time {
 // applyTempRecord marks w temporary when its record verifies. Every failure
 // falls toward permanent, never toward reclaimable: a zero TTL would reclaim
 // instantly, so an unparsable window is refused rather than defaulted.
-func applyTempRecord(w *worktree, temps tempStore, p *progress) {
+func applyTempRecord(w *core.Worktree, temps tempStore, p *progress) {
 	rec, ok := temps[w.Path]
 	if !ok {
 		return
 	}
 	if err := verifyTempIdentity(w.Path, rec); err != nil {
-		warnProgress(p, "temp record for %s: %s; treating as permanent", displayPath(w.Path), err)
+		warnProgress(p, "temp record for %s: %s; treating as permanent", core.DisplayPath(w.Path), err)
 		return
 	}
 	ttl, err := parseTTL(rec.TTL)
 	if err != nil {
-		warnProgress(p, "temp record for %s: %s; treating as permanent", displayPath(w.Path), err)
+		warnProgress(p, "temp record for %s: %s; treating as permanent", core.DisplayPath(w.Path), err)
 		return
 	}
 	w.Temp, w.TempTTL, w.TempCreated, w.TempIdentity = true, ttl, rec.CreatedAt, rec.Identity
@@ -194,11 +163,11 @@ func applyTempRecord(w *worktree, temps tempStore, p *progress) {
 // now is the single report instant the caller already read: a status run
 // clamps every derived time (LastUsed, ACTIVE, cache freshness) to the same
 // clock, so a future filesystem timestamp cannot split the run.
-func discover(root string, p *progress, failClosed bool, now time.Time) ([]worktree, sessionIndex, error) {
+func discover(root string, p *progress, failClosed bool, now time.Time) ([]core.Worktree, sessionIndex, error) {
 	return discoverWithSessions(root, p, discoverySessions(failClosed), now)
 }
 
-func discoverWithSessions(root string, p *progress, sessions sessionDiscovery, now time.Time) ([]worktree, sessionIndex, error) {
+func discoverWithSessions(root string, p *progress, sessions sessionDiscovery, now time.Time) ([]core.Worktree, sessionIndex, error) {
 	in, err := discoverInputs(root, p, sessions)
 	if err != nil {
 		return nil, nil, err
@@ -208,19 +177,8 @@ func discoverWithSessions(root string, p *progress, sessions sessionDiscovery, n
 		return nil, nil, err
 	}
 	guardPermanentActivity(wts, in.unknown, now, p)
-	sortWorktrees(wts)
+	core.SortWorktrees(wts)
 	return wts, in.idx, nil
-}
-
-// discoverUpstreams returns the configured tracking branches, or the warning
-// that explains their absence. It reports upward because the caller emits
-// warnings after the parallel batch joins, which keeps their order stable.
-func discoverUpstreams(root string) (map[string]git.Upstream, string) {
-	ups, err := git.BranchUpstreams(root)
-	if err != nil {
-		return map[string]git.Upstream{}, fmt.Sprintf("upstreams unavailable: %s", err)
-	}
-	return ups, ""
 }
 
 // discoveryInputs is one batch of shared reads. Every source is read exactly
@@ -228,7 +186,7 @@ func discoverUpstreams(root string) (map[string]git.Upstream, string) {
 type discoveryInputs struct {
 	raw     []git.Worktree
 	idx     sessionIndex
-	unknown []unverifiedSession
+	unknown []core.UnverifiedSession
 	ups     map[string]git.Upstream
 	temps   tempStore
 }
@@ -250,7 +208,7 @@ func discoverInputs(root string, p *progress, sessions sessionDiscovery) (discov
 type discoveryResult struct {
 	raw     []git.Worktree
 	idx     sessionIndex
-	unknown []unverifiedSession
+	unknown []core.UnverifiedSession
 	ups     map[string]git.Upstream
 	temps   tempStore
 	warn    string
@@ -273,7 +231,7 @@ func fetchDiscoveryInputs(root string, p *progress, sessions sessionDiscovery) (
 			idx, unknown, err := sessions(p)
 			return discoveryResult{idx: idx, unknown: unknown, err: err}
 		case 2:
-			ups, warn := discoverUpstreams(root)
+			ups, warn := core.DiscoverUpstreams(root)
 			return discoveryResult{ups: ups, warn: warn}
 		default:
 			temps, warn := readTempStoreLenient()
@@ -285,22 +243,10 @@ func fetchDiscoveryInputs(root string, p *progress, sessions sessionDiscovery) (
 	in.unknown = results[1].unknown
 	in.ups = results[2].ups
 	in.temps = results[3].temps
-	if ferr := firstDiscoveryFailure(p.abort(), results[0].err, results[1].err); ferr != nil {
+	if ferr := core.FirstDiscoveryFailure(p.abort(), results[0].err, results[1].err); ferr != nil {
 		return discoveryInputs{}, "", "", ferr
 	}
 	return in, results[2].warn, results[3].warn, nil
-}
-
-// firstDiscoveryFailure returns the first reader failure: the abort check
-// precedes the workers' errors so an interrupt preempts their results.
-func firstDiscoveryFailure(abortErr, rawErr, sessionsErr error) error {
-	if abortErr != nil {
-		return abortErr
-	}
-	if rawErr != nil {
-		return rawErr
-	}
-	return sessionsErr
 }
 
 // emitWarning writes a deferred warning through the one disclosure path.
@@ -311,7 +257,7 @@ func emitWarning(p *progress, text string) {
 }
 
 func discoverySessions(failClosed bool) sessionDiscovery {
-	return func(p *progress) (sessionIndex, []unverifiedSession, error) {
+	return func(p *progress) (sessionIndex, []core.UnverifiedSession, error) {
 		idx, err := indexSessions(agents(), sessionErrPolicy{failClosed: failClosed, p: p})
 		return idx, nil, err
 	}
@@ -331,7 +277,7 @@ func readTempStoreLenient() (tempStore, string) {
 // inventoryResult carries one worker's worktree and its disclosures, so
 // warnings emit from the parent in input order after the join.
 type inventoryResult struct {
-	w        worktree
+	w        core.Worktree
 	warnings []string
 	err      error
 }
@@ -341,20 +287,20 @@ type inventoryResult struct {
 // independent. The label follows the worktree a worker picked up, which is the
 // live "what is being processed" answer; results stay in git's order, and so do
 // the warnings they carry.
-func scanWorktrees(in discoveryInputs, p *progress, now time.Time) ([]worktree, error) {
+func scanWorktrees(in discoveryInputs, p *progress, now time.Time) ([]core.Worktree, error) {
 	p.phase("scanning worktrees", len(in.raw))
 	results := fs.MapParallel(len(in.raw), fs.ScanWorkers, func(i int) inventoryResult {
 		if err := p.abort(); err != nil {
 			return inventoryResult{err: err}
 		}
 		g := in.raw[i]
-		p.detail(displayPath(g.Path))
+		p.detail(core.DisplayPath(g.Path))
 		var warnings []string
 		w := buildWorktree(g, in.idx, in.ups, in.temps, p.worker(&warnings), now)
 		p.advance(1)
 		return inventoryResult{w: w, warnings: warnings}
 	})
-	wts := make([]worktree, len(results))
+	wts := make([]core.Worktree, len(results))
 	for i, r := range results {
 		if r.err != nil {
 			return nil, r.err
@@ -365,21 +311,6 @@ func scanWorktrees(in discoveryInputs, p *progress, now time.Time) ([]worktree, 
 		}
 	}
 	return wts, nil
-}
-
-// sortWorktrees orders main first, then most recently used, then path — a
-// total order, so machine output never depends on git's listing order.
-func sortWorktrees(wts []worktree) {
-	sort.Slice(wts, func(i, j int) bool {
-		a, b := wts[i], wts[j]
-		if a.Main != b.Main {
-			return a.Main
-		}
-		if !a.LastUsed.Equal(b.LastUsed) {
-			return a.LastUsed.After(b.LastUsed)
-		}
-		return a.Path < b.Path
-	})
 }
 
 // currentWorktreePath resolves the worktree that contains the current
@@ -402,20 +333,4 @@ func currentWorktreePath(ws workspace) string {
 		}
 	}
 	return ws.root
-}
-
-// displayPath shortens the home directory to ~ so the PATH column budgets for
-// the path a human recognizes, not for an invariant absolute prefix.
-func displayPath(p string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return p
-	}
-	if p == home {
-		return "~"
-	}
-	if strings.HasPrefix(p, home+string(os.PathSeparator)) {
-		return "~" + p[len(home):]
-	}
-	return p
 }

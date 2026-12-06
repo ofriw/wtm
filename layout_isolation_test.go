@@ -5,11 +5,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/testutil"
 )
 
 func TestExplicitLayoutIgnoresColumns(t *testing.T) {
-	wts := []worktree{{Path: "/with", Usage: estimatedUsage()}}
+	wts := []core.Worktree{{Path: "/with", Usage: estimatedUsage()}}
 	for _, budget := range []int{0, 20, 80} {
 		t.Run(fmt.Sprint(budget), func(t *testing.T) {
 			t.Setenv("COLUMNS", "240")
@@ -24,7 +25,7 @@ func TestExplicitLayoutIgnoresColumns(t *testing.T) {
 	}
 }
 
-func captureStatusLayout(t *testing.T, wts []worktree, budget int) [2]string {
+func captureStatusLayout(t *testing.T, wts []core.Worktree, budget int) [2]string {
 	t.Helper()
 	var stderr string
 	stdout := captureStdout(t, func() {

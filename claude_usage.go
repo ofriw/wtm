@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"sort"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 )
 
@@ -361,11 +362,11 @@ func claudeTurnKey(msgID, requestID string) string {
 // claudeTokensFrom splits the usage into the four priced classes. A record that
 // omits the cache_creation breakdown keeps the flat count as unclassified, and
 // any total not covered by the breakdown is unclassified too.
-func claudeTokensFrom(u *claudeUsage) (promptTokens, string, int64) {
-	var t promptTokens
-	t.input = derefInt(u.InputTokens)
-	t.output = derefInt(u.OutputTokens)
-	t.cacheRead = derefInt(u.CacheRead)
+func claudeTokensFrom(u *claudeUsage) (core.PromptTokens, string, int64) {
+	var t core.PromptTokens
+	t.Input = derefInt(u.InputTokens)
+	t.Output = derefInt(u.OutputTokens)
+	t.CacheRead = derefInt(u.CacheRead)
 	classifyCacheWrite(&t, u)
 	tier := ""
 	if u.ServiceTier != nil {
@@ -378,21 +379,21 @@ func claudeTokensFrom(u *claudeUsage) (promptTokens, string, int64) {
 	return t, tier, web
 }
 
-func classifyCacheWrite(t *promptTokens, u *claudeUsage) {
+func classifyCacheWrite(t *core.PromptTokens, u *claudeUsage) {
 	total := derefInt(u.CacheCreation)
 	if invalidCount(total) != "" {
 		// An invalid flat total voids the whole tier: its derived classes cannot
 		// be trusted to sum to a real recorded value. Keeping the bad figure
 		// visible makes sanitizeTokens reject the tier instead of pricing an
 		// exact-looking but fabricated split.
-		t.unclassifiedCacheWrite = total
+		t.UnclassifiedCacheWrite = total
 		return
 	}
 	if u.CacheDetail != nil {
-		t.cacheWrite5m = derefInt(u.CacheDetail.Ephemeral5m)
-		t.cacheWrite1h = derefInt(u.CacheDetail.Ephemeral1h)
+		t.CacheWrite5m = derefInt(u.CacheDetail.Ephemeral5m)
+		t.CacheWrite1h = derefInt(u.CacheDetail.Ephemeral1h)
 	}
-	t.classifyWriteTotal(total, u.CacheCreation != nil)
+	classifyWriteTotal(t, total, u.CacheCreation != nil)
 }
 
 // classifyWriteTotal folds the flat cache-write total into the lifetime split.
@@ -400,11 +401,11 @@ func classifyCacheWrite(t *promptTokens, u *claudeUsage) {
 // that outruns a stated total contradicts it, so no write figure of that record
 // can be trusted and the tier is flagged for sanitizeTokens to reject and name.
 // An absent total states nothing, so the split stands on its own.
-func (t *promptTokens) classifyWriteTotal(total int64, stated bool) {
+func classifyWriteTotal(t *core.PromptTokens, total int64, stated bool) {
 	switch {
-	case stated && total < t.cacheWrite5m+t.cacheWrite1h:
-		t.conflicts = t.conflicts.with(tierCacheWrite)
-	case total > t.cacheWrite5m+t.cacheWrite1h:
-		t.unclassifiedCacheWrite = total - t.cacheWrite5m - t.cacheWrite1h
+	case stated && total < t.CacheWrite5m+t.CacheWrite1h:
+		t.Conflicts = t.Conflicts.With(core.TierCacheWrite)
+	case total > t.CacheWrite5m+t.CacheWrite1h:
+		t.UnclassifiedCacheWrite = total - t.CacheWrite5m - t.CacheWrite1h
 	}
 }

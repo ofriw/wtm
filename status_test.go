@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
@@ -42,8 +43,8 @@ func TestWorktreeUnused(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			w := worktree{LastUsed: tc.lastUsed}
-			if got := w.unused(now, ttl); got != tc.want {
+			w := core.Worktree{LastUsed: tc.lastUsed}
+			if got := w.Unused(now, ttl); got != tc.want {
 				t.Fatalf("unused(now, %v) = %v, want %v", ttl, got, tc.want)
 			}
 		})
@@ -65,8 +66,8 @@ func TestWorktreeStatus(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			w := worktree{LastUsed: tc.lastUsed}
-			if got := w.status(now, ttl); got != tc.want {
+			w := core.Worktree{LastUsed: tc.lastUsed}
+			if got := w.Status(now, ttl); got != tc.want {
 				t.Fatalf("status = %q, want %q", got, tc.want)
 			}
 		})
@@ -74,24 +75,24 @@ func TestWorktreeStatus(t *testing.T) {
 }
 
 func TestBranchName(t *testing.T) {
-	if got := (worktree{}).branchName(); got != "(detached)" {
+	if got := (core.Worktree{}).BranchName(); got != "(detached)" {
 		t.Fatalf("empty branch = %q, want (detached)", got)
 	}
-	if got := (worktree{Branch: "main"}).branchName(); got != "main" {
+	if got := (core.Worktree{Branch: "main"}).BranchName(); got != "main" {
 		t.Fatalf("named branch = %q, want main", got)
 	}
 }
 
 func TestSortWorktrees(t *testing.T) {
 	base := time.Now()
-	wts := []worktree{
+	wts := []core.Worktree{
 		{Path: "/e", LastUsed: base},
 		{Path: "/d", LastUsed: base},
 		{Path: "/active-new", LastUsed: base.Add(time.Hour)},
 		{Path: "/main", Main: true, LastUsed: base.Add(-time.Hour)},
 		{Path: "/active-old", LastUsed: base.Add(-time.Hour)},
 	}
-	sortWorktrees(wts)
+	core.SortWorktrees(wts)
 	want := []string{"/main", "/active-new", "/d", "/e", "/active-old"}
 	for i, p := range want {
 		if wts[i].Path != p {
@@ -335,13 +336,13 @@ func TestDiscover(t *testing.T) {
 	if !wts[0].Main || wts[1].Main || wts[2].Main {
 		t.Fatalf("Main flag = %v/%v/%v, want true/false/false", wts[0].Main, wts[1].Main, wts[2].Main)
 	}
-	if wts[0].Caps["chunkhound"] != capPresent || wts[0].Caps["mcp"] != capAbsent {
+	if wts[0].Caps["chunkhound"] != core.CapPresent || wts[0].Caps["mcp"] != core.CapAbsent {
 		t.Fatalf("main inventory = %v", wts[0].Caps)
 	}
-	if wts[1].Caps["mcp"] != capPresent || wts[1].Caps["chunkhound"] != capAbsent {
+	if wts[1].Caps["mcp"] != core.CapPresent || wts[1].Caps["chunkhound"] != core.CapAbsent {
 		t.Fatalf("linked-a inventory = %v", wts[1].Caps)
 	}
-	if wts[2].Caps["chunkhound"] != capAbsent || wts[2].Caps["mcp"] != capAbsent {
+	if wts[2].Caps["chunkhound"] != core.CapAbsent || wts[2].Caps["mcp"] != core.CapAbsent {
 		t.Fatalf("linked-b must have empty inventory: %v", wts[2].Caps)
 	}
 }
@@ -392,7 +393,7 @@ func TestDiscoverUpstreamsUnavailableReachesNotice(t *testing.T) {
 func TestBuildWorktreeMCPFiles(t *testing.T) {
 	empty := buildWorktree(git.Worktree{Path: t.TempDir(), Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 	for _, c := range capabilities() {
-		if empty.Caps[c.id] != capAbsent {
+		if empty.Caps[c.id] != core.CapAbsent {
 			t.Fatalf("empty root: %s = %v, want absent", c.id, empty.Caps[c.id])
 		}
 	}
@@ -408,9 +409,9 @@ func TestBuildWorktreeMCPFiles(t *testing.T) {
 			testutil.WriteFile(t, filepath.Join(root, rel), "{}", 0o644)
 			w := buildWorktree(git.Worktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 			for _, c := range []string{"mcp", "pi"} {
-				wantState := capAbsent
+				wantState := core.CapAbsent
 				if slices.Contains(want, c) {
-					wantState = capPresent
+					wantState = core.CapPresent
 				}
 				if w.Caps[c] != wantState {
 					t.Fatalf("%s: %s = %v, want %v", rel, c, w.Caps[c], wantState)
@@ -432,7 +433,7 @@ func TestDisplayPath(t *testing.T) {
 		{sep + "elsewhere", sep + "elsewhere"},
 	}
 	for _, tc := range cases {
-		if got := displayPath(tc.in); got != tc.want {
+		if got := core.DisplayPath(tc.in); got != tc.want {
 			t.Errorf("displayPath(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -539,11 +540,11 @@ func TestRenderGridMatchesEmitGrid(t *testing.T) {
 func TestPrintStatusTableFits(t *testing.T) {
 	home := t.TempDir()
 	setHomeEnv(t, home)
-	wts := []worktree{{
+	wts := []core.Worktree{{
 		Path:   filepath.Join(home, "very", "long", "checkout", "that", "never", "ends", "repo"),
 		Branch: "feature/a-rather-long-branch-name", LastUsed: time.Now(),
 		Upstream: git.Upstream{Short: "origin/feature/a-rather-long-branch-name", Remote: "origin", Ref: "refs/heads/x"},
-		Caps:     map[string]capState{"chunkhound": capPresent, "mcp": capPresent},
+		Caps:     map[string]core.CapState{"chunkhound": core.CapPresent, "mcp": core.CapPresent},
 	}}
 	out := captureStdout(t, func() {
 		printStatusTable(fitTable(statusColumns, wts, columnContext{now: at(0), ttl: 10 * time.Hour}, 80), colorNever, nil)
@@ -566,8 +567,8 @@ func TestPrintStatusTableFits(t *testing.T) {
 
 // narrowCostWorktree is one priced worktree with long identity cells, so every
 // narrow budget must squeeze the table.
-func narrowCostWorktree(home string, now time.Time) []worktree {
-	return []worktree{{
+func narrowCostWorktree(home string, now time.Time) []core.Worktree {
+	return []core.Worktree{{
 		Path:     filepath.Join(home, "Documents", "GitHub", "project"),
 		Branch:   "feat/cost-tracking",
 		LastUsed: now,
@@ -627,26 +628,26 @@ func TestStatusNarrowKeepsCostColumns(t *testing.T) {
 // the real Pi parser and the real proof (openai-codex bills OAuth-only), while
 // the estimated variant widens the list value through the fold contract
 // directly. sandbox sets HOME, so the proof reads real files.
-func narrowProvenPairWorktree(t *testing.T, now time.Time, estimated bool) ([]worktree, string, string) {
+func narrowProvenPairWorktree(t *testing.T, now time.Time, estimated bool) ([]core.Worktree, string, string) {
 	t.Helper()
 	env := sandbox(t)
 	cost, list := "$0.00", "$41.20"
-	var u worktreeUsage
+	var u core.WorktreeUsage
 	if estimated {
 		list = "~$41.20"
-		u.addSession("pi", []usageEvent{{at: now, model: "m"}}, func(usageEvent) pricedEvent {
-			var l, billed money
-			l.addEstimated(41.20, causeCacheWrite)
-			billed.addKnown(0)
-			return pricedEvent{total: costPair{list: l, billed: billed, subscription: true}}
+		addSession(&u, "pi", []usageEvent{{at: now, model: "m"}}, func(usageEvent) pricedEvent {
+			var l, billed core.Money
+			l.AddEstimated(41.20, core.CauseCacheWrite)
+			billed.AddKnown(0)
+			return pricedEvent{total: core.CostPair{List: l, Billed: billed, Subscription: true}}
 		})
 	} else {
 		u = piUsageOne(t, piProviderLine("openai-codex", 41.20))
 	}
-	if got := u.cost().cell(); got != cost+"/"+list {
+	if got := costPairCell(u.Cost()); got != cost+"/"+list {
 		t.Fatalf("proven pair = %q, want %q", got, cost+"/"+list)
 	}
-	return []worktree{{
+	return []core.Worktree{{
 		Path:     filepath.Join(env.Home, "Documents", "GitHub", "project"),
 		Branch:   "feat/cost-tracking",
 		LastUsed: now,
@@ -770,11 +771,11 @@ func TestStatusNarrowWidthSweep(t *testing.T) {
 func TestCostLegendDetailMatchesBreakdown(t *testing.T) {
 	now := at(0)
 	env := sandbox(t)
-	cur := worktree{
+	cur := core.Worktree{
 		Path:  filepath.Join(env.Home, "a", "long", "checkout", "path"),
 		Usage: subscriptionUsage(now, 41.20),
 	}
-	wts := []worktree{cur}
+	wts := []core.Worktree{cur}
 	for _, width := range []int{100, 80, 60, 50, 40, 30, 20, 15, 10} {
 		t.Run(fmt.Sprintf("%d", width), func(t *testing.T) {
 			var out string
@@ -816,11 +817,11 @@ func TestCostLegendDetailMatchesBreakdown(t *testing.T) {
 func TestTokenGroupDisclosurePrintsOnce(t *testing.T) {
 	now := at(0)
 	env := sandbox(t)
-	cur := worktree{
+	cur := core.Worktree{
 		Path:  filepath.Join(env.Home, "a", "long", "checkout", "path"),
 		Usage: subscriptionUsage(now, 41.20),
 	}
-	wts := []worktree{cur}
+	wts := []core.Worktree{cur}
 	errOut := captureStderr(t, func() {
 		captureStdout(t, func() {
 			fitTable(statusSchema(false, wts), wts, columnContext{now: now, ttl: 10 * time.Hour}, 40).legend()
@@ -841,10 +842,10 @@ func TestStatusDetailProvenPricesNarrow(t *testing.T) {
 	env := sandbox(t)
 	u := piUsageOne(t, piProviderLine("openai-codex", 41.20))
 	const cost, list = "$0.00", "$41.20"
-	if got := u.cost().cell(); got != cost+"/"+list {
+	if got := costPairCell(u.Cost()); got != cost+"/"+list {
 		t.Fatalf("proven pair = %q, want %q", got, cost+"/"+list)
 	}
-	cur := worktree{
+	cur := core.Worktree{
 		Path:  filepath.Join(env.Home, "a", "very", "long", "checkout", "path", "that", "keeps", "going", "on"),
 		Usage: &u,
 	}
@@ -853,7 +854,7 @@ func TestStatusDetailProvenPricesNarrow(t *testing.T) {
 			var errOut string
 			out := captureStdout(t, func() {
 				errOut = captureStderr(t, func() {
-					printStatusDetail([]worktree{cur}, cur.Path, at(0), colorNever, width, nil)
+					printStatusDetail([]core.Worktree{cur}, cur.Path, at(0), colorNever, width, nil)
 				})
 			})
 			for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -882,21 +883,21 @@ func TestStatusDetailProvenPricesNarrow(t *testing.T) {
 func TestStatusDetailHeadersShareValueEdge(t *testing.T) {
 	now := at(0)
 	env := sandbox(t)
-	var u worktreeUsage
-	u.addSession("pi", []usageEvent{{at: now, model: "pair"}}, func(usageEvent) pricedEvent {
-		var list, billed money
-		list.addKnown(41.20)
-		billed.addKnown(0)
-		return pricedEvent{total: costPair{list: list, billed: billed, subscription: true}}
+	var u core.WorktreeUsage
+	addSession(&u, "pi", []usageEvent{{at: now, model: "pair"}}, func(usageEvent) pricedEvent {
+		var list, billed core.Money
+		list.AddKnown(41.20)
+		billed.AddKnown(0)
+		return pricedEvent{total: core.CostPair{List: list, Billed: billed, Subscription: true}}
 	})
-	u.addSession("pi", []usageEvent{{at: now, model: "solo"}}, func(usageEvent) pricedEvent {
-		var list, billed money
-		list.addKnown(12.34)
-		billed.addKnown(12.34)
-		return pricedEvent{total: costPair{list: list, billed: billed}}
+	addSession(&u, "pi", []usageEvent{{at: now, model: "solo"}}, func(usageEvent) pricedEvent {
+		var list, billed core.Money
+		list.AddKnown(12.34)
+		billed.AddKnown(12.34)
+		return pricedEvent{total: core.CostPair{List: list, Billed: billed}}
 	})
-	cur := worktree{Path: filepath.Join(env.Home, "wt"), Usage: &u}
-	out := captureStdout(t, func() { printStatusDetail([]worktree{cur}, cur.Path, now, colorNever, 0, nil) })
+	cur := core.Worktree{Path: filepath.Join(env.Home, "wt"), Usage: &u}
+	out := captureStdout(t, func() { printStatusDetail([]core.Worktree{cur}, cur.Path, now, colorNever, 0, nil) })
 	row := func(name string) string {
 		for _, l := range strings.Split(out, "\n") {
 			if strings.HasPrefix(l, name) {
@@ -940,14 +941,14 @@ func TestStatusDetailHeadersShareValueEdge(t *testing.T) {
 func TestStatusDetailSummaryDropsCostWhole(t *testing.T) {
 	env := sandbox(t)
 	u := piUsageOne(t, piProviderLine("openai-codex", 41.20))
-	cur := worktree{
+	cur := core.Worktree{
 		Path:  filepath.Join(env.Home, "a", "very", "long", "checkout", "path", "that", "keeps", "going", "on"),
 		Usage: &u,
 	}
 	var errOut string
 	out := captureStdout(t, func() {
 		errOut = captureStderr(t, func() {
-			printStatusDetail([]worktree{cur}, cur.Path, at(0), colorNever, 20, nil)
+			printStatusDetail([]core.Worktree{cur}, cur.Path, at(0), colorNever, 20, nil)
 		})
 	})
 	if strings.Contains(out, "$0\u2026") || strings.Contains(out, "$0...") {
@@ -969,12 +970,12 @@ func TestStatusDetailSummaryDropsCostWhole(t *testing.T) {
 // rendered text is the user-facing contract, so a label rename in
 // detailRatioMeta must fail here, not drift through a shared helper.
 func TestStatusDetailSummaryDropsRatioGroupWhole(t *testing.T) {
-	u := pricedTokens(promptTokens{input: 49_500_000, cacheWrite5m: 500_000, output: 500_000})
-	cur := worktree{Path: "/SBX/wt", Usage: u}
+	u := pricedTokens(core.PromptTokens{Input: 49_500_000, CacheWrite5m: 500_000, Output: 500_000})
+	cur := core.Worktree{Path: "/SBX/wt", Usage: u}
 	var errOut string
 	out := captureStdout(t, func() {
 		errOut = captureStderr(t, func() {
-			printStatusDetail([]worktree{cur}, cur.Path, at(0), colorNever, 20, nil)
+			printStatusDetail([]core.Worktree{cur}, cur.Path, at(0), colorNever, 20, nil)
 		})
 	})
 	for _, label := range []string{"total in:out", "cached in:out", "uncached in:out"} {
@@ -991,14 +992,14 @@ func TestStatusDetailSummaryDropsRatioGroupWhole(t *testing.T) {
 // the summary and the breakdown both fit the budget, and the breakdown keeps
 // COST while the identity columns give up width first.
 func TestStatusDetailFitsNarrowBudget(t *testing.T) {
-	cur := worktree{
+	cur := core.Worktree{
 		Path:  "/SBX/home/a/very/long/checkout/path/that/keeps/going/on",
 		Usage: fixtureUsage(),
 	}
 	for _, width := range []int{80, 60, 40} {
 		t.Run(fmt.Sprintf("%d", width), func(t *testing.T) {
 			out := captureStdout(t, func() {
-				printStatusDetail([]worktree{cur}, cur.Path, at(0), colorNever, width, nil)
+				printStatusDetail([]core.Worktree{cur}, cur.Path, at(0), colorNever, width, nil)
 			})
 			for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
 				if w := dispWidth(line); w > width {
@@ -1016,9 +1017,9 @@ func TestPrintStatusJSON(t *testing.T) {
 	now := at(0)
 	ttl := 10 * time.Hour
 	last := time.Date(2021, 2, 3, 4, 5, 6, 0, time.UTC)
-	wts := []worktree{
-		{Path: "/detached", LastUsed: last, Caps: map[string]capState{"chunkhound": capPartial, "mcp": capPresent, "pi": capPresent, "claude": capPresent}},
-		{Path: "/main", Branch: "main", Main: true, Temp: true, TempCreated: now, TempTTL: ttl, Caps: map[string]capState{"chunkhound": capPartial}, Upstream: git.Upstream{Short: "origin/main", Remote: "origin", Ref: "refs/heads/main"}},
+	wts := []core.Worktree{
+		{Path: "/detached", LastUsed: last, Caps: map[string]core.CapState{"chunkhound": core.CapPartial, "mcp": core.CapPresent, "pi": core.CapPresent, "claude": core.CapPresent}},
+		{Path: "/main", Branch: "main", Main: true, Temp: true, TempCreated: now, TempTTL: ttl, Caps: map[string]core.CapState{"chunkhound": core.CapPartial}, Upstream: git.Upstream{Short: "origin/main", Remote: "origin", Ref: "refs/heads/main"}},
 	}
 	out := captureStdout(t, func() {
 		if err := printStatusJSON(wts, now, ttl, ""); err != nil {
@@ -1050,7 +1051,7 @@ func TestPrintStatusJSON(t *testing.T) {
 	if !got[1].Main {
 		t.Fatalf("Main lost in JSON: %+v", got)
 	}
-	if got[0].Temp || got[0].ExpiresAt != nil || !got[1].Temp || got[1].ExpiresAt == nil || *got[1].ExpiresAt != formatTempDeadline(wts[1].tempExpiresAt()) {
+	if got[0].Temp || got[0].ExpiresAt != nil || !got[1].Temp || got[1].ExpiresAt == nil || *got[1].ExpiresAt != formatTempDeadline(wts[1].TempExpiresAt()) {
 		t.Fatalf("temp metadata lost in JSON: %+v", got)
 	}
 	if got[1].Upstream != "origin/main" || got[0].Upstream != "" {
@@ -1061,14 +1062,14 @@ func TestPrintStatusJSON(t *testing.T) {
 	// new integration needs no test edit; the pinned state->word mapping is the
 	// contract. wts[0] carries mcp/pi/claude, so they are applicable (not n/a)
 	// and read "-" for wts[1].
-	integrations := func(state map[string]capState) map[string]string {
+	integrations := func(state map[string]core.CapState) map[string]string {
 		want := make(map[string]string, len(capabilities()))
 		for _, c := range capabilities() {
 			want[c.id] = "-"
 			switch state[c.id] {
-			case capPresent:
+			case core.CapPresent:
 				want[c.id] = "yes"
-			case capPartial:
+			case core.CapPartial:
 				want[c.id] = "partial"
 			}
 		}
@@ -1134,12 +1135,12 @@ func TestCellTemp(t *testing.T) {
 	now := tempTestTime
 	cases := []struct {
 		name string
-		w    worktree
+		w    core.Worktree
 		want string
 	}{
-		{"permanent is dash", worktree{Branch: "main"}, "-"},
-		{"active temp shows remaining window", worktree{Temp: true, TempCreated: now.Add(-2 * time.Hour), TempTTL: 3 * time.Hour}, "1h"},
-		{"lapsed temp reads expired", worktree{Temp: true, TempCreated: now.Add(-3 * time.Hour), TempTTL: time.Hour}, "expired"},
+		{"permanent is dash", core.Worktree{Branch: "main"}, "-"},
+		{"active temp shows remaining window", core.Worktree{Temp: true, TempCreated: now.Add(-2 * time.Hour), TempTTL: 3 * time.Hour}, "1h"},
+		{"lapsed temp reads expired", core.Worktree{Temp: true, TempCreated: now.Add(-3 * time.Hour), TempTTL: time.Hour}, "expired"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1151,12 +1152,12 @@ func TestCellTemp(t *testing.T) {
 }
 
 func TestTempDeadlineStatusAndSelectionAgree(t *testing.T) {
-	w := worktree{Temp: true, TempCreated: tempTestTime, LastUsed: tempTestTime.Add(time.Second), TempTTL: 1500 * time.Millisecond}
+	w := core.Worktree{Temp: true, TempCreated: tempTestTime, LastUsed: tempTestTime.Add(time.Second), TempTTL: 1500 * time.Millisecond}
 	deadline := tempTestTime.Add(2500 * time.Millisecond)
-	if got := w.tempExpiresAt(); !got.Equal(deadline) {
+	if got := w.TempExpiresAt(); !got.Equal(deadline) {
 		t.Fatalf("deadline = %s, want %s", got, deadline)
 	}
-	if w.unused(deadline, time.Hour) || !w.unused(deadline.Add(time.Nanosecond), time.Hour) {
+	if w.Unused(deadline, time.Hour) || !w.Unused(deadline.Add(time.Nanosecond), time.Hour) {
 		t.Fatal("status and selection disagree at the fractional deadline")
 	}
 }
@@ -1170,7 +1171,7 @@ func TestBuildWorktreeInvalidTempTTL(t *testing.T) {
 	rec := temps[w.Path]
 	rec.TTL = "bogus"
 	temps[w.Path] = rec
-	w = worktree{Path: fs.Canonical(path), Branch: w.Branch}
+	w = core.Worktree{Path: fs.Canonical(path), Branch: w.Branch}
 	warnings := captureStderr(t, func() { applyTempRecord(&w, temps, nil) })
 	if !strings.Contains(warnings, "treating as permanent") {
 		t.Fatalf("invalid TTL must warn: %s", warnings)
@@ -1235,11 +1236,11 @@ func TestStatusColumnsForNoAliasing(t *testing.T) {
 func TestRenderStatusNarrowDisclosesEachHiddenHeaderOnce(t *testing.T) {
 	now := at(0)
 	env := sandbox(t)
-	cur := worktree{
+	cur := core.Worktree{
 		Path:  filepath.Join(env.Home, "a", "long", "checkout", "path"),
 		Usage: subscriptionUsage(now, 41.20),
 	}
-	wts := []worktree{cur}
+	wts := []core.Worktree{cur}
 	t.Setenv("COLUMNS", "10")
 	var out, errOut string
 	out = captureStdout(t, func() {

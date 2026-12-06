@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"wtm/internal/core"
 )
 
 // Promotion removes registry permission and private Git identity metadata.
@@ -39,9 +40,9 @@ func promoteWorktree(g *globals, branch string) error {
 	if err != nil {
 		return err
 	}
-	w, err := checkedDeleteTarget(exactBranch(ws.wts, choice.name), choice.name, def)
+	w, err := checkedDeleteTarget(exactBranch(ws.wts, choice.Name), choice.Name, def)
 	if err != nil {
-		return explainPromoteMiss(ws.root, ws.wts, choice.name, err)
+		return explainPromoteMiss(ws.root, ws.wts, choice.Name, err)
 	}
 	promoted, err := promoteTempRecord(w.Path)
 	if err != nil {
@@ -55,8 +56,8 @@ func promoteWorktree(g *globals, branch string) error {
 // different checkout; the error names the command that reaches the alias.
 // The alias resolves through resolveRepoBranch so the hint uses Git's stored
 // spelling, which may differ by case from the requested tmp/ name.
-func explainPromoteMiss(root string, wts []worktree, branch string, cause error) error {
-	alias, err := tempBranch(branch)
+func explainPromoteMiss(root string, wts []core.Worktree, branch string, cause error) error {
+	alias, err := core.TempBranch(branch)
 	if !errors.Is(cause, errNoWorktreeForBranch) || err != nil || alias == branch {
 		return cause
 	}
@@ -64,12 +65,12 @@ func explainPromoteMiss(root string, wts []worktree, branch string, cause error)
 	if err != nil {
 		return err
 	}
-	if !live.exists || live.name == branch {
+	if !live.Exists || live.Name == branch {
 		return cause
 	}
-	if w := exactBranch(wts, live.name); w != nil {
+	if w := exactBranch(wts, live.Name); w != nil {
 		return fmt.Errorf("%w; %q is checked out at %s; run `wtm promote %s`",
-			cause, live.name, displayPath(w.Path), live.name)
+			cause, live.Name, core.DisplayPath(w.Path), live.Name)
 	}
 	return cause
 }
@@ -83,7 +84,7 @@ func printPromoteResult(g *globals, res promoteResult) error {
 		verb = "already permanent"
 	}
 	fmt.Printf("%s %s\n", verb, res.Path)
-	if res.Promoted && strings.HasPrefix(res.Branch, tempBranchPrefix) {
+	if res.Promoted && strings.HasPrefix(res.Branch, core.TempBranchPrefix) {
 		fmt.Printf("branch remains %s (temporary expiry disabled; normal gc rules apply)\n", res.Branch)
 	}
 	return nil

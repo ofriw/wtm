@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 )
@@ -58,7 +59,7 @@ func agents() []agent { return []agent{piAgent, claudeAgent} }
 func (a agent) capability() capability {
 	return capability{
 		id: a.name, token: a.statusToken,
-		probe: func(in capInput) capState { return presentIf(a.wired(in)) },
+		probe: func(in capInput) core.CapState { return presentIf(a.wired(in)) },
 	}
 }
 
@@ -413,22 +414,11 @@ func (pol sessionErrPolicy) sessionErr(err error) error {
 	return nil
 }
 
-// unverifiedSession is unattributable activity. A zero age can hide any use;
-// directory symlinks have zero age because appends do not change directory mtimes.
-type unverifiedSession struct {
-	Path    string
-	ModTime time.Time
-}
-
-func (u unverifiedSession) blocksRemoval(knownNewest time.Time) bool {
-	return u.ModTime.IsZero() || u.ModTime.After(knownNewest)
-}
-
 // sessionScan shares ownership and traversal rules for all harnesses. Fresh idle
 // checks collect evidence for per-candidate decisions; ordinary discovery warns.
 type sessionScan struct {
 	idx        sessionIndex
-	unverified []unverifiedSession
+	unverified []core.UnverifiedSession
 	pol        sessionErrPolicy
 	collect    bool
 }
@@ -443,7 +433,7 @@ func indexSessions(ags []agent, pol sessionErrPolicy) (sessionIndex, error) {
 
 // indexSessionsStrict refreshes both harnesses. Structural failures abort;
 // unknown owners remain evidence rather than being silently treated as absent.
-func indexSessionsStrict(p *progress) (sessionIndex, []unverifiedSession, error) {
+func indexSessionsStrict(p *progress) (sessionIndex, []core.UnverifiedSession, error) {
 	s := sessionScan{idx: sessionIndex{}, pol: sessionErrPolicy{failClosed: true, p: p}, collect: true}
 	err := s.scan(agents())
 	return s.idx, s.unverified, err
@@ -668,7 +658,7 @@ func sessionDirectory(base string) (string, error) {
 
 func (s *sessionScan) unknown(p string, err error) error {
 	if s.collect {
-		s.unverified = append(s.unverified, unverifiedSession{Path: p, ModTime: statFollowMtime(p)})
+		s.unverified = append(s.unverified, core.UnverifiedSession{Path: p, ModTime: statFollowMtime(p)})
 		return nil
 	}
 	if err != nil {

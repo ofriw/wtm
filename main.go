@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"wtm/internal/core"
 )
 
 const usage = `wtm — worktree manager
@@ -65,16 +67,9 @@ func (g *globals) register(fs *flag.FlagSet) {
 }
 
 // usageError maps to exit code 2.
-type usageError string
-
-func (e usageError) Error() string { return string(e) }
+type usageError = core.UsageError
 
 func usagef(format string, a ...any) error { return usageError(fmt.Sprintf(format, a...)) }
-
-// errAmbiguousBranch is a usage error so every command gives the same exit code
-// when a request matches several branches only by case. The stored spelling is
-// the repair, which makes the request a command-line mistake in all commands.
-var errAmbiguousBranch = usageError("matches multiple local branches by case")
 
 func main() { os.Exit(run(os.Args[1:])) }
 
