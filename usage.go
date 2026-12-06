@@ -837,19 +837,7 @@ const notExactMarker = "~"
 // markNotExact prefixes a rendered value with the shared "not exact" marker.
 func markNotExact(s string) string { return notExactMarker + s }
 
-// roundCost kills float summation noise so JSON output is stable; 1e-6 is well
-// below a cent and above the error of summing real token prices. Above the int64
-// fixed-point range (|v| > MaxInt64/1e6) the int64 conversion would wrap to a
-// wrong exact figure, so the exact float is kept instead.
-func roundCost(v float64) float64 {
-	const scale = 1e6
-	if v >= math.MaxInt64/scale || v <= -math.MaxInt64/scale {
-		return v
-	}
-	return float64(int64(v*scale+0.5)) / scale
-}
-
-func formatCost(v float64) string { return fmt.Sprintf("$%.2f", roundCost(v)) }
+func formatCost(v float64) string { return fmt.Sprintf("$%.2f", core.RoundCost(v)) }
 
 // moneyCell is the table contract: "-" absent, "unknown" unpriced, "~$d.dd"
 // when an assumption priced part of the total, else "$d.dd".
@@ -872,7 +860,7 @@ func moneyJSONValue(m core.Money) *float64 {
 	if !m.Any || m.Unknown {
 		return nil
 	}
-	v := roundCost(m.Amount)
+	v := core.RoundCost(m.Amount)
 	return &v
 }
 
