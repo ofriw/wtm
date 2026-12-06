@@ -31,6 +31,8 @@ func (u UnverifiedSession) BlocksRemoval(knownNewest time.Time) bool {
 	return u.ModTime.IsZero() || u.ModTime.After(knownNewest)
 }
 
+// HasUnknownAgeSession reports whether any session has an unknown age (zero
+// ModTime), which blocks removal because it may hide recent use.
 func HasUnknownAgeSession(unknown []UnverifiedSession) bool {
 	for _, u := range unknown {
 		if u.ModTime.IsZero() {
@@ -40,6 +42,8 @@ func HasUnknownAgeSession(unknown []UnverifiedSession) bool {
 	return false
 }
 
+// NewestKnownSession returns the newest known modification time among sessions;
+// a zero time means none are known.
 func NewestKnownSession(unknown []UnverifiedSession) time.Time {
 	var newest time.Time
 	for _, u := range unknown {
