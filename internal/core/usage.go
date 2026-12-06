@@ -319,6 +319,12 @@ func MergeSpans(spans []Span) []Span {
 	return out
 }
 
+// UnionDuration merges overlapping spans and returns the covered time. A span
+// with one event has zero length (its start equals its end). The sum is
+// saturated at the maximum representable duration: a corrupt-but-parseable
+// timestamp far outside the supported range makes time.Sub saturate, and adding
+// two such spans would wrap negative (and project to an exact zero). Saturating
+// keeps the total a qualified over-approximation instead of a false figure.
 func UnionDuration(spans []Span) time.Duration {
 	var total uint64
 	for _, s := range MergeSpans(spans) {
@@ -330,6 +336,8 @@ func UnionDuration(spans []Span) time.Duration {
 	return time.Duration(total)
 }
 
+// ModelUsage is one model's totals inside a harness; spans are its usage
+// spans clipped to the session's causal turns, merged for the active time.
 type ModelUsage struct {
 	Cost    CostPair
 	Tiers   TokenTiers
@@ -342,6 +350,7 @@ func (m *ModelUsage) Active() time.Duration { return UnionDuration(m.Spans) }
 
 func (m *ModelUsage) TokensKnown() bool { return m.Tokens.HasUsageEvidence() }
 
+// HarnessUsage is one harness's totals for a worktree.
 type HarnessUsage struct {
 	Cost    CostPair
 	Spans   []Span // causal turn spans
@@ -351,6 +360,9 @@ type HarnessUsage struct {
 
 func (h *HarnessUsage) Active() time.Duration { return UnionDuration(h.Spans) }
 
+// WorktreeUsage is every harness's totals for one worktree. A worktree with no
+// events has no harnesses, which is the "no events" signal everywhere. Partial
+// marks a total that lost an unreadable session, so it never reads as complete.
 type WorktreeUsage struct {
 	Harnesses map[string]*HarnessUsage
 	Partial   bool
@@ -379,6 +391,7 @@ func (u *WorktreeUsage) Active() time.Duration {
 	return UnionDuration(spans)
 }
 
+// Harness returns (creating if needed) the accumulator for one harness.
 func (u *WorktreeUsage) Harness(name string) *HarnessUsage {
 	if u.Harnesses == nil {
 		u.Harnesses = map[string]*HarnessUsage{}
@@ -391,6 +404,7 @@ func (u *WorktreeUsage) Harness(name string) *HarnessUsage {
 	return h
 }
 
+// Model returns (creating if needed) the accumulator for one model.
 func (h *HarnessUsage) Model(name string) *ModelUsage {
 	m := h.Models[name]
 	if m == nil {
