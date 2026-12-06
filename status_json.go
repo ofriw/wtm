@@ -241,7 +241,7 @@ func modelUsageJSON(m *core.ModelUsage) jsonModelUsage {
 // the machine contract and the accumulator can never disagree on which tier is
 // which.
 var tierMeta = [...]string{
-	core.TierInput:    "input",
+	core.TierInput:      "input",
 	core.TierCacheRead:  "cacheRead",
 	core.TierCacheWrite: "cacheWrite",
 	core.TierOutput:     "output",
