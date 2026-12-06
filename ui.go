@@ -15,6 +15,8 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
+
+	"wtm/internal/core"
 )
 
 // ui.go — table rendering and the interactive gc picker.
@@ -80,10 +82,9 @@ func titleStyle() lipgloss.Style {
 // branch and last-used non-s, named once here so every producer and the
 // styles that fade them share one spelling.
 const (
-	dashValue     = "-"
-	unknownValue  = "unknown"
-	neverValue    = "never"
-	detachedValue = "(detached)"
+	dashValue    = "-"
+	unknownValue = "unknown"
+	neverValue   = "never"
 )
 
 // secondaryValue reports a rendered non-value: absent (dashValue) or unpriced
@@ -113,7 +114,7 @@ func statusColumnStyle(style colStyle, value string) (lipgloss.Style, bool) {
 // statusWordStyle colors the STATUS word: ACTIVE is live, anything else is the
 // gc candidate.
 func statusWordStyle(value string) lipgloss.Style {
-	if value == statusActive {
+	if value == core.StatusActive {
 		return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Green)
 	}
 	return lipgloss.NewStyle().Foreground(lipgloss.Yellow)
@@ -130,7 +131,7 @@ func secondaryColumnStyle(style colStyle, value string) (lipgloss.Style, bool) {
 			return lipgloss.NewStyle().Faint(true), true
 		}
 	case styleStale:
-		if value == detachedValue || value == neverValue {
+		if value == core.DetachedValue || value == neverValue {
 			return lipgloss.NewStyle().Faint(true), true
 		}
 	}
@@ -143,11 +144,11 @@ func secondaryColumnStyle(style colStyle, value string) (lipgloss.Style, bool) {
 func capabilityCellStyle(value string) lipgloss.Style {
 	switch value {
 	case "yes":
-		return capStateStyle(capPresent)
+		return capStateStyle(core.CapPresent)
 	case "partial":
-		return capStateStyle(capPartial)
+		return capStateStyle(core.CapPartial)
 	default: // "-" and "n/a"
-		return capStateStyle(capAbsent)
+		return capStateStyle(core.CapAbsent)
 	}
 }
 
@@ -163,11 +164,11 @@ func tempCellStyle(value string) lipgloss.Style {
 
 // capStateStyle is the one semantic color scheme: present green, partial yellow,
 // absent/n-a faint. A word or a shape carries the state; color only reinforces it.
-func capStateStyle(s capState) lipgloss.Style {
+func capStateStyle(s core.CapState) lipgloss.Style {
 	switch s {
-	case capPresent:
+	case core.CapPresent:
 		return lipgloss.NewStyle().Foreground(lipgloss.Green)
-	case capPartial:
+	case core.CapPartial:
 		return lipgloss.NewStyle().Foreground(lipgloss.Yellow)
 	default:
 		return lipgloss.NewStyle().Faint(true)
@@ -220,15 +221,15 @@ func printLegend(lines []string, colorMode string) {
 // the state; color only reinforces it.
 func groupedCellStyle(value string) string {
 	if value == dashValue {
-		return capStateStyle(capAbsent).Render(value)
+		return capStateStyle(core.CapAbsent).Render(value)
 	}
 	tokens := strings.Fields(value)
 	for i, tok := range tokens {
 		// WHY: the ~ suffix groupedToken writes is the state, so color keys
 		// off it directly instead of through a token-string wrapper.
-		state := capPresent
+		state := core.CapPresent
 		if strings.HasSuffix(tok, notExactMarker) {
-			state = capPartial
+			state = core.CapPartial
 		}
 		tokens[i] = capStateStyle(state).Render(tok)
 	}

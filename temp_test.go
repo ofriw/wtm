@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
@@ -83,7 +84,7 @@ func clearTempRecord(path string) error {
 }
 
 // verifyTempWorktree is the test view of the under-lock pre-removal snapshot.
-func verifyTempWorktree(w worktree) error {
+func verifyTempWorktree(w core.Worktree) error {
 	if !w.Temp {
 		return nil
 	}
@@ -135,7 +136,7 @@ func TestTempExpired(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := tempExpired(tc.created, tc.last, ttl, tc.now); got != tc.want {
+			if got := core.TempExpired(tc.created, tc.last, ttl, tc.now); got != tc.want {
 				t.Fatalf("tempExpired = %v, want %v", got, tc.want)
 			}
 		})
@@ -272,7 +273,7 @@ func TestDiscoveryLenientOnCorruptStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.WriteFile(t, p, "{not json", 0o600)
-	var wts []worktree
+	var wts []core.Worktree
 	var derr error
 	warnings := captureStderr(t, func() { wts, _, derr = discover(repo, nil, false, time.Now()) })
 	if derr != nil {
@@ -379,7 +380,7 @@ func TestPrintStatusJSONTempFields(t *testing.T) {
 	now := tempTestTime
 	ttl := 10 * time.Hour
 	created := tempTestTime.Add(123456789 * time.Nanosecond)
-	wts := []worktree{
+	wts := []core.Worktree{
 		{Path: "/perm", Branch: "main"},
 		{Path: "/temp", Branch: "tmp/x", Temp: true, TempCreated: created, TempTTL: 2*time.Hour + 1*time.Nanosecond},
 	}

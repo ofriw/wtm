@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
 )
@@ -21,19 +22,19 @@ func fptr(v float64) *float64 { return &v }
 // fixtureUsage is a Pi worktree: deepseek-flash for an hour ending at 1h,
 // grok-4.3 at the 2h mark, one harness session spanning two hours. Costs attach
 // to the first event of each model so the harness total is 4.00.
-func fixtureUsage() *worktreeUsage {
-	var u worktreeUsage
+func fixtureUsage() *core.WorktreeUsage {
+	var u core.WorktreeUsage
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	u.addSession("pi", []usageEvent{
+	addSession(&u, "pi", []usageEvent{
 		{at: base, model: "deepseek-flash", cost: fptr(2.90)},
 		{at: base.Add(time.Hour), model: "deepseek-flash"},
 		{at: base.Add(2 * time.Hour), model: "grok-4.3", cost: fptr(1.10)},
-	}, pairPricer(func(e usageEvent) money {
-		var m money
+	}, pairPricer(func(e usageEvent) core.Money {
+		var m core.Money
 		if e.cost != nil {
-			m.addKnown(*e.cost)
+			m.AddKnown(*e.cost)
 		} else {
-			m.addKnown(0)
+			m.AddKnown(0)
 		}
 		return m
 	}))
@@ -42,21 +43,21 @@ func fixtureUsage() *worktreeUsage {
 
 // pricedTokens is a one-model Pi worktree that recorded tk and $1, so a token
 // aggregate test needs no session file.
-func pricedTokens(tk promptTokens) *worktreeUsage {
-	var u worktreeUsage
-	u.addSession("pi", []usageEvent{{at: at(0), model: "m", tokens: tk, cost: fptr(1)}}, pairPricer(func(e usageEvent) money {
-		var m money
-		m.addKnown(*e.cost)
+func pricedTokens(tk core.PromptTokens) *core.WorktreeUsage {
+	var u core.WorktreeUsage
+	addSession(&u, "pi", []usageEvent{{at: at(0), model: "m", tokens: tk, cost: fptr(1)}}, pairPricer(func(e usageEvent) core.Money {
+		var m core.Money
+		m.AddKnown(*e.cost)
 		return m
 	}))
 	return &u
 }
 
 func TestStatusJSONUsageContract(t *testing.T) {
-	with := worktree{Path: "/with", Usage: fixtureUsage()}
-	without := worktree{Path: "/without"}
+	with := core.Worktree{Path: "/with", Usage: fixtureUsage()}
+	without := core.Worktree{Path: "/without"}
 	out := captureStdout(t, func() {
-		if err := printStatusJSON([]worktree{with, without}, at(0), 10*time.Hour, "/with"); err != nil {
+		if err := printStatusJSON([]core.Worktree{with, without}, at(0), 10*time.Hour, "/with"); err != nil {
 			t.Errorf("printStatusJSON: %v", err)
 		}
 	})
@@ -97,11 +98,11 @@ func TestStatusJSONUsageContract(t *testing.T) {
 
 // estimatedUsage is a worktree whose only cost rests on an assumption, so the
 // tilde and the JSON flag have something to mark.
-func estimatedUsage() *worktreeUsage {
-	var u worktreeUsage
-	u.addSession("claude", []usageEvent{{at: at(0), model: "claude-sonnet-4-6"}}, pairPricer(func(usageEvent) money {
-		var m money
-		m.addEstimated(1.23, causeCacheWrite)
+func estimatedUsage() *core.WorktreeUsage {
+	var u core.WorktreeUsage
+	addSession(&u, "claude", []usageEvent{{at: at(0), model: "claude-sonnet-4-6"}}, pairPricer(func(usageEvent) core.Money {
+		var m core.Money
+		m.AddEstimated(1.23, core.CauseCacheWrite)
 		return m
 	}))
 	return &u
@@ -110,9 +111,9 @@ func estimatedUsage() *worktreeUsage {
 // TestStatusJSONEstimatedFlag pins the machine caveat: an estimated amount still
 // serializes as a number, and its side carries an explicit flag.
 func TestStatusJSONEstimatedFlag(t *testing.T) {
-	with := worktree{Path: "/with", Usage: estimatedUsage()}
+	with := core.Worktree{Path: "/with", Usage: estimatedUsage()}
 	out := captureStdout(t, func() {
-		if err := printStatusJSON([]worktree{with}, at(0), 10*time.Hour, "/with"); err != nil {
+		if err := printStatusJSON([]core.Worktree{with}, at(0), 10*time.Hour, "/with"); err != nil {
 			t.Errorf("printStatusJSON: %v", err)
 		}
 	})
@@ -195,21 +196,21 @@ func TestStatusCostLegend(t *testing.T) {
 // clause the renderer cannot show (or silence beside a rendered marker) would
 // re-open the mis-disclosure this fit was built to close.
 func TestLegendFlagsEqualRendered(t *testing.T) {
-	est := worktree{Path: "/est", Usage: estimatedUsage()}
-	list := worktree{Path: "/sub", Usage: subscriptionUsage(at(0), 41.20)}
-	partial := worktree{Path: "/mix", Usage: &worktreeUsage{
-		partial: true,
-		harnesses: map[string]*harnessUsage{"pi": {
-			partial: true,
-			spans:   []span{{start: at(0), end: at(10)}},
-			models: map[string]*modelUsage{"m": {
-				partial: true,
-				spans:   []span{{start: at(0), end: at(10)}},
+	est := core.Worktree{Path: "/est", Usage: estimatedUsage()}
+	list := core.Worktree{Path: "/sub", Usage: subscriptionUsage(at(0), 41.20)}
+	partial := core.Worktree{Path: "/mix", Usage: &core.WorktreeUsage{
+		Partial: true,
+		Harnesses: map[string]*core.HarnessUsage{"pi": {
+			Partial: true,
+			Spans:   []core.Span{{Start: at(0), End: at(10)}},
+			Models: map[string]*core.ModelUsage{"m": {
+				Partial: true,
+				Spans:   []core.Span{{Start: at(0), End: at(10)}},
 			}},
 		}},
 	}}
 	for _, budget := range []int{0, 10, 40} {
-		wts := []worktree{est, list, partial}
+		wts := []core.Worktree{est, list, partial}
 		fit := fitTable(statusSchema(false, wts), wts, columnContext{now: at(0), ttl: 10 * time.Hour}, budget)
 		tableOut := captureStdout(t, func() { captureStderr(t, func() { printStatusTable(fit, colorNever, nil) }) })
 		legendOut := captureStdout(t, func() { printCostLegend(fit.legend(), colorNever, budget) })
@@ -236,12 +237,12 @@ func TestLegendFlagsEqualRendered(t *testing.T) {
 // column suppresses it. The estimated worktree is not the current one, so only
 // the table can show the mark.
 func TestCostLegendNeededFollowsRenderedCells(t *testing.T) {
-	with := worktree{Path: "/with", Usage: estimatedUsage()}
-	cols := statusSchema(false, []worktree{with})
-	if r := fitTable(cols, []worktree{with}, columnContext{now: at(0), ttl: 10 * time.Hour}, 0).legend(); !r.tableReasons.any() {
+	with := core.Worktree{Path: "/with", Usage: estimatedUsage()}
+	cols := statusSchema(false, []core.Worktree{with})
+	if r := fitTable(cols, []core.Worktree{with}, columnContext{now: at(0), ttl: 10 * time.Hour}, 0).legend(); !r.tableReasons.any() {
 		t.Fatal("an estimated table total must ask for the legend")
 	}
-	if r := fitTable(cols, []worktree{with}, columnContext{now: at(0), ttl: 10 * time.Hour}, 5).legend(); r.tableReasons.any() {
+	if r := fitTable(cols, []core.Worktree{with}, columnContext{now: at(0), ttl: 10 * time.Hour}, 5).legend(); r.tableReasons.any() {
 		t.Fatal("a dropped COST column must not ask for the legend")
 	}
 }
@@ -250,38 +251,38 @@ func TestCostLegendNeededFollowsRenderedCells(t *testing.T) {
 // total prints one line, an overage-only total prints the other, both print
 // two, and an exact total prints none.
 func TestCostLegendSelectivity(t *testing.T) {
-	cacheEst := func() money { var m money; m.addEstimated(1, causeCacheWrite); return m }()
-	overageEst := func() costPair {
-		var p costPair
-		p.list.addKnown(1)
-		p.billed = estimatedZero()
-		p.subscription = true
+	cacheEst := func() core.Money { var m core.Money; m.AddEstimated(1, core.CauseCacheWrite); return m }()
+	overageEst := func() core.CostPair {
+		var p core.CostPair
+		p.List.AddKnown(1)
+		p.Billed = core.EstimatedZero()
+		p.Subscription = true
 		return p
 	}()
-	pairUsage := func(p costPair) *worktreeUsage {
-		u := &worktreeUsage{harnesses: map[string]*harnessUsage{
-			"pi": {cost: p, models: map[string]*modelUsage{"m": {cost: p}}},
+	pairUsage := func(p core.CostPair) *core.WorktreeUsage {
+		u := &core.WorktreeUsage{Harnesses: map[string]*core.HarnessUsage{
+			"pi": {Cost: p, Models: map[string]*core.ModelUsage{"m": {Cost: p}}},
 		}}
 		return u
 	}
 	cols := statusColumnsFor(false)
 	cases := []struct {
 		name      string
-		pair      costPair
+		pair      core.CostPair
 		wantCache bool
 		wantOver  bool
 	}{
-		{"cache-only", costPair{list: cacheEst, billed: cacheEst}, true, false},
+		{"cache-only", core.CostPair{List: cacheEst, Billed: cacheEst}, true, false},
 		// A proven subscription may carry the same cache-write guess; it must
 		// still ask for the cache line only, never the allowance caveat.
-		{"covered-cache", costPair{list: cacheEst, billed: cacheEst, subscription: true}, true, false},
+		{"covered-cache", core.CostPair{List: cacheEst, Billed: cacheEst, Subscription: true}, true, false},
 		{"overage-only", overageEst, false, true},
-		{"exact", costPair{list: func() money { var m money; m.addKnown(1); return m }(), billed: func() money { var m money; m.addKnown(0); return m }(), subscription: true}, false, false},
+		{"exact", core.CostPair{List: func() core.Money { var m core.Money; m.AddKnown(1); return m }(), Billed: func() core.Money { var m core.Money; m.AddKnown(0); return m }(), Subscription: true}, false, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			w := worktree{Path: "/with", Usage: pairUsage(tc.pair)}
-			r := fitTable(cols, []worktree{w}, columnContext{now: at(0), ttl: 10 * time.Hour}, 0).legend().tableReasons
+			w := core.Worktree{Path: "/with", Usage: pairUsage(tc.pair)}
+			r := fitTable(cols, []core.Worktree{w}, columnContext{now: at(0), ttl: 10 * time.Hour}, 0).legend().tableReasons
 			if r.cache != tc.wantCache || r.overage != tc.wantOver {
 				t.Fatalf("reasons = %+v, want cache=%v overage=%v", r, tc.wantCache, tc.wantOver)
 			}
@@ -300,9 +301,9 @@ func TestCostLegendSelectivity(t *testing.T) {
 	}
 	t.Run("both", func(t *testing.T) {
 		both := overageEst
-		both.list = cacheEst
-		w := worktree{Path: "/with", Usage: pairUsage(both)}
-		r := fitTable(cols, []worktree{w}, columnContext{now: at(0), ttl: 10 * time.Hour}, 0).legend().tableReasons
+		both.List = cacheEst
+		w := core.Worktree{Path: "/with", Usage: pairUsage(both)}
+		r := fitTable(cols, []core.Worktree{w}, columnContext{now: at(0), ttl: 10 * time.Hour}, 0).legend().tableReasons
 		if !r.cache || !r.overage {
 			t.Fatalf("reasons = %+v, want both", r)
 		}
@@ -313,26 +314,26 @@ func TestCostLegendSelectivity(t *testing.T) {
 }
 
 func TestListCostJSONOmitsProvenUnknown(t *testing.T) {
-	both := costPair{subscription: true}
-	both.billed.addUnknown()
-	both.list.addUnknown()
+	both := core.CostPair{Subscription: true}
+	both.Billed.AddUnknown()
+	both.List.AddUnknown()
 	if got := listCostJSON(both); got != nil {
 		t.Errorf("both-unknown listCost = %+v, want nil (omit the key)", got)
 	}
-	unproven := costPair{}
-	unproven.billed.addKnown(1)
-	unproven.list.addKnown(2)
+	unproven := core.CostPair{}
+	unproven.Billed.AddKnown(1)
+	unproven.List.AddKnown(2)
 	if got := listCostJSON(unproven); got != nil {
 		t.Errorf("unproven listCost = %+v, want nil", got)
 	}
-	equal := costPair{subscription: true}
-	equal.billed.addKnown(3)
-	equal.list.addKnown(3)
+	equal := core.CostPair{Subscription: true}
+	equal.Billed.AddKnown(3)
+	equal.List.AddKnown(3)
 	if got := listCostJSON(equal); got != nil {
 		t.Errorf("proven-equal listCost = %+v, want nil", got)
 	}
-	mixed := costPair{subscription: true, billed: knownZero()}
-	mixed.list.addUnknown()
+	mixed := core.CostPair{Subscription: true, Billed: core.KnownZero()}
+	mixed.List.AddUnknown()
 	lc := listCostJSON(mixed)
 	if lc == nil {
 		t.Fatalf("known-billed/unknown-list listCost = nil, want explicit null")
@@ -347,17 +348,17 @@ func TestListCostJSONOmitsProvenUnknown(t *testing.T) {
 }
 
 func TestStatusDetailBlock(t *testing.T) {
-	with := worktree{Path: "/with", Usage: fixtureUsage()}
-	empty := worktree{Path: "/empty"}
-	other := worktree{Path: "/other", Usage: fixtureUsage()}
+	with := core.Worktree{Path: "/with", Usage: fixtureUsage()}
+	empty := core.Worktree{Path: "/empty"}
+	other := core.Worktree{Path: "/other", Usage: fixtureUsage()}
 
 	// No harness anywhere has events: the block is omitted.
-	if out := captureStdout(t, func() { printStatusDetail([]worktree{empty}, "/empty", at(0), colorNever, 0, nil) }); out != "" {
+	if out := captureStdout(t, func() { printStatusDetail([]core.Worktree{empty}, "/empty", at(0), colorNever, 0, nil) }); out != "" {
 		t.Fatalf("block must be omitted when the repo has no usage:\n%s", out)
 	}
 
 	// The current worktree has events: a separated, titled block, then rows.
-	out := captureStdout(t, func() { printStatusDetail([]worktree{with, other}, "/with", at(0), colorNever, 0, nil) })
+	out := captureStdout(t, func() { printStatusDetail([]core.Worktree{with, other}, "/with", at(0), colorNever, 0, nil) })
 	if !strings.HasPrefix(out, "\ncurrent worktree") {
 		t.Errorf("block must open with a blank line, then the identity row:\n%q", out)
 	}
@@ -380,7 +381,7 @@ func TestStatusDetailBlock(t *testing.T) {
 	}
 
 	// The repo has usage, but not in the current worktree: the note replaces rows.
-	out = captureStdout(t, func() { printStatusDetail([]worktree{empty, other}, "/empty", at(0), colorNever, 0, nil) })
+	out = captureStdout(t, func() { printStatusDetail([]core.Worktree{empty, other}, "/empty", at(0), colorNever, 0, nil) })
 	if !strings.Contains(out, "no agent usage recorded") {
 		t.Errorf("empty current worktree must say so:\n%s", out)
 	}
@@ -399,12 +400,12 @@ func TestStatusDetailTokenColumns(t *testing.T) {
 			t.Errorf("token column %d header = %q, want %q", i, got, want)
 		}
 	}
-	var u worktreeUsage
-	u.addSession("pi", []usageEvent{
-		{at: at(0), model: "m", tokens: promptTokens{input: 5_300_000, output: 732, cacheWrite5m: 714_800}, cost: fptr(1)},
-	}, pairPricer(func(e usageEvent) money {
-		var m money
-		m.addKnown(*e.cost)
+	var u core.WorktreeUsage
+	addSession(&u, "pi", []usageEvent{
+		{at: at(0), model: "m", tokens: core.PromptTokens{Input: 5_300_000, Output: 732, CacheWrite5m: 714_800}, cost: fptr(1)},
+	}, pairPricer(func(e usageEvent) core.Money {
+		var m core.Money
+		m.AddKnown(*e.cost)
 		return m
 	}))
 	// in is the total prompt size (5.3M + 714.8k = 6.0M), not the uncached slice.
@@ -436,16 +437,16 @@ func TestStatusDetailTokenGlyphs(t *testing.T) {
 func TestStatusDetailHitRateGuard(t *testing.T) {
 	cases := []struct {
 		name   string
-		tokens promptTokens
+		tokens core.PromptTokens
 		want   string
 	}{
-		{"hits without a build", promptTokens{cacheRead: 3_800_000}, "unknown"},
-		{"hits with a build", promptTokens{input: 1, cacheRead: 10_000_000}, "99.9%"},
-		{"only output", promptTokens{output: 732}, "-"},
-		{"no hits", promptTokens{input: 1000}, "0.0%"},
+		{"hits without a build", core.PromptTokens{CacheRead: 3_800_000}, "unknown"},
+		{"hits with a build", core.PromptTokens{Input: 1, CacheRead: 10_000_000}, "99.9%"},
+		{"only output", core.PromptTokens{Output: 732}, "-"},
+		{"no hits", core.PromptTokens{Input: 1000}, "0.0%"},
 	}
 	for _, c := range cases {
-		if got := hitRateCell(&modelUsage{tokens: c.tokens}); got != c.want {
+		if got := hitRateCell(&core.ModelUsage{Tokens: c.tokens}); got != c.want {
 			t.Errorf("%s: hitRateCell = %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -457,8 +458,8 @@ func TestStatusDetailHitRateGuard(t *testing.T) {
 // without a denominator is undefined.
 func TestStatusDetailTokenRatios(t *testing.T) {
 	// context = 5.3M + 4.0M + 0.7M = 10.0M; output = 0.5M.
-	u := pricedTokens(promptTokens{input: 5_300_000, cacheRead: 4_000_000, cacheWrite5m: 700_000, output: 500_000})
-	rows := detailSummaryRows(worktree{Path: "/wt", Usage: u}, at(0))
+	u := pricedTokens(core.PromptTokens{Input: 5_300_000, CacheRead: 4_000_000, CacheWrite5m: 700_000, Output: 500_000})
+	rows := detailSummaryRows(core.Worktree{Path: "/wt", Usage: u}, at(0))
 	want := [][]string{
 		{"total in:out", "20.0:1"},
 		{"cached in:out", "8.0:1"},
@@ -470,10 +471,10 @@ func TestStatusDetailTokenRatios(t *testing.T) {
 			t.Errorf("ratio row %d = %q, want %q", i, got[i], want[i])
 		}
 	}
-	if rows := detailSummaryRows(worktree{Path: "/wt", Usage: pricedTokens(promptTokens{input: 1000})}, at(0)); len(rows) != 4 {
+	if rows := detailSummaryRows(core.Worktree{Path: "/wt", Usage: pricedTokens(core.PromptTokens{Input: 1000})}, at(0)); len(rows) != 4 {
 		t.Errorf("rows without output = %d, want 4 (ratio group hidden):\n%q", len(rows), rows)
 	}
-	if rows := tokenRatioRows(promptTokens{output: 100}, false); len(rows) != 0 {
+	if rows := tokenRatioRows(core.PromptTokens{Output: 100}, false); len(rows) != 0 {
 		t.Errorf("output-only rows = %q, want hidden (no input context)", rows)
 	}
 }
@@ -481,11 +482,11 @@ func TestStatusDetailTokenRatios(t *testing.T) {
 // TestStatusInputOutputRatioJSON pins the machine contract: the key carries all
 // three shares, and a worktree that recorded no output omits the key entirely.
 func TestStatusInputOutputRatioJSON(t *testing.T) {
-	tokens := promptTokens{input: 5_300_000, cacheRead: 4_000_000, cacheWrite5m: 700_000, output: 500_000}
+	tokens := core.PromptTokens{Input: 5_300_000, CacheRead: 4_000_000, CacheWrite5m: 700_000, Output: 500_000}
 	out := captureStdout(t, func() {
-		if err := printStatusJSON([]worktree{
+		if err := printStatusJSON([]core.Worktree{
 			{Path: "/ratio", Usage: pricedTokens(tokens)},
-			{Path: "/no-output", Usage: pricedTokens(promptTokens{input: 1000})},
+			{Path: "/no-output", Usage: pricedTokens(core.PromptTokens{Input: 1000})},
 		}, at(0), 10*time.Hour, "/ratio"); err != nil {
 			t.Errorf("printStatusJSON: %v", err)
 		}
@@ -501,7 +502,7 @@ func TestStatusInputOutputRatioJSON(t *testing.T) {
 	if got[1].InputOutputRatio != nil {
 		t.Errorf("no-output worktree must omit inputOutputRatio, got %+v", got[1].InputOutputRatio)
 	}
-	if inputOutputRatioJSON(pricedTokens(promptTokens{output: 100})) != nil {
+	if inputOutputRatioJSON(pricedTokens(core.PromptTokens{Output: 100})) != nil {
 		t.Errorf("output-only worktree must omit inputOutputRatio")
 	}
 	if !strings.Contains(out, `"inputOutputRatio"`) {
@@ -517,15 +518,15 @@ func TestStatusInputOutputRatioJSON(t *testing.T) {
 func TestInputOutputRatioRoundingDrift(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		tk   promptTokens
+		tk   core.PromptTokens
 	}{
-		{"thirds", promptTokens{input: 2, cacheRead: 1, output: 3}},
-		{"sevenths", promptTokens{input: 5, cacheRead: 2, cacheWrite5m: 3, output: 7}},
-		{"large", promptTokens{input: 1_000_003, cacheRead: 1_000_001, output: 3_000_007}},
+		{"thirds", core.PromptTokens{Input: 2, CacheRead: 1, Output: 3}},
+		{"sevenths", core.PromptTokens{Input: 5, CacheRead: 2, CacheWrite5m: 3, Output: 7}},
+		{"large", core.PromptTokens{Input: 1_000_003, CacheRead: 1_000_001, Output: 3_000_007}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := captureStdout(t, func() {
-				if err := printStatusJSON([]worktree{
+				if err := printStatusJSON([]core.Worktree{
 					{Path: "/ratio", Usage: pricedTokens(tc.tk)},
 				}, at(0), 10*time.Hour, "/ratio"); err != nil {
 					t.Errorf("printStatusJSON: %v", err)
@@ -573,14 +574,14 @@ func TestSummaryFittedWidthEmpty(t *testing.T) {
 func TestCostLegendSplitsTableAndDetail(t *testing.T) {
 	now := at(0)
 	env := sandbox(t)
-	tableWT := worktree{Path: filepath.Join(env.Home, "wt-table"), Usage: estimatedUsage()}
-	cols := statusSchema(false, []worktree{tableWT})
-	l := fitTable(cols, []worktree{tableWT}, columnContext{now: now, ttl: 10 * time.Hour}, 0).legend()
+	tableWT := core.Worktree{Path: filepath.Join(env.Home, "wt-table"), Usage: estimatedUsage()}
+	cols := statusSchema(false, []core.Worktree{tableWT})
+	l := fitTable(cols, []core.Worktree{tableWT}, columnContext{now: now, ttl: 10 * time.Hour}, 0).legend()
 	if !l.tableReasons.any() {
 		t.Fatal("estimated table total must set tableReasons")
 	}
 	// The current worktree is not in the list, so printStatusDetail is a no-op.
-	if out := captureStdout(t, func() { printStatusDetail([]worktree{tableWT}, "/elsewhere", now, colorNever, 0, nil) }); out != "" {
+	if out := captureStdout(t, func() { printStatusDetail([]core.Worktree{tableWT}, "/elsewhere", now, colorNever, 0, nil) }); out != "" {
 		t.Fatalf("absent current worktree must print no detail block, got:\n%q", out)
 	}
 }
@@ -588,19 +589,19 @@ func TestCostLegendSplitsTableAndDetail(t *testing.T) {
 // TestStatusPartialJSONFlag pins the machine disclosure for partial totals:
 // a tainted total carries partial:true, while a whole total omits the key.
 func TestStatusPartialJSONFlag(t *testing.T) {
-	var u worktreeUsage
-	u.addSession("pi", []usageEvent{{at: at(0), model: "m", cost: fptr(1)}}, pairPricer(func(e usageEvent) money {
-		var m money
+	var u core.WorktreeUsage
+	addSession(&u, "pi", []usageEvent{{at: at(0), model: "m", cost: fptr(1)}}, pairPricer(func(e usageEvent) core.Money {
+		var m core.Money
 		if e.cost != nil {
-			m.addKnown(*e.cost)
+			m.AddKnown(*e.cost)
 		}
 		return m
 	}))
 	markPartial(&u, map[string]bool{"pi": true})
-	partial := worktree{Path: "/partial", Usage: &u}
-	whole := worktree{Path: "/whole", Usage: fixtureUsage()}
+	partial := core.Worktree{Path: "/partial", Usage: &u}
+	whole := core.Worktree{Path: "/whole", Usage: fixtureUsage()}
 	out := captureStdout(t, func() {
-		if err := printStatusJSON([]worktree{partial, whole}, at(0), 10*time.Hour, "/whole"); err != nil {
+		if err := printStatusJSON([]core.Worktree{partial, whole}, at(0), 10*time.Hour, "/whole"); err != nil {
 			t.Errorf("printStatusJSON: %v", err)
 		}
 	})
@@ -653,7 +654,7 @@ func TestStatusPartialDerivedValuesAreMarked(t *testing.T) {
 	if err == nil {
 		t.Fatal("buildUsageForTest must report the unreadable session")
 	}
-	wt := worktree{Path: dir, Usage: &u}
+	wt := core.Worktree{Path: dir, Usage: &u}
 	if got := cellActive(wt, columnContext{}); got != "~10s" {
 		t.Errorf("active = %q, want ~10s", got)
 	}
@@ -696,7 +697,7 @@ func TestStatusPartialDerivedValuesAreMarked(t *testing.T) {
 // with the partial flag, never as no usage.
 func TestLoadUsageKeepsAllUnreadable(t *testing.T) {
 	dir := t.TempDir()
-	ws := workspace{wts: []worktree{{Path: dir}}, idx: sessionIndex{fs.Canonical(dir): {
+	ws := workspace{wts: []core.Worktree{{Path: dir}}, idx: sessionIndex{fs.Canonical(dir): {
 		{path: filepath.Join(dir, "missing.jsonl"), harness: "pi"},
 	}}}
 	captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
@@ -742,11 +743,11 @@ func TestBuildUsagePricesHarnesses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildUsageForTest: %v", err)
 	}
-	if got := u.harnesses["pi"].cost.cell(); got != "$1.50" {
+	if got := costPairCell(u.Harnesses["pi"].Cost); got != "$1.50" {
 		t.Errorf("pi cost = %q, want $1.50", got)
 	}
 	// 100k input tokens at m1's standard input rate (1e-6).
-	if got := u.harnesses["claude"].cost.cell(); got != "$0.10" {
+	if got := costPairCell(u.Harnesses["claude"].Cost); got != "$0.10" {
 		t.Errorf("claude cost = %q, want $0.10", got)
 	}
 }
@@ -763,17 +764,17 @@ func TestBuildUsageMissingCatalogIsUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := u.harnesses["claude"].cost.cell(); got != "unknown" {
+	if got := costPairCell(u.Harnesses["claude"].Cost); got != "unknown" {
 		t.Errorf("claude cost = %q, want unknown", got)
 	}
 }
 
 func TestWorktreeCostMoney(t *testing.T) {
-	if got := (worktree{}).cost().cell(); got != "-" {
+	if got := costPairCell((core.Worktree{}).Cost()); got != "-" {
 		t.Errorf("eventless cost = %q, want -", got)
 	}
-	w := worktree{Usage: fixtureUsage()}
-	if got := w.cost().cell(); got != "$4.00" {
+	w := core.Worktree{Usage: fixtureUsage()}
+	if got := costPairCell(w.Cost()); got != "$4.00" {
 		t.Errorf("cost = %q, want $4.00", got)
 	}
 }
@@ -781,17 +782,17 @@ func TestWorktreeCostMoney(t *testing.T) {
 // TestWorktreeZeroCostIsKnown pins the design rule: a reported zero is a known
 // $0.00, never unknown.
 func TestWorktreeZeroCostIsKnown(t *testing.T) {
-	var u worktreeUsage
-	u.addSession("pi", []usageEvent{{at: at(0), model: "m"}}, pairPricer(func(usageEvent) money {
-		var m money
-		m.addKnown(0)
+	var u core.WorktreeUsage
+	addSession(&u, "pi", []usageEvent{{at: at(0), model: "m"}}, pairPricer(func(usageEvent) core.Money {
+		var m core.Money
+		m.AddKnown(0)
 		return m
 	}))
-	w := worktree{Usage: &u}
-	if got := w.cost().cell(); got != "$0.00" {
+	w := core.Worktree{Usage: &u}
+	if got := costPairCell(w.Cost()); got != "$0.00" {
 		t.Errorf("zero cost = %q, want $0.00", got)
 	}
-	if v := w.cost().billed.jsonValue(); v == nil || *v != 0 {
+	if v := moneyJSONValue(w.Cost().Billed); v == nil || *v != 0 {
 		t.Errorf("zero cost json = %v, want 0", v)
 	}
 }
@@ -799,14 +800,14 @@ func TestWorktreeZeroCostIsKnown(t *testing.T) {
 // TestDetailBlockUnknownCost pins the unpriced breakdown row: a harness with
 // events but no price reads "unknown", not "-" and not a number.
 func TestDetailBlockUnknownCost(t *testing.T) {
-	var u worktreeUsage
-	u.addSession("claude", []usageEvent{{at: at(0), model: "claude-sonnet-4-6"}}, pairPricer(func(usageEvent) money {
-		var m money
-		m.addUnknown()
+	var u core.WorktreeUsage
+	addSession(&u, "claude", []usageEvent{{at: at(0), model: "claude-sonnet-4-6"}}, pairPricer(func(usageEvent) core.Money {
+		var m core.Money
+		m.AddUnknown()
 		return m
 	}))
-	w := worktree{Path: "/w", Usage: &u}
-	out := captureStdout(t, func() { printStatusDetail([]worktree{w}, "/w", at(0), colorNever, 0, nil) })
+	w := core.Worktree{Path: "/w", Usage: &u}
+	out := captureStdout(t, func() { printStatusDetail([]core.Worktree{w}, "/w", at(0), colorNever, 0, nil) })
 	if !strings.Contains(out, "unknown") {
 		t.Errorf("unpriced detail row must read unknown:\n%s", out)
 	}
@@ -819,16 +820,16 @@ func TestDetailBlockUnknownCost(t *testing.T) {
 // worktree with no events. A point event spans zero time, which is a measured
 // "0s", so real activity must not hide behind "-".
 func TestCellActiveZeroSpanIsZeroSeconds(t *testing.T) {
-	var u worktreeUsage
-	u.addSession("pi", []usageEvent{{at: at(0), model: "m"}}, pairPricer(func(usageEvent) money {
-		var m money
-		m.addKnown(0)
+	var u core.WorktreeUsage
+	addSession(&u, "pi", []usageEvent{{at: at(0), model: "m"}}, pairPricer(func(usageEvent) core.Money {
+		var m core.Money
+		m.AddKnown(0)
 		return m
 	}))
-	if got := cellActive(worktree{Path: "/w", Usage: &u}, columnContext{}); got != "0s" {
+	if got := cellActive(core.Worktree{Path: "/w", Usage: &u}, columnContext{}); got != "0s" {
 		t.Errorf("zero-span active time = %q, want 0s", got)
 	}
-	if got := cellActive(worktree{Path: "/w"}, columnContext{}); got != "-" {
+	if got := cellActive(core.Worktree{Path: "/w"}, columnContext{}); got != "-" {
 		t.Errorf("no-event active time = %q, want -", got)
 	}
 }
@@ -837,10 +838,10 @@ func TestCellActiveZeroSpanIsZeroSeconds(t *testing.T) {
 // and the JSON age is null, never a real zero.
 func TestCellAgeUnknownMark(t *testing.T) {
 	now := at(0).Add(time.Hour)
-	if got := cellAge(worktree{}, columnContext{now: now}); got != "-" {
+	if got := cellAge(core.Worktree{}, columnContext{now: now}); got != "-" {
 		t.Errorf("unknown creation mark age = %q, want -", got)
 	}
-	if got := ageSeconds(worktree{}, now); got != nil {
+	if got := ageSeconds(core.Worktree{}, now); got != nil {
 		t.Errorf("unknown age seconds = %v, want nil", got)
 	}
 }
@@ -862,7 +863,7 @@ func TestBuildUsageUnionsOverlappingSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := u.active(); got != 20*time.Second {
+	if got := u.Active(); got != 20*time.Second {
 		t.Errorf("union active = %v, want 20s", got)
 	}
 }
@@ -887,10 +888,10 @@ func TestBuildUsageUnreadableSessionIsUnknown(t *testing.T) {
 	if err == nil {
 		t.Fatal("buildUsageForTest must report the unreadable session")
 	}
-	if got := u.cost().cell(); got != "unknown" {
+	if got := costPairCell(u.Cost()); got != "unknown" {
 		t.Errorf("cost = %q, want unknown", got)
 	}
-	if got := u.active(); got != 10*time.Second {
+	if got := u.Active(); got != 10*time.Second {
 		t.Errorf("active = %v, want 10s: a later session must survive the error", got)
 	}
 }
@@ -901,7 +902,7 @@ func TestPartialProvenHarnessCell(t *testing.T) {
 	sandbox(t)
 	u := piUsageOne(t, piProviderLine("openai-codex", 10))
 	markPartial(&u, map[string]bool{"pi": true})
-	wt := worktree{Path: "/test", Usage: &u}
+	wt := core.Worktree{Path: "/test", Usage: &u}
 	if got := cellCost(wt, columnContext{}); got != "unknown" {
 		t.Errorf("cost = %q, want unknown", got)
 	}
@@ -910,11 +911,11 @@ func TestPartialProvenHarnessCell(t *testing.T) {
 // TestStatusPartialZeroStaysUnknown pins unknown != zero: when a lost total has
 // no readable token or span count, the cell must not read an approximate zero.
 func TestStatusPartialZeroStaysUnknown(t *testing.T) {
-	m := &modelUsage{partial: true, cost: costPair{billed: knownZero()}}
+	m := &core.ModelUsage{Partial: true, Cost: core.CostPair{Billed: core.KnownZero()}}
 	if got := totalInputCell(m); got != "unknown" {
 		t.Errorf("in = %q, want unknown", got)
 	}
-	if got := tokenCount(m, tierOutput); got != "unknown" {
+	if got := tokenCount(m, core.TierOutput); got != "unknown" {
 		t.Errorf("out = %q, want unknown", got)
 	}
 	if got := missCount(m); got != "unknown" {
@@ -923,13 +924,13 @@ func TestStatusPartialZeroStaysUnknown(t *testing.T) {
 	if got := hitRateCell(m); got != "unknown" {
 		t.Errorf("hit%% = %q, want unknown", got)
 	}
-	rows := detailRows(&worktreeUsage{harnesses: map[string]*harnessUsage{
-		"pi": {models: map[string]*modelUsage{"m": m}},
+	rows := detailRows(&core.WorktreeUsage{Harnesses: map[string]*core.HarnessUsage{
+		"pi": {Models: map[string]*core.ModelUsage{"m": m}},
 	}}, false)
 	if got := rows[0][1]; got != "unknown" {
 		t.Errorf("model time = %q, want unknown", got)
 	}
-	if rows := tokenRatioRows(promptTokens{}, true); len(rows) != len(detailRatioMeta) || rows[0][1] != "unknown" {
+	if rows := tokenRatioRows(core.PromptTokens{}, true); len(rows) != len(detailRatioMeta) || rows[0][1] != "unknown" {
 		t.Errorf("partial undefined ratios = %q, want unknown rows", rows)
 	}
 }
@@ -937,11 +938,11 @@ func TestStatusPartialZeroStaysUnknown(t *testing.T) {
 // TestStatusPartialLegendNeedsRenderedMarker pins the anti-dangle rule: a total
 // loss renders "unknown", not "~", so no legend explains a missing marker.
 func TestStatusPartialLegendNeedsRenderedMarker(t *testing.T) {
-	lost := worktree{Path: "/lost", Usage: &worktreeUsage{partial: true}}
-	if anyPartialActive([]worktree{lost}) {
+	lost := core.Worktree{Path: "/lost", Usage: &core.WorktreeUsage{Partial: true}}
+	if anyPartialActive([]core.Worktree{lost}) {
 		t.Error("a total loss must not claim a partial ACTIVE marker")
 	}
-	lostWts := []worktree{lost}
+	lostWts := []core.Worktree{lost}
 	lostCols := statusSchema(false, lostWts)
 	lostLegend := fitTable(lostCols, lostWts, columnContext{now: at(0)}, 0).legend()
 	if lostLegend.partial {
@@ -958,18 +959,18 @@ func TestStatusPartialLegendNeedsRenderedMarker(t *testing.T) {
 		t.Errorf("detail legend printed a dangling partial clause:\n%s", got)
 	}
 
-	mixed := worktree{Path: "/mixed", Usage: &worktreeUsage{
-		partial: true,
-		harnesses: map[string]*harnessUsage{"pi": {
-			partial: true,
-			spans:   []span{{start: at(0), end: at(10)}},
-			models: map[string]*modelUsage{"m": {
-				partial: true,
-				spans:   []span{{start: at(0), end: at(10)}},
+	mixed := core.Worktree{Path: "/mixed", Usage: &core.WorktreeUsage{
+		Partial: true,
+		Harnesses: map[string]*core.HarnessUsage{"pi": {
+			Partial: true,
+			Spans:   []core.Span{{Start: at(0), End: at(10)}},
+			Models: map[string]*core.ModelUsage{"m": {
+				Partial: true,
+				Spans:   []core.Span{{Start: at(0), End: at(10)}},
 			}},
 		}},
 	}}
-	mixedWts := []worktree{mixed}
+	mixedWts := []core.Worktree{mixed}
 	if !anyPartialActive(mixedWts) {
 		t.Error("a readable partial span must claim the ACTIVE marker")
 	}
@@ -994,20 +995,20 @@ func TestStatusPartialLegendNeedsRenderedMarker(t *testing.T) {
 // marker sources: a partial token cell and a partial ratio row each need the
 // legend even when no readable span exists.
 func TestStatusPartialDetailLegendCoversTokenAndRatioMarkers(t *testing.T) {
-	cases := map[string]promptTokens{
-		"token": {input: 1},
-		"ratio": {input: 1, output: 1},
+	cases := map[string]core.PromptTokens{
+		"token": {Input: 1},
+		"ratio": {Input: 1, Output: 1},
 	}
 	for name, tokens := range cases {
 		t.Run(name, func(t *testing.T) {
-			u := worktreeUsage{partial: true, harnesses: map[string]*harnessUsage{"pi": {
-				partial: true,
-				models: map[string]*modelUsage{"m": {
-					partial: true,
-					tokens:  tokens,
+			u := core.WorktreeUsage{Partial: true, Harnesses: map[string]*core.HarnessUsage{"pi": {
+				Partial: true,
+				Models: map[string]*core.ModelUsage{"m": {
+					Partial: true,
+					Tokens:  tokens,
 				}},
 			}}}
-			w := worktree{Path: "/wt", Usage: &u}
+			w := core.Worktree{Path: "/wt", Usage: &u}
 			if f := fitDetailBlock(w, at(0), 0); !f.partial {
 				t.Errorf("detail legend missing a rendered %s marker", name)
 			}
@@ -1019,11 +1020,11 @@ func TestStatusPartialDetailLegendCoversTokenAndRatioMarkers(t *testing.T) {
 // partial harness or model whose readable activity is zero: activeSeconds:0 is
 // kept, and partial:true marks it as a lower bound.
 func TestStatusPartialZeroSecondsJSONStaysQualified(t *testing.T) {
-	u := worktreeUsage{partial: true, harnesses: map[string]*harnessUsage{"pi": {
-		partial: true,
-		models: map[string]*modelUsage{"m": {
-			partial: true,
-			cost:    costPair{billed: knownZero()},
+	u := core.WorktreeUsage{Partial: true, Harnesses: map[string]*core.HarnessUsage{"pi": {
+		Partial: true,
+		Models: map[string]*core.ModelUsage{"m": {
+			Partial: true,
+			Cost:    core.CostPair{Billed: core.KnownZero()},
 		}},
 	}}}
 	var j jsonWorktree
@@ -1046,16 +1047,16 @@ func TestStatusPartialZeroSecondsJSONStaysQualified(t *testing.T) {
 // billed/list cost keys the table shows, so a consumer can read the same
 // breakdown without parsing the table.
 func TestStatusJSONTiers(t *testing.T) {
-	var u worktreeUsage
+	var u core.WorktreeUsage
 	price := usagePricer(agent{name: "pi"}, nil, subscriptions{}, nil)
-	u.addSession("pi", []usageEvent{{
+	addSession(&u, "pi", []usageEvent{{
 		at: at(0), model: "m", cost: fptr(0.30),
-		tokens:   promptTokens{input: 1000, output: 500, cacheRead: 2000, cacheWrite5m: 100},
+		tokens:   core.PromptTokens{Input: 1000, Output: 500, CacheRead: 2000, CacheWrite5m: 100},
 		tierCost: &tokenCosts{input: fptr(0.10), output: fptr(0.15), cacheRead: fptr(0.04), cacheWrite: fptr(0.01)},
 	}}, price)
-	w := worktree{Path: "/w", Usage: &u}
+	w := core.Worktree{Path: "/w", Usage: &u}
 	out := captureStdout(t, func() {
-		if err := printStatusJSON([]worktree{w}, at(0), 10*time.Hour, "/w"); err != nil {
+		if err := printStatusJSON([]core.Worktree{w}, at(0), 10*time.Hour, "/w"); err != nil {
 			t.Errorf("printStatusJSON: %v", err)
 		}
 	})
@@ -1064,8 +1065,8 @@ func TestStatusJSONTiers(t *testing.T) {
 		t.Fatalf("invalid JSON: %v\n%s", err, out)
 	}
 	tiers := got[0].Usage["pi"].Models["m"].Tiers
-	if len(tiers) != int(numTiers) {
-		t.Fatalf("tiers = %d keys, want %d\n%s", len(tiers), numTiers, out)
+	if len(tiers) != int(core.NumTiers) {
+		t.Fatalf("tiers = %d keys, want %d\n%s", len(tiers), core.NumTiers, out)
 	}
 	if in := tiers["input"]; in.Tokens == nil || *in.Tokens != 1000 || in.Cost == nil || *in.Cost != 0.10 {
 		t.Errorf("input tier = %+v, want 1000 tokens @ 0.10", in)
@@ -1089,16 +1090,16 @@ func TestStatusJSONTiers(t *testing.T) {
 // a model with no prompt tokens omits both, and a model whose hits have no
 // recorded build omits only the rate, so the contract never carries a 100%.
 func TestStatusJSONCacheMetricsOmitted(t *testing.T) {
-	var u worktreeUsage
+	var u core.WorktreeUsage
 	price := usagePricer(agent{name: "pi"}, nil, subscriptions{}, nil)
-	u.addSession("pi", []usageEvent{
+	addSession(&u, "pi", []usageEvent{
 		{at: at(0), model: "notokens", cost: fptr(0.10)},
-		{at: at(0), model: "outputonly", cost: fptr(0.10), tokens: promptTokens{output: 500}},
-		{at: at(0), model: "nobuild", cost: fptr(0.10), tokens: promptTokens{cacheRead: 5000}},
+		{at: at(0), model: "outputonly", cost: fptr(0.10), tokens: core.PromptTokens{Output: 500}},
+		{at: at(0), model: "nobuild", cost: fptr(0.10), tokens: core.PromptTokens{CacheRead: 5000}},
 	}, price)
-	w := worktree{Path: "/w", Usage: &u}
+	w := core.Worktree{Path: "/w", Usage: &u}
 	out := captureStdout(t, func() {
-		if err := printStatusJSON([]worktree{w}, at(0), 10*time.Hour, "/w"); err != nil {
+		if err := printStatusJSON([]core.Worktree{w}, at(0), 10*time.Hour, "/w"); err != nil {
 			t.Errorf("printStatusJSON: %v", err)
 		}
 	})
@@ -1122,16 +1123,16 @@ func TestStatusJSONCacheMetricsOmitted(t *testing.T) {
 // with no tokens omits all three, and hits without a build keep the miss
 // count but omit the rate, so no consumer ever reads a false 100%.
 func TestStatusJSONCacheKeysConsumer(t *testing.T) {
-	var u worktreeUsage
+	var u core.WorktreeUsage
 	price := usagePricer(agent{name: "pi"}, nil, subscriptions{}, nil)
-	u.addSession("pi", []usageEvent{
-		{at: at(0), model: "withtokens", cost: fptr(0.30), tokens: promptTokens{input: 1000, cacheRead: 2000}},
+	addSession(&u, "pi", []usageEvent{
+		{at: at(0), model: "withtokens", cost: fptr(0.30), tokens: core.PromptTokens{Input: 1000, CacheRead: 2000}},
 		{at: at(0), model: "notokens", cost: fptr(0.10)},
-		{at: at(0), model: "nobuild", cost: fptr(0.10), tokens: promptTokens{cacheRead: 5000}},
+		{at: at(0), model: "nobuild", cost: fptr(0.10), tokens: core.PromptTokens{CacheRead: 5000}},
 	}, price)
-	w := worktree{Path: "/w", Usage: &u}
+	w := core.Worktree{Path: "/w", Usage: &u}
 	out := captureStdout(t, func() {
-		if err := printStatusJSON([]worktree{w}, at(0), 10*time.Hour, "/w"); err != nil {
+		if err := printStatusJSON([]core.Worktree{w}, at(0), 10*time.Hour, "/w"); err != nil {
 			t.Errorf("printStatusJSON: %v", err)
 		}
 	})
@@ -1184,9 +1185,9 @@ func TestStatusJSONCacheKeysConsumer(t *testing.T) {
 // exists only when a row carries a list price, each row's cell is that row's own
 // list price or a dash, and the billed COST cell never packs the pair.
 func TestListColumnFollowsTheData(t *testing.T) {
-	proven := worktree{Path: "/sub", Usage: subscriptionUsage(at(0), 41.20)}
-	metered := worktree{Path: "/pay", Usage: fixtureUsage()}
-	with, without := statusSchema(false, []worktree{proven, metered}), statusSchema(false, []worktree{metered})
+	proven := core.Worktree{Path: "/sub", Usage: subscriptionUsage(at(0), 41.20)}
+	metered := core.Worktree{Path: "/pay", Usage: fixtureUsage()}
+	with, without := statusSchema(false, []core.Worktree{proven, metered}), statusSchema(false, []core.Worktree{metered})
 	if !slices.Contains(columnHeaders(with), colList.header) {
 		t.Errorf("a proven subscription must add the LIST column: %v", columnHeaders(with))
 	}
@@ -1209,13 +1210,13 @@ func TestListColumnFollowsTheData(t *testing.T) {
 
 // subscriptionUsage is one priced worktree whose pair proves a subscription:
 // billed $0 metered $list, so the LIST column has a value to carry.
-func subscriptionUsage(now time.Time, list float64) *worktreeUsage {
-	var u worktreeUsage
-	u.addSession("pi", []usageEvent{{at: now, model: "m"}}, func(usageEvent) pricedEvent {
-		var l, billed money
-		l.addKnown(list)
-		billed.addKnown(0)
-		return pricedEvent{total: costPair{list: l, billed: billed, subscription: true}}
+func subscriptionUsage(now time.Time, list float64) *core.WorktreeUsage {
+	var u core.WorktreeUsage
+	addSession(&u, "pi", []usageEvent{{at: now, model: "m"}}, func(usageEvent) pricedEvent {
+		var l, billed core.Money
+		l.AddKnown(list)
+		billed.AddKnown(0)
+		return pricedEvent{total: core.CostPair{List: l, Billed: billed, Subscription: true}}
 	})
 	return &u
 }
@@ -1224,14 +1225,14 @@ func subscriptionUsage(now time.Time, list float64) *worktreeUsage {
 // subscription tier carries both its priced $0 billed cost and its list price,
 // while an unproven tier omits listCost even when its list side is priced.
 func TestTiersJSONSubscriptionListCost(t *testing.T) {
-	var m modelUsage
-	m.tokens = promptTokens{input: 100}
-	m.tiers[tierInput].billed = knownZero()
-	m.tiers[tierInput].list.addKnown(0.30)
-	m.tiers[tierInput].subscription = true
-	m.tiers[tierOutput].list.addKnown(0.50)
+	var m core.ModelUsage
+	m.Tokens = core.PromptTokens{Input: 100}
+	m.Tiers[core.TierInput].Billed = core.KnownZero()
+	m.Tiers[core.TierInput].List.AddKnown(0.30)
+	m.Tiers[core.TierInput].Subscription = true
+	m.Tiers[core.TierOutput].List.AddKnown(0.50)
 
-	out := tiersJSON(m.tokens, m.tiers)
+	out := tiersJSON(m.Tokens, m.Tiers)
 	in, ok := out["input"]
 	if !ok {
 		t.Fatalf("input tier missing: %+v", out)
@@ -1253,13 +1254,13 @@ func TestTiersJSONSubscriptionListCost(t *testing.T) {
 // a full cache share is clipped at maxHitRate, so its percent and its machine
 // rate stay below 1.
 func TestHitRateCappedBelowOne(t *testing.T) {
-	tokens := promptTokens{cacheRead: 2_000_000, input: 1}
-	rate, ok := tokens.hitRate()
+	tokens := core.PromptTokens{CacheRead: 2_000_000, Input: 1}
+	rate, ok := tokens.HitRate()
 	if !ok {
 		t.Fatal("hitRate undefined for a window with a build")
 	}
-	if rate > maxHitRate {
-		t.Errorf("hitRate = %v, want <= %v", rate, maxHitRate)
+	if rate > core.MaxHitRate {
+		t.Errorf("hitRate = %v, want <= %v", rate, core.MaxHitRate)
 	}
 	if got := formatPercent(rate); got != "99.9%" {
 		t.Errorf("formatPercent(%v) = %q, want 99.9%%", rate, got)
@@ -1277,20 +1278,20 @@ func TestHitRateCappedBelowOne(t *testing.T) {
 // detail block: the token legend prints only when a model actually recorded
 // tokens, never beside a breakdown whose token cells are all dashes.
 func TestStatusDetailTokenLegendOnlyWithTokens(t *testing.T) {
-	costOnly := worktreeUsage{harnesses: map[string]*harnessUsage{
-		"pi": {models: map[string]*modelUsage{"m": {cost: costPair{billed: knownZero()}}}},
+	costOnly := core.WorktreeUsage{Harnesses: map[string]*core.HarnessUsage{
+		"pi": {Models: map[string]*core.ModelUsage{"m": {Cost: core.CostPair{Billed: core.KnownZero()}}}},
 	}}
-	withTokens := worktreeUsage{harnesses: map[string]*harnessUsage{
-		"pi": {models: map[string]*modelUsage{"m": {cost: costPair{billed: knownZero()}, tokens: promptTokens{input: 100}}}},
+	withTokens := core.WorktreeUsage{Harnesses: map[string]*core.HarnessUsage{
+		"pi": {Models: map[string]*core.ModelUsage{"m": {Cost: core.CostPair{Billed: core.KnownZero()}, Tokens: core.PromptTokens{Input: 100}}}},
 	}}
 	costOut := captureStdout(t, func() {
-		printStatusDetail([]worktree{{Path: "/w", Usage: &costOnly}}, "/w", at(0), colorNever, 0, nil)
+		printStatusDetail([]core.Worktree{{Path: "/w", Usage: &costOnly}}, "/w", at(0), colorNever, 0, nil)
 	})
 	if strings.Contains(costOut, tokenLegendTitle) {
 		t.Errorf("cost-only detail must not print the token legend:\n%s", costOut)
 	}
 	tokOut := captureStdout(t, func() {
-		printStatusDetail([]worktree{{Path: "/w", Usage: &withTokens}}, "/w", at(0), colorNever, 0, nil)
+		printStatusDetail([]core.Worktree{{Path: "/w", Usage: &withTokens}}, "/w", at(0), colorNever, 0, nil)
 	})
 	if !strings.Contains(tokOut, tokenLegendTitle) {
 		t.Errorf("token-bearing detail must print the token legend:\n%s", tokOut)
@@ -1544,7 +1545,7 @@ func TestLoadUsageUsesReportInstant(t *testing.T) {
 {"type":"message","timestamp":"2026-01-01T00:02:00Z","message":{"role":"assistant","model":"m","usage":{"input":10,"output":1,"cost":{"total":1}}}}
 `, 0o644)
 	ws := workspace{
-		wts: []worktree{{Path: dir}},
+		wts: []core.Worktree{{Path: dir}},
 		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
 	}
 	if err := ws.loadUsage(nil, report); err != nil {

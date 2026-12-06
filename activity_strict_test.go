@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
 )
@@ -53,7 +54,7 @@ func corruptSession(t *testing.T, wtPath, dirName string, mtime time.Time) strin
 // the failure without matching internal wording.
 func requireActivityError(t *testing.T, repo string, store tempStore, now time.Time) error {
 	t.Helper()
-	_, err := verifyTempIdle(store, worktree{Path: repo}, now)
+	_, err := verifyTempIdle(store, core.Worktree{Path: repo}, now)
 	if err == nil {
 		t.Fatal("activity verification accepted a failing probe")
 	}
@@ -86,7 +87,7 @@ func TestStrictActivityAcceptsDayTTL(t *testing.T) {
 	rec := store[repo]
 	rec.TTL = "7d"
 	store[repo] = rec
-	if _, err := verifyTempIdle(store, worktree{Path: repo}, tempNow); !errors.Is(err, errTempActive) {
+	if _, err := verifyTempIdle(store, core.Worktree{Path: repo}, tempNow); !errors.Is(err, errTempActive) {
 		t.Fatalf("day TTL activity = %v; want ACTIVE", err)
 	}
 }
@@ -206,7 +207,7 @@ func TestStrictActivityAllowsAbsentSessionsDirectory(t *testing.T) {
 func TestStrictActivityIgnoresStaleUnrelatedCorruptSession(t *testing.T) {
 	repo, store := idleActivityFixture(t)
 	corruptSession(t, filepath.Join(t.TempDir(), "other"), "other", time.Unix(1, 0))
-	stale, err := verifyTempIdle(store, worktree{Path: repo}, tempNow)
+	stale, err := verifyTempIdle(store, core.Worktree{Path: repo}, tempNow)
 	if err != nil {
 		t.Fatalf("stale corrupt session blocked reclaim: %v", err)
 	}

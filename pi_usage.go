@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 )
 
@@ -532,7 +533,7 @@ type piSpawnChild struct {
 	model    string
 	provider string
 	cost     *float64
-	tokens   promptTokens
+	tokens   core.PromptTokens
 }
 
 // appendPiSpawn records one event per child Pi reports on the parent's spawn
@@ -580,7 +581,7 @@ func piSpawnChildren(current, provider string, msg *piMessage) []piSpawnChild {
 func piLegacySpawnChildren(results []piSpawnResult, current string) []piSpawnChild {
 	children := make([]piSpawnChild, 0, len(results))
 	for _, r := range results {
-		model, cost, tokens := "", (*float64)(nil), promptTokens{}
+		model, cost, tokens := "", (*float64)(nil), core.PromptTokens{}
 		if r.Usage != nil {
 			model, cost = r.Usage.Model, r.Usage.Cost
 			tokens = piSpawnUsageTokens(r.Usage)
@@ -651,7 +652,7 @@ func spawnCost(msg *piMessage) *float64 {
 // spawnTokens chooses one token source for a modern single child: details.stats
 // first, then the tool-result usage. The two describe the same child, so adding
 // both would double count it.
-func spawnTokens(msg *piMessage) promptTokens {
+func spawnTokens(msg *piMessage) core.PromptTokens {
 	if msg.Details != nil {
 		if tokens, ok := piSpawnStatsTokens(msg.Details.Stats); ok {
 			return tokens
@@ -662,29 +663,29 @@ func spawnTokens(msg *piMessage) promptTokens {
 
 // piSpawnStatsTokens reads the modern spawn token shape. ok is false when the
 // stats block records no token class, so the caller can fall back.
-func piSpawnStatsTokens(s *piSpawnStats) (promptTokens, bool) {
+func piSpawnStatsTokens(s *piSpawnStats) (core.PromptTokens, bool) {
 	if s == nil || (s.InputTokens == nil && s.OutputTokens == nil && s.CacheReadTokens == nil && s.CacheWriteTokens == nil) {
-		return promptTokens{}, false
+		return core.PromptTokens{}, false
 	}
-	return promptTokens{
-		input:        derefInt(s.InputTokens),
-		output:       derefInt(s.OutputTokens),
-		cacheRead:    derefInt(s.CacheReadTokens),
-		cacheWrite5m: derefInt(s.CacheWriteTokens),
+	return core.PromptTokens{
+		Input:        derefInt(s.InputTokens),
+		Output:       derefInt(s.OutputTokens),
+		CacheRead:    derefInt(s.CacheReadTokens),
+		CacheWrite5m: derefInt(s.CacheWriteTokens),
 	}, true
 }
 
 // piSpawnUsageTokens reads the legacy per-child token shape. Each child owns its
 // own usage block, so there is no parent aggregate to fall back to.
-func piSpawnUsageTokens(u *piSpawnUsage) promptTokens {
+func piSpawnUsageTokens(u *piSpawnUsage) core.PromptTokens {
 	if u == nil {
-		return promptTokens{}
+		return core.PromptTokens{}
 	}
-	return promptTokens{
-		input:        derefInt(u.Input),
-		output:       derefInt(u.Output),
-		cacheRead:    derefInt(u.CacheRead),
-		cacheWrite5m: derefInt(u.CacheWrite),
+	return core.PromptTokens{
+		Input:        derefInt(u.Input),
+		Output:       derefInt(u.Output),
+		CacheRead:    derefInt(u.CacheRead),
+		CacheWrite5m: derefInt(u.CacheWrite),
 	}
 }
 
@@ -709,15 +710,15 @@ func addPiEvent(events *[]usageEvent, at time.Time, id string, model, provider s
 // piTokens reads Pi's token counts into the shared class layout. Pi keeps one
 // cache-write class, so it fills the 5-minute field; the display collapses the
 // two write classes anyway.
-func piTokens(u *piUsage) promptTokens {
+func piTokens(u *piUsage) core.PromptTokens {
 	if u == nil {
-		return promptTokens{}
+		return core.PromptTokens{}
 	}
-	return promptTokens{
-		input:        derefInt(u.Input),
-		output:       derefInt(u.Output),
-		cacheRead:    derefInt(u.CacheRead),
-		cacheWrite5m: derefInt(u.CacheWrite),
+	return core.PromptTokens{
+		Input:        derefInt(u.Input),
+		Output:       derefInt(u.Output),
+		CacheRead:    derefInt(u.CacheRead),
+		CacheWrite5m: derefInt(u.CacheWrite),
 	}
 }
 

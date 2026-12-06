@@ -6,12 +6,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
 )
 
-func sharedIdleTemps(t *testing.T) (string, string, []worktree, []string) {
+func sharedIdleTemps(t *testing.T) (string, string, []core.Worktree, []string) {
 	t.Helper()
 	sandbox(t)
 	t.Setenv("GIT_COMMITTER_DATE", tempTestTime.Format(time.RFC3339))
@@ -20,7 +21,7 @@ func sharedIdleTemps(t *testing.T) (string, string, []worktree, []string) {
 	second := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked2"))
 	testutil.GitWorktreeAdd(t, repo, second, "feat2", "refs/heads/main")
 	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
-	var selected []worktree
+	var selected []core.Worktree
 	var sessions []string
 	for i, path := range []string{first, second} {
 		w, session := seedSharedIdleTemp(t, repo, path, strconv.Itoa(i))
@@ -30,13 +31,13 @@ func sharedIdleTemps(t *testing.T) (string, string, []worktree, []string) {
 	return repo, origin, selected, sessions
 }
 
-func seedSharedIdleTemp(t *testing.T, repo, path, sessionName string) (worktree, string) {
+func seedSharedIdleTemp(t *testing.T, repo, path, sessionName string) (core.Worktree, string) {
 	t.Helper()
 	seedTempRecord(t, path, discovered(t, repo, path).Branch, "1h", tempTestTime)
 	session := mkSession(t, path, sessionName, tempTestTime)
 	backdateGitActivity(t, path, tempTestTime)
 	w := discovered(t, repo, path)
-	if !w.Temp || !w.unused(tempNow, time.Hour) {
+	if !w.Temp || !w.Unused(tempNow, time.Hour) {
 		t.Fatalf("fixture must be an idle temp: %+v", w)
 	}
 	return w, session
@@ -71,7 +72,7 @@ func testSharedTempActivity(t *testing.T, activeFirst bool) {
 	assertSharedIdleRemoved(t, repo, idle, sessions[1], res)
 }
 
-func cleanupSharedIdleTemps(t *testing.T, repo string, selected []worktree, plan remotePlan, idx sessionIndex) (gcResult, string) {
+func cleanupSharedIdleTemps(t *testing.T, repo string, selected []core.Worktree, plan remotePlan, idx sessionIndex) (gcResult, string) {
 	t.Helper()
 	var res gcResult
 	warnings := captureStderr(t, func() {
@@ -87,7 +88,7 @@ func cleanupSharedIdleTemps(t *testing.T, repo string, selected []worktree, plan
 	return res, warnings
 }
 
-func assertSharedActiveSurvives(t *testing.T, repo, origin string, active worktree, sessions []string, warnings string) {
+func assertSharedActiveSurvives(t *testing.T, repo, origin string, active core.Worktree, sessions []string, warnings string) {
 	t.Helper()
 	if !fs.Exists(active.Path) || !git.RefExists(repo, "refs/heads/"+active.Branch) {
 		t.Fatal("ACTIVE checkout or local branch was removed")
@@ -105,7 +106,7 @@ func assertSharedActiveSurvives(t *testing.T, repo, origin string, active worktr
 	}
 }
 
-func assertSharedIdleRemoved(t *testing.T, repo string, idle worktree, session string, res gcResult) {
+func assertSharedIdleRemoved(t *testing.T, repo string, idle core.Worktree, session string, res gcResult) {
 	t.Helper()
 	assertTempCleanupSucceeded(t, repo, idle, res)
 	if fs.Exists(session) {

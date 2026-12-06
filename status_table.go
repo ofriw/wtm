@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"wtm/internal/core"
 
 	"charm.land/lipgloss/v2"
 )
@@ -45,7 +46,7 @@ const (
 // picker, so the two can never drift apart.
 type worktreeColumn struct {
 	header     string
-	cell       func(worktree, columnContext) string
+	cell       func(core.Worktree, columnContext) string
 	style      colStyle
 	rightAlign bool
 	shrinkRank int
@@ -58,13 +59,13 @@ type worktreeColumn struct {
 }
 
 // cell funcs wrap the display formatters so the registry stays declarative.
-func cellPath(w worktree, _ columnContext) string     { return displayPath(w.Path) }
-func cellBranch(w worktree, _ columnContext) string   { return w.branchName() }
-func cellUpstream(w worktree, _ columnContext) string { return upstreamCell(w) }
-func cellLastUsed(w worktree, _ columnContext) string { return lastUsedCell(w) }
-func cellStatus(w worktree, c columnContext) string   { return w.status(c.now, c.ttl) }
+func cellPath(w core.Worktree, _ columnContext) string     { return core.DisplayPath(w.Path) }
+func cellBranch(w core.Worktree, _ columnContext) string   { return w.BranchName() }
+func cellUpstream(w core.Worktree, _ columnContext) string { return upstreamCell(w) }
+func cellLastUsed(w core.Worktree, _ columnContext) string { return lastUsedCell(w) }
+func cellStatus(w core.Worktree, c columnContext) string   { return w.Status(c.now, c.ttl) }
 
-func lastUsedCell(w worktree) string {
+func lastUsedCell(w core.Worktree) string {
 	if w.LastUsed.IsZero() {
 		return neverValue
 	}
@@ -73,7 +74,7 @@ func lastUsedCell(w worktree) string {
 
 // upstreamCell is the status display for a branch's upstream; "-" when the
 // branch has none, so whether gc will delete a remote branch is obvious.
-func upstreamCell(w worktree) string {
+func upstreamCell(w core.Worktree) string {
 	if !w.Upstream.Present() {
 		return dashValue
 	}
@@ -82,7 +83,7 @@ func upstreamCell(w worktree) string {
 
 // dirtyCell is the gc picker's uncommitted-change signal. "-" keeps the column
 // scannable and mirrors the inventory columns' neutral value.
-func dirtyCell(w worktree) string {
+func dirtyCell(w core.Worktree) string {
 	if w.Dirty {
 		return "dirty"
 	}
@@ -92,7 +93,7 @@ func dirtyCell(w worktree) string {
 // cellAge is the wall-clock life of the worktree; "-" when the creation mark
 // is absent, including one after the report instant (worktreeCreated treats a
 // future stamp as no mark), so an unknown age never reads as a real zero.
-func cellAge(w worktree, c columnContext) string {
+func cellAge(w core.Worktree, c columnContext) string {
 	if w.Created.IsZero() {
 		return dashValue
 	}
@@ -112,24 +113,24 @@ func partialValue(s string, partial bool) string {
 // carries the partial marker. A partial total reads "unknown" when it has no
 // readable events, or no readable span, and "~<duration>" when it has some.
 // The legend reads the flag, so it never explains a marker that cannot render.
-func activeCellValue(w worktree) (string, bool) {
+func activeCellValue(w core.Worktree) (string, bool) {
 	if w.Usage == nil {
 		return dashValue, false
 	}
-	if w.Usage.partial {
-		active := w.Usage.active()
-		if !w.Usage.hasEvents() || active == 0 {
+	if w.Usage.Partial {
+		active := w.Usage.Active()
+		if !w.Usage.HasEvents() || active == 0 {
 			return unknownValue, false
 		}
 		return partialValue(humanDuration(active), true), true
 	}
-	return humanDuration(w.Usage.active()), false
+	return humanDuration(w.Usage.Active()), false
 }
 
 // cellActive is the union of the worktree's causal turns; "-" only when the
 // worktree has no events. A worktree with point events has a zero span, which
 // reads as "0s": measured-but-empty usage must not hide behind "-".
-func cellActive(w worktree, _ columnContext) string {
+func cellActive(w core.Worktree, _ columnContext) string {
 	s, _ := activeCellValue(w)
 	return s
 }
@@ -138,41 +139,41 @@ func cellActive(w worktree, _ columnContext) string {
 // there are no events and "unknown" when any contributor is unpriced. A proven
 // subscription's pay-as-you-go price renders beside it in its own LIST column,
 // so one header always labels one right-aligned number.
-func cellCost(w worktree, _ columnContext) string {
+func cellCost(w core.Worktree, _ columnContext) string {
 	if w.Usage == nil {
 		return dashValue
 	}
-	return w.Usage.cost().billed.cell()
+	return moneyCell(w.Usage.Cost().Billed)
 }
 
 // cellList is the LIST cell for one worktree: the pay-as-you-go price of the
 // same tokens, "-" unless a proven subscription made it differ.
-func cellList(w worktree, _ columnContext) string { return listCell(w.cost()) }
+func cellList(w core.Worktree, _ columnContext) string { return listCell(w.Cost()) }
 
 // listCell renders a pair's list side. One rule serves the worktree cell and
 // the model cell, so both recede to "-" on the same condition.
-func listCell(p costPair) string {
-	if !p.showsList() {
+func listCell(p core.CostPair) string {
+	if !pairShowsList(p) {
 		return dashValue
 	}
-	return p.list.cell()
+	return moneyCell(p.List)
 }
 
 // cellTemp shows the remaining idle window, or a dash for permanent checkouts.
-func cellTemp(w worktree, c columnContext) string {
+func cellTemp(w core.Worktree, c columnContext) string {
 	if !w.Temp {
 		return dashValue
 	}
-	return remainingWindowLabel(w.tempExpiresAt(), c.now)
+	return remainingWindowLabel(w.TempExpiresAt(), c.now)
 }
 
 // cellIntegrations lists the integrations the worktree actually has: the token
 // per present capability, token~ per partial. Absent capabilities are omitted,
 // so the cell claims only what is there; "-" when there is nothing to claim.
-func cellIntegrations(w worktree, c columnContext) string {
+func cellIntegrations(w core.Worktree, c columnContext) string {
 	var tokens []string
 	for _, capItem := range c.active {
-		if s := w.Caps[capItem.id]; s != capAbsent {
+		if s := w.Caps[capItem.id]; s != core.CapAbsent {
 			tokens = append(tokens, capItem.groupedToken(s))
 		}
 	}
@@ -182,7 +183,7 @@ func cellIntegrations(w worktree, c columnContext) string {
 	return strings.Join(tokens, " ")
 }
 
-func cellUncommitted(w worktree, _ columnContext) string { return dirtyCell(w) }
+func cellUncommitted(w core.Worktree, _ columnContext) string { return dirtyCell(w) }
 
 var (
 	// Fit order: a lower rank is sacrificed first. Zero-floor columns
@@ -331,7 +332,7 @@ func columnRightAligns(cols []worktreeColumn) []string {
 
 // gridRows projects worktrees through a column selection; it is the only place
 // a table's cells are produced, so status and the gc picker share one schema.
-func gridRows(cols []worktreeColumn, wts []worktree, ctx columnContext) [][]string {
+func gridRows(cols []worktreeColumn, wts []core.Worktree, ctx columnContext) [][]string {
 	// WHY here, not in the caller: a caller that forgot applicability would
 	// render every INTEGRATIONS cell as "-" with no error.
 	ctx.active = activeCapabilities(wts)
@@ -366,16 +367,16 @@ func statusColumnsFor(wide bool) []worktreeColumn {
 // statusSchema is the status table's printed schema: the chosen columns plus
 // the data-dependent LIST column beside COST when any worktree carries a list
 // price. One function, so the renderer and the legend cannot disagree.
-func statusSchema(wide bool, wts []worktree) []worktreeColumn {
+func statusSchema(wide bool, wts []core.Worktree) []worktreeColumn {
 	return withListColumn(statusColumnsFor(wide), repoShowsList(wts))
 }
 
 // repoShowsList reports whether any worktree carries a list price, so the table
 // grows its LIST column only when it has a value to show. A column of dashes is
 // noise, so the schema follows the data, exactly as the capability columns do.
-func repoShowsList(wts []worktree) bool {
+func repoShowsList(wts []core.Worktree) bool {
 	for _, w := range wts {
-		if w.cost().showsList() {
+		if pairShowsList(w.Cost()) {
 			return true
 		}
 	}
@@ -443,14 +444,14 @@ type tableFit struct {
 // then fold the legend needs into the same result. Callers pass one fit to
 // both the renderer and the legend, so a dropped column cannot leave a legend
 // with nothing to explain.
-func fitTable(cols []worktreeColumn, wts []worktree, ctx columnContext, budget int) tableFit {
+func fitTable(cols []worktreeColumn, wts []core.Worktree, ctx columnContext, budget int) tableFit {
 	var f tableFit
 	f.cols = cols
 	f.rows = gridRows(cols, wts, ctx)
 	f.widths = columnWidths(columnHeaders(cols), f.rows, budget)
 	if f.kept(colCost.header) {
 		for _, w := range wts {
-			f.reasons = f.reasons.merge(w.cost().reasons())
+			f.reasons = f.reasons.merge(costReasons(w.Cost()))
 		}
 	}
 	f.list = f.kept(colList.header)
@@ -471,7 +472,7 @@ func (f tableFit) legend() costLegend {
 
 // anyPartialActive reports whether any table row renders a partial "~" ACTIVE
 // value, so the legend never explains a marker that cannot render.
-func anyPartialActive(wts []worktree) bool {
+func anyPartialActive(wts []core.Worktree) bool {
 	for _, w := range wts {
 		if _, marked := activeCellValue(w); marked {
 			return true

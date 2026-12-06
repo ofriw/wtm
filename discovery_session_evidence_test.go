@@ -6,11 +6,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
 )
 
-func discoveryEvidenceFixture(t *testing.T) (string, worktree, string) {
+func discoveryEvidenceFixture(t *testing.T) (string, core.Worktree, string) {
 	t.Helper()
 	repo, temp, _ := idleTempCheckout(t)
 	permanent := fs.Canonical(filepath.Join(filepath.Dir(repo), "permanent"))
@@ -18,7 +19,7 @@ func discoveryEvidenceFixture(t *testing.T) (string, worktree, string) {
 	commitIdleBaseline(t, permanent)
 	backdateGitActivity(t, permanent, tempTestTime)
 	w := discovered(t, repo, permanent)
-	if !w.unused(time.Now(), time.Hour) {
+	if !w.Unused(time.Now(), time.Hour) {
 		t.Fatal("permanent fixture is not idle")
 	}
 	return repo, temp, permanent
@@ -59,7 +60,7 @@ func idleGCEvidenceWorkspace(t *testing.T, repo string) (workspace, string) {
 	return ws, warning
 }
 
-func requireEvidenceCandidates(t *testing.T, ws workspace, temp worktree, permanent, evidence, warning string) {
+func requireEvidenceCandidates(t *testing.T, ws workspace, temp core.Worktree, permanent, evidence, warning string) {
 	t.Helper()
 	if len(ws.idx[temp.Path]) == 0 {
 		t.Fatal("idle-GC discovery lost the reusable ownership index")
@@ -76,7 +77,7 @@ func requireEvidenceCandidates(t *testing.T, ws workspace, temp worktree, perman
 	}
 }
 
-func runDiscoveryEvidenceGC(t *testing.T, repo string, temp worktree, permanent, evidence string, remove bool) {
+func runDiscoveryEvidenceGC(t *testing.T, repo string, temp core.Worktree, permanent, evidence string, remove bool) {
 	t.Helper()
 	_, warning, rc := runWTM(t, repo, nil, "gc", "--all", "--yes", "--keep-remote", "--keep-sessions")
 	if rc != 0 {
@@ -97,7 +98,7 @@ func runDiscoveryEvidenceGC(t *testing.T, repo string, temp worktree, permanent,
 func stageFreshPermanentActivity(t *testing.T, path string) time.Time {
 	t.Helper()
 	backdateGitActivity(t, path, tempTestTime.Add(-2*time.Hour))
-	file := stageWorktreeActivity(t, worktree{Path: path}, "new")
+	file := stageWorktreeActivity(t, core.Worktree{Path: path}, "new")
 	setMtime(t, file, tempTestTime)
 	// A real staged change makes the index relevant; a pinned mtime avoids
 	// depending on whether a no-change Git command rewrites that file.
@@ -115,7 +116,7 @@ func TestIdleGCDiscoveryOlderFileEvidenceReachesFreshTempCheck(t *testing.T) {
 				p := discoveryUnknownSession(t, a, kind, tempTestTime.Add(-time.Hour))
 				ws, warning := idleGCEvidenceWorkspace(t, repo)
 				w := mustFindWorktree(t, ws, permanent)
-				if !w.LastUsed.Equal(recent) || w.unused(time.Now(), ws.ttl) {
+				if !w.LastUsed.Equal(recent) || w.Unused(time.Now(), ws.ttl) {
 					t.Fatalf("staged permanent must be fresh via its index: %+v, want %s", w, recent)
 				}
 				requireEvidenceCandidates(t, ws, temp, permanent, p, warning)
@@ -204,9 +205,9 @@ func TestDisplayDiscoveryKeepsLenientSessionWarning(t *testing.T) {
 		t.Run(a.name, func(t *testing.T) {
 			repo, _, permanent := discoveryEvidenceFixture(t)
 			p := discoveryUnknownSession(t, a, "unknown", tempTestTime)
-			var w worktree
+			var w core.Worktree
 			warning := captureStderr(t, func() { w = discovered(t, repo, permanent) })
-			if !strings.Contains(warning, p) || !w.unused(time.Now(), time.Hour) {
+			if !strings.Contains(warning, p) || !w.Unused(time.Now(), time.Hour) {
 				t.Fatalf("display must warn without destructive-discovery activity guard: %s, %+v", warning, w)
 			}
 		})
@@ -241,7 +242,7 @@ func TestIdleGCDiscoveryScopedPermanentProtection(t *testing.T) {
 	backdateGitActivity(t, fresh, tempNow.Add(-time.Minute))
 	discoveryUnknownSession(t, claudeAgent, "unknown", tempTestTime.Add(30*time.Minute))
 	ws, _ := idleGCEvidenceWorkspace(t, repo)
-	var stale, active worktree
+	var stale, active core.Worktree
 	for _, w := range ws.wts {
 		if w.Path == permanent {
 			stale = w
@@ -280,7 +281,7 @@ func TestIdleGCDiscoveryScopedPermanentProtection(t *testing.T) {
 
 // mustFindWorktree returns the discovered worktree for path. Guard tests pin
 // per-worktree LastUsed, so a missing entry must fail loudly.
-func mustFindWorktree(t *testing.T, ws workspace, path string) worktree {
+func mustFindWorktree(t *testing.T, ws workspace, path string) core.Worktree {
 	t.Helper()
 	for _, w := range ws.wts {
 		if w.Path == path {
@@ -288,12 +289,12 @@ func mustFindWorktree(t *testing.T, ws workspace, path string) worktree {
 		}
 	}
 	t.Fatalf("worktree not discovered: %s", path)
-	return worktree{}
+	return core.Worktree{}
 }
 
 // requireProtectedNow pins guardPermanentActivity's ACTIVE bump: LastUsed
 // lands inside a ±1min window around wall-clock now.
-func requireProtectedNow(t *testing.T, w worktree) {
+func requireProtectedNow(t *testing.T, w core.Worktree) {
 	t.Helper()
 	now := time.Now()
 	if !w.LastUsed.After(now.Add(-time.Minute)) || w.LastUsed.After(now.Add(time.Minute)) {
@@ -303,7 +304,7 @@ func requireProtectedNow(t *testing.T, w worktree) {
 
 // requireNotProtected pins that the guard left LastUsed at its backdated time,
 // far below wall-clock now.
-func requireNotProtected(t *testing.T, w worktree) {
+func requireNotProtected(t *testing.T, w core.Worktree) {
 	t.Helper()
 	if w.LastUsed.After(time.Now().Add(-time.Minute)) {
 		t.Fatalf("permanent was incorrectly protected: %s %+v", w.Path, w.LastUsed)

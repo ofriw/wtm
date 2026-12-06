@@ -5,12 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
 )
 
-func staleCheckout(t *testing.T, change string) (string, string, worktree) {
+func staleCheckout(t *testing.T, change string) (string, string, core.Worktree) {
 	t.Helper()
 	repo, path, old := identityCheckout(t)
 	path = fs.Canonical(path)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
 )
@@ -43,16 +44,16 @@ func TestBuildUsageClaudeUnclassifiedCacheWriteIsEstimated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := worktree{Path: dir, Usage: &u}
+	w := core.Worktree{Path: dir, Usage: &u}
 	if got := cellCost(w, columnContext{}); got != "~$0.00" {
 		t.Errorf("cost = %q, want ~$0.00", got)
 	}
-	cost := w.cost()
-	if v := cost.billed.jsonValue(); v == nil {
+	cost := w.Cost()
+	if v := moneyJSONValue(cost.Billed); v == nil {
 		t.Errorf("json cost = nil, want a number")
 	}
-	if !cost.billed.isEstimated() {
-		t.Errorf("json cost missing the estimated flag: %+v", cost.billed)
+	if !moneyIsEstimated(cost.Billed) {
+		t.Errorf("json cost missing the estimated flag: %+v", cost.Billed)
 	}
 }
 
@@ -74,12 +75,12 @@ func TestBuildUsageClaudePricingModifiers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cost := u.cost()
-			if !cost.known() {
+			cost := u.Cost()
+			if !cost.Known() {
 				t.Fatalf("cost unknown, want %v", tc.want)
 			}
-			if diff := cost.billed.amount - tc.want; diff > 1e-9 || diff < -1e-9 {
-				t.Errorf("cost = %v, want %v", cost.billed.amount, tc.want)
+			if diff := cost.Billed.Amount - tc.want; diff > 1e-9 || diff < -1e-9 {
+				t.Errorf("cost = %v, want %v", cost.Billed.Amount, tc.want)
 			}
 		})
 	}
@@ -101,21 +102,21 @@ func TestBuildUsageCrossHarnessPartialIsUnknown(t *testing.T) {
 	if err == nil {
 		t.Fatal("buildUsageForTest must report the unreadable session")
 	}
-	if got := cellCost(worktree{Path: dir, Usage: &u}, columnContext{}); got != "unknown" {
+	if got := cellCost(core.Worktree{Path: dir, Usage: &u}, columnContext{}); got != "unknown" {
 		t.Errorf("total cost = %q, want unknown: a partial sum must not look complete", got)
 	}
-	h, ok := u.harnesses[claudeAgent.name]
+	h, ok := u.Harnesses[claudeAgent.name]
 	if !ok {
 		t.Fatal("the readable harness was dropped")
 	}
-	if got := h.cost.cell(); got != "$2.00" {
+	if got := costPairCell(h.Cost); got != "$2.00" {
 		t.Errorf("claude cost = %q, want $2.00", got)
 	}
-	if h.partial {
+	if h.Partial {
 		t.Error("a readable harness with no lost records must stay exact")
 	}
-	for name, m := range h.models {
-		if m.partial {
+	for name, m := range h.Models {
+		if m.Partial {
 			t.Errorf("model %q must stay exact when its harness lost nothing", name)
 		}
 	}
@@ -162,13 +163,13 @@ func TestBuildUsageActivityOrderIndependent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := seconds(u.active()); got != 20 {
+			if got := seconds(u.Active()); got != 20 {
 				t.Errorf("active = %ds, want 20s regardless of session order", got)
 			}
-			if h := u.harnesses[piAgent.name]; h == nil || seconds(h.active()) != 20 {
+			if h := u.Harnesses[piAgent.name]; h == nil || seconds(h.Active()) != 20 {
 				t.Errorf("harness active = %v, want 20s", h)
 			}
-			if got := u.cost().billed.amount; math.Abs(got-3) > 1e-9 {
+			if got := u.Cost().Billed.Amount; math.Abs(got-3) > 1e-9 {
 				t.Errorf("cost = %v, want 3 (each record billed once)", got)
 			}
 		})
@@ -193,7 +194,7 @@ func TestBuildUsageDedupesPiForkAcrossSessionFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := u.cost().cell(); got != "$1.50" {
+	if got := costPairCell(u.Cost()); got != "$1.50" {
 		t.Errorf("total cost = %q, want $1.50: the repeated Pi record must price once", got)
 	}
 }
@@ -232,12 +233,12 @@ func TestBuildUsageCorruptDuplicateLosesToValidSibling(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cost := u.cost()
-			if !cost.known() {
+			cost := u.Cost()
+			if !cost.Known() {
 				t.Fatalf("cost unknown: the corrupt duplicate won the slot instead of the valid copy")
 			}
-			if math.Abs(cost.billed.amount-tc.wantAmount) > 1e-12 {
-				t.Fatalf("cost = %+v, want %v from the valid copy", cost.billed, tc.wantAmount)
+			if math.Abs(cost.Billed.Amount-tc.wantAmount) > 1e-12 {
+				t.Fatalf("cost = %+v, want %v from the valid copy", cost.Billed, tc.wantAmount)
 			}
 		})
 	}
@@ -255,13 +256,13 @@ func TestBuildUsageAllUnreadableIsUnknown(t *testing.T) {
 	if err == nil {
 		t.Fatal("buildUsageForTest must report the unreadable session")
 	}
-	if u.hasEvents() {
+	if u.HasEvents() {
 		t.Fatal("an all-unreadable worktree must keep no harness")
 	}
-	if !u.partial {
+	if !u.Partial {
 		t.Error("partial flag lost: total loss must taint the total")
 	}
-	if got := u.cost().cell(); got != "unknown" {
+	if got := costPairCell(u.Cost()); got != "unknown" {
 		t.Errorf("total cost = %q, want unknown, never -", got)
 	}
 }
@@ -282,11 +283,11 @@ func TestBuildUsageDedupesTurnAcrossSessionFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cost := u.cost()
-	if !cost.known() {
+	cost := u.Cost()
+	if !cost.Known() {
 		t.Fatalf("cost unknown, want a single turn's price")
 	}
-	if got := cost.cell(); got != "$0.10" {
+	if got := costPairCell(cost); got != "$0.10" {
 		t.Errorf("total cost = %q, want $0.10: the repeated turn must price once", got)
 	}
 }
@@ -314,7 +315,7 @@ func TestBuildUsageDedupesProviderVariantTurns(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := u.cost().billed.amount; math.Abs(got-7) > 1e-9 {
+			if got := u.Cost().Billed.Amount; math.Abs(got-7) > 1e-9 {
 				t.Errorf("cost = %v, want 7: a provider-variant turn must bill once", got)
 			}
 		})
@@ -332,10 +333,10 @@ func TestBuildUsageBatchTierWith1hWriteIsUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := u.cost().cell(); got != "unknown" {
+	if got := costPairCell(u.Cost()); got != "unknown" {
 		t.Fatalf("cost = %q, want unknown (no batch 1h-write rate)", got)
 	}
-	if v := u.cost().billed.jsonValue(); v != nil {
+	if v := moneyJSONValue(u.Cost().Billed); v != nil {
 		t.Fatalf("json cost = %v, want null", *v)
 	}
 }
@@ -346,26 +347,26 @@ func TestBuildUsageBatchTierWith1hWriteIsUnknown(t *testing.T) {
 func TestBuildUsageActiveTimeSurvivesDedupe(t *testing.T) {
 	a := usageEvent{at: at(0), end: at(10), model: "m", key: "k", cost: fptr(1)}
 	b := usageEvent{at: at(20), end: at(30), model: "m", key: "k", cost: fptr(1)}
-	price := pairPricer(func(e usageEvent) money {
-		var m money
+	price := pairPricer(func(e usageEvent) core.Money {
+		var m core.Money
 		if e.cost != nil {
-			m.addKnown(*e.cost)
+			m.AddKnown(*e.cost)
 		} else {
-			m.addUnknown()
+			m.AddUnknown()
 		}
 		return m
 	})
-	var whole, deduped worktreeUsage
-	whole.addBilledSession("pi", []usageEvent{a, b}, nil, nil, price, nowFunc())
+	var whole, deduped core.WorktreeUsage
+	addBilledSession(&whole, "pi", []usageEvent{a, b}, nil, nil, price, nowFunc())
 	masks := dedupeKeyedEvents([][]usageEvent{{a, b}}, nil)
-	deduped.addBilledSession("pi", []usageEvent{a, b}, nil, masks[0], price, nowFunc())
-	if whole.active() != deduped.active() {
-		t.Fatalf("active = %v after dedupe, want %v (dedupe never changes time)", deduped.active(), whole.active())
+	addBilledSession(&deduped, "pi", []usageEvent{a, b}, nil, masks[0], price, nowFunc())
+	if whole.Active() != deduped.Active() {
+		t.Fatalf("active = %v after dedupe, want %v (dedupe never changes time)", deduped.Active(), whole.Active())
 	}
-	if got := whole.cost().cell(); got != "$2.00" {
+	if got := costPairCell(whole.Cost()); got != "$2.00" {
 		t.Fatalf("whole cost = %q, want $2.00", got)
 	}
-	if got := deduped.cost().cell(); got != "$1.00" {
+	if got := costPairCell(deduped.Cost()); got != "$1.00" {
 		t.Fatalf("deduped cost = %q, want $1.00", got)
 	}
 }
@@ -379,7 +380,7 @@ func TestBuildUsageBadTimestampWarnsAndPartials(t *testing.T) {
 	bad := `{"type":"message","timestamp":"nope","message":{"role":"assistant","model":"m","usage":{"cost":{"total":9}}}}`
 	testutil.WriteFile(t, session, piUsageLine(1.5)+"\n"+bad+"\n", 0o644)
 	ws := workspace{
-		wts: []worktree{{Path: dir}},
+		wts: []core.Worktree{{Path: dir}},
 		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
@@ -387,7 +388,7 @@ func TestBuildUsageBadTimestampWarnsAndPartials(t *testing.T) {
 		t.Fatalf("warnings = %d, want 1:\n%s", got, errOut)
 	}
 	u := ws.wts[0].Usage
-	if u == nil || !u.partial {
+	if u == nil || !u.Partial {
 		t.Fatalf("dropped records must taint the total: %+v", u)
 	}
 	if got := cellCost(ws.wts[0], columnContext{}); got != "unknown" {
@@ -404,7 +405,7 @@ func TestBuildUsageOversizedRecordWarnsAndPartials(t *testing.T) {
 	big := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":9}},"pad":"` + strings.Repeat("a", maxSessionHeader) + `"}}`
 	testutil.WriteFile(t, session, big+"\n"+piUsageLine(1.5)+"\n", 0o644)
 	ws := workspace{
-		wts: []worktree{{Path: dir}},
+		wts: []core.Worktree{{Path: dir}},
 		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
@@ -412,10 +413,10 @@ func TestBuildUsageOversizedRecordWarnsAndPartials(t *testing.T) {
 		t.Fatalf("warning must name the oversized loss:\n%s", errOut)
 	}
 	u := ws.wts[0].Usage
-	if u == nil || !u.partial {
+	if u == nil || !u.Partial {
 		t.Fatalf("oversized record must taint the total: %+v", u)
 	}
-	if h := u.harnesses[piAgent.name]; h == nil || len(h.models) == 0 {
+	if h := u.Harnesses[piAgent.name]; h == nil || len(h.Models) == 0 {
 		t.Fatalf("the good record after the loss must still fold: %+v", u)
 	}
 }
@@ -429,7 +430,7 @@ func TestBuildUsageOversizedUnbilledRecordDoesNotTaint(t *testing.T) {
 	big := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"` + strings.Repeat("a", maxSessionHeader) + `"}}`
 	testutil.WriteFile(t, session, big+"\n"+piUsageLine(1.5)+"\n", 0o644)
 	ws := workspace{
-		wts: []worktree{{Path: dir}},
+		wts: []core.Worktree{{Path: dir}},
 		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
@@ -437,10 +438,10 @@ func TestBuildUsageOversizedUnbilledRecordDoesNotTaint(t *testing.T) {
 		t.Fatalf("non-billed oversized record must not warn:\n%s", errOut)
 	}
 	u := ws.wts[0].Usage
-	if u == nil || u.partial {
+	if u == nil || u.Partial {
 		t.Fatalf("non-billed oversized record must not taint the total: %+v", u)
 	}
-	if got := u.cost().cell(); got != "$1.50" {
+	if got := costPairCell(u.Cost()); got != "$1.50" {
 		t.Fatalf("cost = %q, want the readable $1.50", got)
 	}
 }
@@ -463,7 +464,7 @@ func TestBuildUsageProvenPiPlusEstimatedClaudeAsksNoOverageLegend(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := u.cost().reasons()
+	r := costReasons(u.Cost())
 	if !r.cache {
 		t.Errorf("reasons = %+v, want the cache-write caveat", r)
 	}
@@ -485,7 +486,7 @@ func TestLoadUsagePiOnlyNeedsNoRatesCatalog(t *testing.T) {
 	path := filepath.Join(dir, "s.jsonl")
 	testutil.WriteFile(t, path, piProviderLine("", 1.5)+"\n", 0o644)
 	ws := workspace{
-		wts: []worktree{{Path: dir}},
+		wts: []core.Worktree{{Path: dir}},
 		idx: sessionIndex{fs.Canonical(dir): {{path: path, harness: piAgent.name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
@@ -493,10 +494,10 @@ func TestLoadUsagePiOnlyNeedsNoRatesCatalog(t *testing.T) {
 		t.Fatalf("a Pi-only repo must not load the catalog:\n%s", errOut)
 	}
 	u := ws.wts[0].Usage
-	if u == nil || !u.cost().billed.known() {
+	if u == nil || !u.Cost().Billed.Known() {
 		t.Fatalf("Pi cost = %+v, want a resolved price", u)
 	}
-	if got := u.cost().cell(); got != "$1.50" {
+	if got := costPairCell(u.Cost()); got != "$1.50" {
 		t.Errorf("cost = %q, want $1.50", got)
 	}
 }
@@ -709,11 +710,11 @@ func TestBuildUsageMessageNotLastStillBills(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if u.partial {
+			if u.Partial {
 				t.Error("trailing keys must not taint the total")
 			}
-			b := u.cost().billed
-			if !b.known() || math.Abs(b.amount-tc.cost) > 1e-9 {
+			b := u.Cost().Billed
+			if !b.Known() || math.Abs(b.Amount-tc.cost) > 1e-9 {
 				t.Errorf("billed cost = %+v, want %v", b, tc.cost)
 			}
 		})
@@ -729,10 +730,10 @@ func TestBuildUsageGoodSessionStaysExact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.partial {
+	if u.Partial {
 		t.Error("a fully readable session must not be partial")
 	}
-	if got := u.cost().cell(); got != "$1.50" {
+	if got := costPairCell(u.Cost()); got != "$1.50" {
 		t.Errorf("cost = %q, want $1.50", got)
 	}
 }
@@ -758,11 +759,11 @@ func TestBuildUsageCorruptTierLosesToValidTierSibling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := u.harness(piAgent.name).model("m").tiers[tierInput].list; !got.known() || got.amount != 1 {
+	if got := u.Harness(piAgent.name).Model("m").Tiers[core.TierInput].List; !got.Known() || got.Amount != 1 {
 		t.Fatalf("input tier = %+v, want the valid copy's $1", got)
 	}
-	if cost := u.cost(); !cost.billed.known() || cost.billed.amount != 1 {
-		t.Fatalf("cost = %+v, want the stated $1 total", cost.billed)
+	if cost := u.Cost(); !cost.Billed.Known() || cost.Billed.Amount != 1 {
+		t.Fatalf("cost = %+v, want the stated $1 total", cost.Billed)
 	}
 }
 
@@ -826,20 +827,20 @@ func TestPiUsageTailLossKeepsCompletedRecords(t *testing.T) {
 	if err == nil {
 		t.Fatal("tail loss must still disclose the dropped record")
 	}
-	if !u.partial {
+	if !u.Partial {
 		t.Error("tail loss must taint the total partial")
 	}
-	h := u.harnesses[piAgent.name]
+	h := u.Harnesses[piAgent.name]
 	if h == nil {
 		t.Fatal("completed harness lost")
 	}
-	if got := h.cost.cell(); got != "$0.50" {
+	if got := costPairCell(h.Cost); got != "$0.50" {
 		t.Errorf("harness cost = %q, want $0.50 (completed record survives)", got)
 	}
-	if !h.partial {
+	if !h.Partial {
 		t.Error("harness must carry the partial flag")
 	}
-	if h.active() <= 0 {
+	if h.Active() <= 0 {
 		t.Errorf("completed record's active time lost: %+v", h)
 	}
 }
@@ -853,10 +854,10 @@ func TestPiUsageOpenFailureStillDropsSession(t *testing.T) {
 	if err == nil {
 		t.Fatal("open failure must surface an error")
 	}
-	if !u.partial {
+	if !u.Partial {
 		t.Error("open failure must taint the total partial")
 	}
-	if len(u.harnesses) != 0 {
-		t.Errorf("harnesses = %d, want none (whole-session drop)", len(u.harnesses))
+	if len(u.Harnesses) != 0 {
+		t.Errorf("harnesses = %d, want none (whole-session drop)", len(u.Harnesses))
 	}
 }

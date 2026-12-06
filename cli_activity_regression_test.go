@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/testutil"
 )
 
@@ -522,10 +523,10 @@ func BenchmarkLargeTranscriptFold(b *testing.B) {
 	now := base.Add(time.Duration(2*turns) * time.Second)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		var u worktreeUsage
-		u.addBilledSession("pi", parsed.events, parsed.activity, nil, func(usageEvent) pricedEvent { return unpriced() }, now)
-		if u.active() != time.Duration(turns)*time.Second {
-			b.Fatalf("active = %v", u.active())
+		var u core.WorktreeUsage
+		addBilledSession(&u, "pi", parsed.events, parsed.activity, nil, func(usageEvent) pricedEvent { return unpriced() }, now)
+		if u.Active() != time.Duration(turns)*time.Second {
+			b.Fatalf("active = %v", u.Active())
 		}
 	}
 }

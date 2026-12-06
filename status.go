@@ -2,6 +2,7 @@ package main
 
 import (
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 )
 
@@ -144,7 +145,7 @@ func (ws *workspace) loadCatalog(p *progress, hasClaude bool, now time.Time) cat
 // usageResult carries one worker's outcome, so warnings emit from the parent in
 // worktree order after the join (a worker must not write stderr; internal/fs/parallel.go).
 type usageResult struct {
-	usage    *worktreeUsage
+	usage    *core.WorktreeUsage
 	err      error
 	warnings []error
 }
@@ -173,11 +174,11 @@ func (ws *workspace) usageResultFor(i int, cat catalog, subs subscriptions, now 
 		return usageResult{err: err}
 	}
 	path := ws.wts[i].Path
-	p.detail(displayPath(path))
+	p.detail(core.DisplayPath(path))
 	u, warnings, err := buildUsageSessionsReport(path, parts[fs.Canonical(path)], cat, subs, now, budget)
 	p.advance(1)
 	// Keep a total loss so the loss reads as unknown, never as no usage.
-	if u.hasEvents() || u.partial {
+	if u.HasEvents() || u.Partial {
 		return usageResult{usage: &u, err: err, warnings: warnings}
 	}
 	return usageResult{err: err, warnings: warnings}
@@ -194,7 +195,7 @@ func (ws *workspace) emitUsageResults(usages []usageResult, p *progress) error {
 		}
 		ws.wts[i].Usage = r.usage
 		if r.err != nil {
-			warnProgress(p, "usage for %s: %s", displayPath(ws.wts[i].Path), r.err)
+			warnProgress(p, "usage for %s: %s", core.DisplayPath(ws.wts[i].Path), r.err)
 		}
 		for _, warning := range r.warnings {
 			emitUsageWarning(p, warning, seen)
@@ -213,12 +214,4 @@ func emitUsageWarning(p *progress, warning error, seen map[string]bool) {
 	}
 	seen[warning.Error()] = true
 	warnProgress(p, "%s", warning)
-}
-
-// cost is the worktree's price pair; empty when it has no events.
-func (w worktree) cost() costPair {
-	if w.Usage == nil {
-		return costPair{}
-	}
-	return w.Usage.cost()
 }

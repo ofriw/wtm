@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 )
@@ -73,7 +74,7 @@ type remotePlan struct {
 
 // planRemotes collects the deduped delete candidates for selected.
 // remoteDeleteVeto stays the single veto source; the plan only records it.
-func planRemotes(selected, surviving []worktree, keepRemote bool, root string) remotePlan {
+func planRemotes(selected, surviving []core.Worktree, keepRemote bool, root string) remotePlan {
 	plan := remotePlan{keep: keepRemote, targets: map[string]git.Upstream{}, vetoes: map[string]string{}}
 	for _, w := range selected {
 		addRemoteCandidate(&plan, root, w, surviving)
@@ -85,7 +86,7 @@ func planRemotes(selected, surviving []worktree, keepRemote bool, root string) r
 // their reason, the rest dedup by key. Planning stays offline: existence is
 // probed once per target in attemptRemoteDelete, after consent, under the
 // renderer — a pre-prompt probe would stall the picker on a slow remote.
-func addRemoteCandidate(plan *remotePlan, root string, w worktree, surviving []worktree) {
+func addRemoteCandidate(plan *remotePlan, root string, w core.Worktree, surviving []core.Worktree) {
 	if !w.Upstream.OnRemote() {
 		return
 	}
@@ -128,7 +129,7 @@ func (p remotePlan) keptRemote() bool {
 	return p.keep && len(p.targets) > 0
 }
 
-func confirmGC(selected []worktree, plan remotePlan) (bool, error) {
+func confirmGC(selected []core.Worktree, plan remotePlan) (bool, error) {
 	if !interactive() {
 		return false, usagef("gc: confirmation requires a terminal; pass --yes")
 	}
@@ -154,7 +155,7 @@ func gcPromptBase(worktrees, remotes int) string {
 	return fmt.Sprintf("Remove %d worktree(s) and delete %d remote branch(es)", worktrees, remotes)
 }
 
-func gcConsentTitle(selected []worktree, plan remotePlan) string {
+func gcConsentTitle(selected []core.Worktree, plan remotePlan) string {
 	base := gcPromptBase(len(selected), plan.count())
 	branches := tempBranchNames(selected)
 	if len(branches) == 0 {
@@ -163,7 +164,7 @@ func gcConsentTitle(selected []worktree, plan remotePlan) string {
 	return base + "; force-delete temp LOCAL branches: " + strings.Join(branches, ", ") + "?"
 }
 
-func tempBranchNames(selected []worktree) []string {
+func tempBranchNames(selected []core.Worktree) []string {
 	var branches []string
 	for _, w := range selected {
 		if w.Temp {
@@ -200,7 +201,7 @@ func parseGCFlags(g *globals, args []string) (gcOptions, error) {
 	return o, validateGCArgs(o, pos)
 }
 
-func promptGC(g *globals, selected []worktree, plan remotePlan) (bool, error) {
+func promptGC(g *globals, selected []core.Worktree, plan remotePlan) (bool, error) {
 	if g.yes {
 		return true, nil
 	}
@@ -211,7 +212,7 @@ func promptGC(g *globals, selected []worktree, plan remotePlan) (bool, error) {
 // candidate scan runs under the progress renderer; the huh picker and confirm
 // run after it exits, because two tea programs must never share the tty. The
 // remote plan is computed once here so confirm and purge share one source.
-func selectAndConfirmGC(g *globals, wts []worktree, o gcOptions, ttl time.Duration, root string, now time.Time) ([]worktree, remotePlan, error) {
+func selectAndConfirmGC(g *globals, wts []core.Worktree, o gcOptions, ttl time.Duration, root string, now time.Time) ([]core.Worktree, remotePlan, error) {
 	var none remotePlan
 	candidates, err := scanSelection(g, wts, o, ttl, now)
 	if err != nil || len(candidates) == 0 {
@@ -231,11 +232,11 @@ func selectAndConfirmGC(g *globals, wts []worktree, o gcOptions, ttl time.Durati
 
 // scanSelection runs the candidate scan under the renderer. An explicit --path
 // is already fast and may warn on stderr, so it bypasses the renderer entirely.
-func scanSelection(g *globals, wts []worktree, o gcOptions, ttl time.Duration, now time.Time) ([]worktree, error) {
+func scanSelection(g *globals, wts []core.Worktree, o gcOptions, ttl time.Duration, now time.Time) ([]core.Worktree, error) {
 	if len(o.paths) > 0 {
 		return gcSelection(wts, o, ttl, now, nil)
 	}
-	var candidates []worktree
+	var candidates []core.Worktree
 	err := withProgress(g, progressOptions{}, func(p *progress) error {
 		var serr error
 		candidates, serr = gcSelection(wts, o, ttl, now, p)
@@ -246,7 +247,7 @@ func scanSelection(g *globals, wts []worktree, o gcOptions, ttl time.Duration, n
 
 // chooseCandidates resolves the interactive picker for scanned candidates;
 // explicit --path and --all selections are already final.
-func chooseCandidates(candidates []worktree, o gcOptions, ttl time.Duration, now time.Time) ([]worktree, error) {
+func chooseCandidates(candidates []core.Worktree, o gcOptions, ttl time.Duration, now time.Time) ([]core.Worktree, error) {
 	if o.all || len(o.paths) > 0 {
 		return candidates, nil
 	}
@@ -308,7 +309,7 @@ func reportResult(g *globals, res gcResult, runErr error) error {
 // runGCRemove removes the selected worktrees under the renderer, then prints the
 // report only after the renderer exits: a raw stdout write would land mid-frame
 // and corrupt the inline display.
-func runGCRemove(g *globals, root string, selected []worktree, plan remotePlan, o gcOptions, idx sessionIndex, now time.Time) error {
+func runGCRemove(g *globals, root string, selected []core.Worktree, plan remotePlan, o gcOptions, idx sessionIndex, now time.Time) error {
 	var res gcResult
 	runErr := withProgress(g, progressOptions{}, func(p *progress) error {
 		var rerr error
@@ -318,7 +319,7 @@ func runGCRemove(g *globals, root string, selected []worktree, plan remotePlan, 
 	return reportResult(g, res, runErr)
 }
 
-func promptCandidateSelection(candidates []worktree, now time.Time, ttl time.Duration, keepRemote bool) ([]worktree, error) {
+func promptCandidateSelection(candidates []core.Worktree, now time.Time, ttl time.Duration, keepRemote bool) ([]core.Worktree, error) {
 	if !interactive() {
 		return nil, usagef("gc: nothing selected; use --all or --path")
 	}
@@ -327,7 +328,7 @@ func promptCandidateSelection(candidates []worktree, now time.Time, ttl time.Dur
 	if err != nil {
 		return nil, err
 	}
-	out := make([]worktree, 0, len(sel))
+	out := make([]core.Worktree, 0, len(sel))
 	for _, i := range sel {
 		out = append(out, candidates[i])
 	}
@@ -338,7 +339,7 @@ func promptCandidateSelection(candidates []worktree, now time.Time, ttl time.Dur
 // terminal minus huh's chrome and option prefix is mandatory: with either
 // omitted, lipgloss wraps the row and the columns visibly misalign. The budget
 // is a parameter so tests pin deterministic widths without a terminal.
-func pickerGrid(candidates []worktree, ctx columnContext, budget int) (string, []string, []int) {
+func pickerGrid(candidates []core.Worktree, ctx columnContext, budget int) (string, []string, []int) {
 	cols := gcPickerColumns
 	headers := columnHeaders(cols)
 	rows := gridRows(cols, candidates, ctx)
@@ -356,7 +357,7 @@ func pickerBudget() int {
 // grid header indented to sit exactly above the option keys (huh indents only
 // by its frame, not by the option prefix). The temp clause appears only when
 // a temp candidate is present, mirroring gcConsentTitle.
-func gcPickerDescription(candidates []worktree, keepRemote bool, header string) string {
+func gcPickerDescription(candidates []core.Worktree, keepRemote bool, header string) string {
 	return gcPickerPolicy(keepRemote, len(tempBranchNames(candidates)) > 0) + "\n" + strings.Repeat(" ", pickerOptionPrefixWidth) + header
 }
 
@@ -390,7 +391,7 @@ func gcPickerPolicy(keepRemote, hasTemp bool) string {
 // gcSelection scans UNUSED, non-main worktrees: explicit --path wins, --all
 // takes every scanned candidate. The interactive choice is deferred to
 // chooseCandidates so it runs outside any progress renderer.
-func gcSelection(wts []worktree, o gcOptions, ttl time.Duration, now time.Time, p *progress) ([]worktree, error) {
+func gcSelection(wts []core.Worktree, o gcOptions, ttl time.Duration, now time.Time, p *progress) ([]core.Worktree, error) {
 	if len(o.paths) > 0 {
 		return gcByPath(wts, o.paths, ttl, now)
 	}
@@ -403,10 +404,10 @@ func gcSelection(wts []worktree, o gcOptions, ttl time.Duration, now time.Time, 
 
 // unusedCandidates filters to non-main UNUSED worktrees; the main worktree is
 // never a candidate — losing it would destroy the repo itself.
-func unusedCandidates(wts []worktree, now time.Time, ttl time.Duration) []worktree {
-	var candidates []worktree
+func unusedCandidates(wts []core.Worktree, now time.Time, ttl time.Duration) []core.Worktree {
+	var candidates []core.Worktree
 	for _, w := range wts {
-		if !w.Main && w.unused(now, ttl) {
+		if !w.Main && w.Unused(now, ttl) {
 			candidates = append(candidates, w)
 		}
 	}
@@ -416,7 +417,7 @@ func unusedCandidates(wts []worktree, now time.Time, ttl time.Duration) []worktr
 // markDirty computes UNCOMMITTED for each candidate under the phase; the picker
 // column and the forced-removal warning are its only consumers, so it is never
 // computed for every worktree in discover.
-func markDirty(candidates []worktree, p *progress) error {
+func markDirty(candidates []core.Worktree, p *progress) error {
 	p.phase("checking candidates", len(candidates))
 	for i := range candidates {
 		if err := p.abort(); err != nil {
@@ -424,12 +425,12 @@ func markDirty(candidates []worktree, p *progress) error {
 		}
 		candidates[i].Dirty = git.WorktreeDirty(candidates[i].Path)
 		p.advance(1)
-		p.detail(displayPath(candidates[i].Path))
+		p.detail(core.DisplayPath(candidates[i].Path))
 	}
 	return nil
 }
 
-func findWorktreeByPath(wts []worktree, want, raw string, now time.Time, ttl time.Duration) (*worktree, error) {
+func findWorktreeByPath(wts []core.Worktree, want, raw string, now time.Time, ttl time.Duration) (*core.Worktree, error) {
 	for _, w := range wts {
 		if w.Path != want {
 			continue
@@ -439,8 +440,8 @@ func findWorktreeByPath(wts []worktree, want, raw string, now time.Time, ttl tim
 		}
 		// loadWorkspace errors before --path resolution, so the ttlErr branch
 		// that guarded this warning is dead; warn unconditionally instead.
-		if !w.unused(now, ttl) {
-			warnf("%s is ACTIVE (%s)", w.Path, w.status(now, ttl))
+		if !w.Unused(now, ttl) {
+			warnf("%s is ACTIVE (%s)", w.Path, w.Status(now, ttl))
 		}
 		// --path selection is consent, but the removal is still forced: carry
 		// Dirty so removeOneWorktree can disclose uncommitted changes.
@@ -450,7 +451,7 @@ func findWorktreeByPath(wts []worktree, want, raw string, now time.Time, ttl tim
 	return nil, fmt.Errorf("--path %s: not a worktree of this repository", raw)
 }
 
-func appendPathCandidate(wts []worktree, p string, seen map[string]bool, now time.Time, ttl time.Duration) (*worktree, error) {
+func appendPathCandidate(wts []core.Worktree, p string, seen map[string]bool, now time.Time, ttl time.Duration) (*core.Worktree, error) {
 	want, err := fs.CanonicalAbs(p)
 	if err != nil || seen[want] {
 		return nil, err
@@ -459,9 +460,9 @@ func appendPathCandidate(wts []worktree, p string, seen map[string]bool, now tim
 	return findWorktreeByPath(wts, want, p, now, ttl)
 }
 
-func gcByPath(wts []worktree, paths []string, ttl time.Duration, now time.Time) ([]worktree, error) {
+func gcByPath(wts []core.Worktree, paths []string, ttl time.Duration, now time.Time) ([]core.Worktree, error) {
 	seen := map[string]bool{}
-	var out []worktree
+	var out []core.Worktree
 	for _, p := range paths {
 		w, err := appendPathCandidate(wts, p, seen, now, ttl)
 		if err != nil {
@@ -474,7 +475,7 @@ func gcByPath(wts []worktree, paths []string, ttl time.Duration, now time.Time) 
 	return out, nil
 }
 
-func removeOneWorktree(root string, w worktree, idleOnly bool, now time.Time, res *gcResult, p *progress) bool {
+func removeOneWorktree(root string, w core.Worktree, idleOnly bool, now time.Time, res *gcResult, p *progress) bool {
 	removed, stale, err := removeVerifiedWorktree(root, w, idleOnly, now)
 	reportRemovalError(w, err, res, p)
 	// Stale unverified sessions cannot change the verdict; disclose the ignores.
@@ -491,13 +492,13 @@ func removeOneWorktree(root string, w worktree, idleOnly bool, now time.Time, re
 		warnProgress(p, "%s had uncommitted changes; removed anyway", w.Path)
 	}
 	res.Removed = append(res.Removed, w.Path)
-	p.detail(displayPath(w.Path))
+	p.detail(core.DisplayPath(w.Path))
 	return true
 }
 
 // reportRemovalError classifies temp races as skips: promotion or identity
 // drift between discovery and locked verification is not a tooling failure.
-func reportRemovalError(w worktree, err error, res *gcResult, p *progress) {
+func reportRemovalError(w core.Worktree, err error, res *gcResult, p *progress) {
 	if errors.Is(err, errTempActive) || errors.Is(err, errTempUnverified) || errors.Is(err, errTempPromoted) || errors.Is(err, errTempMetadataChanged) {
 		warnProgress(p, "skipping %s: %s", w.Path, err)
 		res.Skipped = append(res.Skipped, w.Path)
@@ -506,7 +507,7 @@ func reportRemovalError(w worktree, err error, res *gcResult, p *progress) {
 	}
 }
 
-func removeVerifiedWorktree(root string, w worktree, idleOnly bool, now time.Time) (removed bool, stale []string, err error) {
+func removeVerifiedWorktree(root string, w core.Worktree, idleOnly bool, now time.Time) (removed bool, stale []string, err error) {
 	if w.Temp {
 		// Temp verification needs git metadata, so an out-of-band .git backlink
 		// must be repaired before the identity check, not after removal fails.
@@ -521,7 +522,7 @@ func removeVerifiedWorktree(root string, w worktree, idleOnly bool, now time.Tim
 	return removed, nil, err
 }
 
-func purgeTempBranch(root string, w worktree, res *gcResult) {
+func purgeTempBranch(root string, w core.Worktree, res *gcResult) {
 	if !w.Temp {
 		return
 	}
@@ -534,7 +535,7 @@ func purgeTempBranch(root string, w worktree, res *gcResult) {
 
 // purgeWorktree cleans up after a successful removal: the remote upstream
 // (unless kept), then the agent session history (unless kept).
-func purgeWorktree(root string, w worktree, plan remotePlan, keepSessions bool, res *gcResult, idx sessionIndex, p *progress, outcomes map[string]error) {
+func purgeWorktree(root string, w core.Worktree, plan remotePlan, keepSessions bool, res *gcResult, idx sessionIndex, p *progress, outcomes map[string]error) {
 	// Remote delete runs only after the local worktree is gone, so a failed
 	// local removal never orphans a still-needed remote branch.
 	if !plan.keep && w.Upstream.OnRemote() {
@@ -548,7 +549,7 @@ func purgeWorktree(root string, w worktree, plan remotePlan, keepSessions bool, 
 // remoteDeleteVeto is the single source of truth for "gc must not delete this
 // upstream": "" means delete, anything else is the human-readable skip reason.
 // The plan records it once; purgeRemoteWorktree reads the plan.
-func remoteDeleteVeto(root string, w worktree, surviving []worktree) string {
+func remoteDeleteVeto(root string, w core.Worktree, surviving []core.Worktree) string {
 	if isRemoteDefaultBranch(root, w.Upstream) {
 		return fmt.Sprintf("it is the default branch of %s", w.Upstream.Remote)
 	}
@@ -558,7 +559,7 @@ func remoteDeleteVeto(root string, w worktree, surviving []worktree) string {
 	return ""
 }
 
-func purgeRemoteWorktree(root string, w worktree, plan remotePlan, res *gcResult, p *progress, outcomes map[string]error) {
+func purgeRemoteWorktree(root string, w core.Worktree, plan remotePlan, res *gcResult, p *progress, outcomes map[string]error) {
 	// A vetoed upstream is skipped with the reason disclosed once per upstream,
 	// since sharers would otherwise repeat the same warning.
 	key := w.Upstream.Key()
@@ -611,7 +612,7 @@ func isRemoteDefaultBranch(root string, u git.Upstream) bool {
 
 // survivingUpstreamTracked reports whether u is still tracked by a surviving
 // worktree (one not selected for removal in this gc run).
-func survivingUpstreamTracked(surviving []worktree, u git.Upstream) (string, bool) {
+func survivingUpstreamTracked(surviving []core.Worktree, u git.Upstream) (string, bool) {
 	for _, s := range surviving {
 		if s.Upstream.OnRemote() && s.Upstream.Remote == u.Remote && s.Upstream.Ref == u.Ref {
 			return s.Path, true
@@ -623,12 +624,12 @@ func survivingUpstreamTracked(surviving []worktree, u git.Upstream) (string, boo
 // survivingWorktrees returns worktrees from all that are not in selected. Used
 // both for pre-removal planning (all minus selected) and post-removal protection
 // (selected minus removed) — the function is generic over both.
-func survivingWorktrees(all, selected []worktree) []worktree {
+func survivingWorktrees(all, selected []core.Worktree) []core.Worktree {
 	sel := make(map[string]bool, len(selected))
 	for _, w := range selected {
 		sel[w.Path] = true
 	}
-	var surviving []worktree
+	var surviving []core.Worktree
 	for _, w := range all {
 		if !sel[w.Path] {
 			surviving = append(surviving, w)
@@ -643,7 +644,7 @@ func survivingWorktrees(all, selected []worktree) []worktree {
 // The delete runs once per upstream and the failure is reported once, except
 // that every affected temp checkout also records it, so each keeps its own
 // local recovery branch (permanent checkouts never delete one).
-func deleteRemote(root string, w worktree, res *gcResult, p *progress, outcomes map[string]error) {
+func deleteRemote(root string, w core.Worktree, res *gcResult, p *progress, outcomes map[string]error) {
 	key := w.Upstream.Key()
 	err, seen := outcomes[key]
 	if !seen {
@@ -657,7 +658,7 @@ func deleteRemote(root string, w worktree, res *gcResult, p *progress, outcomes 
 
 // attemptRemoteDelete performs one upstream delete; the result is the shared
 // outcome deleteRemote records. Nil means deleted or already gone.
-func attemptRemoteDelete(root string, w worktree, res *gcResult, p *progress) error {
+func attemptRemoteDelete(root string, w core.Worktree, res *gcResult, p *progress) error {
 	exists, err := git.RemoteRefExists(root, w.Upstream.Remote, w.Upstream.Ref)
 	if err != nil {
 		return err
@@ -697,7 +698,7 @@ type gcMode struct {
 
 // Discovery supplies the purge index. Temp removal separately reads fresh
 // activity under its registry lock; cached evidence never authorizes removal.
-func gcCleanup(root string, selected []worktree, plan remotePlan, keepSessions bool, idx sessionIndex, mode gcMode, now time.Time, p *progress) (gcResult, error) {
+func gcCleanup(root string, selected []core.Worktree, plan remotePlan, keepSessions bool, idx sessionIndex, mode gcMode, now time.Time, p *progress) (gcResult, error) {
 	res := emptyGCResult(keepSessions, plan.keptRemote())
 	if err := p.abort(); err != nil {
 		return res, err
@@ -714,9 +715,9 @@ func gcCleanup(root string, selected []worktree, plan remotePlan, keepSessions b
 
 // removeSelected removes each selected worktree, sharing one session index
 // and one per-upstream remote outcome across the run.
-func removeSelected(root string, selected []worktree, plan remotePlan, keepSessions bool, mode gcMode, now time.Time, res *gcResult, idx sessionIndex, p *progress) {
+func removeSelected(root string, selected []core.Worktree, plan remotePlan, keepSessions bool, mode gcMode, now time.Time, res *gcResult, idx sessionIndex, p *progress) {
 	p.phase("removing worktrees", len(selected))
-	var removed []worktree
+	var removed []core.Worktree
 	for _, w := range selected {
 		if p.abort() != nil {
 			break
@@ -738,7 +739,7 @@ func removeSelected(root string, selected []worktree, plan remotePlan, keepSessi
 	finishSelectedCleanup(root, selected, removed, plan, keepSessions, mode, res, idx, p)
 }
 
-func protectRemovalSurvivors(root string, removed, survivors []worktree, plan *remotePlan) {
+func protectRemovalSurvivors(root string, removed, survivors []core.Worktree, plan *remotePlan) {
 	if plan.vetoes == nil {
 		plan.vetoes = map[string]string{}
 	}
@@ -751,7 +752,7 @@ func protectRemovalSurvivors(root string, removed, survivors []worktree, plan *r
 	}
 }
 
-func finishSelectedCleanup(root string, selected, removed []worktree, plan remotePlan, keepSessions bool, mode gcMode, res *gcResult, idx sessionIndex, p *progress) {
+func finishSelectedCleanup(root string, selected, removed []core.Worktree, plan remotePlan, keepSessions bool, mode gcMode, res *gcResult, idx sessionIndex, p *progress) {
 	outcomes := map[string]error{}
 	for _, w := range removed {
 		if p.abort() != nil {
@@ -798,7 +799,7 @@ func worktreeCleanupFailed(path string, res *gcResult) bool {
 // Only this checkout's own cleanup failure keeps its branch. Prune is
 // repo-global, so a prune failure vetoing every temp branch would orphan
 // branches whose records are already gone and no later gc can reclaim.
-func finishTempCleanup(root string, w worktree, res *gcResult, p *progress) {
+func finishTempCleanup(root string, w core.Worktree, res *gcResult, p *progress) {
 	if worktreeCleanupFailed(w.Path, res) {
 		warnProgress(p, "kept local branch %s due to cleanup failure; fix the cause and complete failed cleanup, then retry `wtm gc --path %q` if the checkout remains, otherwise `wtm delete %q --yes`", w.Branch, w.Path, w.Branch)
 		return
