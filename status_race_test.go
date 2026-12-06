@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"wtm/internal/testutil"
 )
 
 // status_race_test.go — the status usage pool must stay race-free when one
@@ -50,7 +51,7 @@ func seedPiHistory(t *testing.T, agentDir, wt string, i int) {
 	t.Helper()
 	id := fmt.Sprintf("pi%d", i)
 	body := fmt.Sprintf("{\"id\":%q,\"cwd\":%q}\n%s\n", id, wt, piProviderLine("anthropic", 10))
-	writeFile(t, filepath.Join(agentDir, "sessions", id, id+".jsonl"), body, 0o644)
+	testutil.WriteFile(t, filepath.Join(agentDir, "sessions", id, id+".jsonl"), body, 0o644)
 }
 
 // seedClaudeHistory writes one Claude session owned by wt with one priced turn.
@@ -59,7 +60,7 @@ func seedClaudeHistory(t *testing.T, claudeDir, wt string, i int) {
 	id := fmt.Sprintf("claude%d", i)
 	body := fmt.Sprintf("{\"type\":\"user\",\"cwd\":%q,\"message\":{\"role\":\"user\",\"content\":\"seed\"}}\n", wt) +
 		claudeUsageLine(`{"input_tokens":100000}`) + "\n"
-	writeFile(t, filepath.Join(claudeDir, "projects", id, id+".jsonl"), body, 0o644)
+	testutil.WriteFile(t, filepath.Join(claudeDir, "projects", id, id+".jsonl"), body, 0o644)
 }
 
 // jsonWT is the documented per-worktree status contract.
@@ -85,22 +86,22 @@ func TestStatusSharedProofRaceFree(t *testing.T) {
 	writeAuthJSON(t, `{"anthropic":{"type":"oauth"}}`)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	rates := filepath.Join(t.TempDir(), "rates.json")
-	writeFile(t, rates, testCatalog, 0o644)
+	testutil.WriteFile(t, rates, testCatalog, 0o644)
 
-	repo := initRepo(t, "main")
-	writeFile(t, filepath.Join(repo, "seed.txt"), "seed\n", 0o644)
-	gitCommit(t, repo, "seed", "seed.txt")
+	repo := testutil.InitRepo(t, "main")
+	testutil.WriteFile(t, filepath.Join(repo, "seed.txt"), "seed\n", 0o644)
+	testutil.GitCommit(t, repo, "seed", "seed.txt")
 
 	const worktrees = 4
 	wts := make([]string, worktrees)
 	for i := range wts {
 		wts[i] = filepath.Join(t.TempDir(), fmt.Sprintf("wt%d", i))
-		gitWorktreeAdd(t, repo, wts[i], fmt.Sprintf("feat%d", i), "main")
+		testutil.GitWorktreeAdd(t, repo, wts[i], fmt.Sprintf("feat%d", i), "main")
 		seedPiHistory(t, sb.AgentDir, wts[i], i)
 		seedClaudeHistory(t, sb.ClaudeDir, wts[i], i)
 	}
 	metered := wts[0]
-	writeFile(t, filepath.Join(metered, ".claude", "settings.json"), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
+	testutil.WriteFile(t, filepath.Join(metered, ".claude", "settings.json"), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
 
 	cmd := exec.Command(bin, "status", "--json")
 	cmd.Dir = repo

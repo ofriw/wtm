@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
+	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+	"wtm/internal/fs"
 )
 
 // subscription.go — the subscription proof. wtm charges tokens at pay-as-you-go
@@ -84,7 +85,7 @@ func readPiOAuth(path string) (map[string]bool, error) {
 	var providers map[string]struct {
 		Type string `json:"type"`
 	}
-	if err := readJSON(path, &providers); err != nil {
+	if err := fs.ReadJSON(path, &providers); err != nil {
 		if os.IsNotExist(err) {
 			return oauth, nil
 		}
@@ -126,7 +127,7 @@ func claudePrimaryAccountFile() (string, bool, error) {
 	}
 	primary := filepath.Join(configDir, ".config.json")
 	_, err := os.Lstat(primary)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, iofs.ErrNotExist) {
 		return "", false, nil
 	}
 	if err != nil {
@@ -177,9 +178,9 @@ type claudeAccount struct {
 const claudeAccountMaxBytes = 64 << 20
 
 // readClaudeAccount decodes only the top-level facts, streaming past the history
-// fields instead of buffering the whole file the way readJSON would.
+// fields instead of buffering the whole file the way fs.ReadJSON would.
 func readClaudeAccount(path string) (*claudeAccount, error) {
-	f, err := openRegularFile(path)
+	f, err := fs.OpenRegularFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +188,7 @@ func readClaudeAccount(path string) (*claudeAccount, error) {
 	// Stat before decoding: the LimitReader turns an oversized body into a
 	// truncated one, so the decoder's unexpected EOF would hide the real cause.
 	if info, err := f.Stat(); err == nil && info.Size() > claudeAccountMaxBytes {
-		return nil, fmt.Errorf("%w: account file is %d bytes (limit %d)", errFileTooLarge, info.Size(), claudeAccountMaxBytes)
+		return nil, fmt.Errorf("%w: account file is %d bytes (limit %d)", fs.ErrFileTooLarge, info.Size(), claudeAccountMaxBytes)
 	}
 	var acct claudeAccount
 	dec := json.NewDecoder(io.LimitReader(f, claudeAccountMaxBytes))
@@ -259,7 +260,7 @@ func claudeAccountProof(a *claudeOAuthAccount) claudeSubscriptionVerdict {
 	if !claudeSubscriptionBillingTypes[a.BillingType] {
 		return claudeSubscriptionVerdict{}
 	}
-	since, _ := parseRFC3339(a.SubscriptionCreatedAt)
+	since, _ := fs.ParseRFC3339(a.SubscriptionCreatedAt)
 	return claudeSubscriptionVerdict{
 		ok:            true,
 		asOf:          since,
@@ -342,7 +343,7 @@ type claudeSettings struct {
 // A missing file is harmless; other read/decode failures invalidate proof.
 func settingsMetered(path string) (bool, error) {
 	var s claudeSettings
-	if err := readJSON(path, &s); err != nil {
+	if err := fs.ReadJSON(path, &s); err != nil {
 		if os.IsNotExist(err) {
 			return false, nil
 		}
@@ -550,7 +551,7 @@ func warnParentScopeDisabled(s subscriptions, p *progress) {
 // The returned value is independent: it replaces value fields only and never
 // writes the shared snapshot. status parses worktrees in a pool, so the caller
 // emits the returned warnings after the join instead of a worker writing
-// stderr itself (see parallel.go's contract).
+// stderr itself (see internal/fs/parallel.go's contract).
 func (s subscriptions) forWorktree(root string) (subscriptions, []error) {
 	if !s.claude {
 		return s, nil

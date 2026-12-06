@@ -1,0 +1,146 @@
+// Package testutil is the module-wide fixture home, used by root package main
+// tests and by internal/fs and internal/git tests. It must not import any
+// wtm/internal package: the tests of those packages import this one, so any
+// internal dependency here would create an import cycle. The git fixtures
+// below therefore run the real git binary via os/exec, never through
+// internal/git's wrapper.
+package testutil
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// WriteFile writes content at path with mode, creating parent directories.
+func WriteFile(t *testing.T, path, content string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// MustSymlink creates link pointing at target, skipping when the host cannot
+// create symlinks. Shared by root and leaf tests so the skip policy lives in
+// one place.
+func MustSymlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+}
+
+// RequireBtimeEnv turns the birth-time skip into a failure on filesystems that
+// must record birth times (macOS APFS), so the birth-time path is proven in CI.
+const RequireBtimeEnv = "WTM_REQUIRE_BTIME"
+
+// GitTestDate pins commit identity/time so commits are reproducible.
+const GitTestDate = "2020-01-01T00:00:00+00:00"
+
+// MustGit runs git via os/exec in dir and fails the test on error.
+func MustGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		t.Fatalf("git %s: %s", strings.Join(args, " "), msg)
+	}
+	return strings.TrimSpace(stdout.String())
+}
+
+// InitRepo creates a repo named "repo" inside a per-test temp dir so sibling
+// worktrees live under the same cleaned-up tree.
+func InitRepo(t *testing.T, branch string) string {
+	t.Helper()
+	t.Setenv("GIT_AUTHOR_NAME", "wtm")
+	t.Setenv("GIT_AUTHOR_EMAIL", "wtm@example.com")
+	t.Setenv("GIT_COMMITTER_NAME", "wtm")
+	t.Setenv("GIT_COMMITTER_EMAIL", "wtm@example.com")
+	t.Setenv("GIT_AUTHOR_DATE", GitTestDate)
+	t.Setenv("GIT_COMMITTER_DATE", GitTestDate)
+	// Neutralize host git config so user/system state cannot leak into assertions.
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "empty-gitconfig"))
+	repo := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	MustGit(t, repo, "init", "-q", "-b", branch)
+	MustGit(t, repo, "config", "user.name", "wtm")
+	MustGit(t, repo, "config", "user.email", "wtm@example.com")
+	MustGit(t, repo, "config", "core.autocrlf", "false")
+	MustGit(t, repo, "config", "core.filemode", "false")
+	MustGit(t, repo, "config", "commit.gpgsign", "false")
+	return repo
+}
+
+// GitCommit stages paths and commits them with msg.
+func GitCommit(t *testing.T, repo, msg string, paths ...string) {
+	t.Helper()
+	MustGit(t, repo, append([]string{"add", "--"}, paths...)...)
+	MustGit(t, repo, "commit", "-q", "-m", msg)
+}
+
+// GitWorktreeAdd adds a worktree at path on a new branch started from start.
+func GitWorktreeAdd(t *testing.T, repo, path, branch, start string) {
+	t.Helper()
+	MustGit(t, repo, "worktree", "add", "-b", branch, path, start)
+}
+
+// GitTestCommit creates the initial commit every ref-seeding fixture needs.
+func GitTestCommit(t *testing.T, repo string) {
+	t.Helper()
+	WriteFile(t, filepath.Join(repo, "seed.txt"), "seed\n", 0o644)
+	GitCommit(t, repo, "seed", "seed.txt")
+}
+
+// GitTestBranch points a local branch ref at HEAD.
+func GitTestBranch(t *testing.T, repo, branch string) {
+	t.Helper()
+	MustGit(t, repo, "update-ref", "refs/heads/"+branch, "HEAD")
+}
+
+// GitTestRemoteHead makes refs/remotes/<remote>/HEAD a symref to
+// refs/remotes/<remote>/<branch> using local refs only (no network).
+func GitTestRemoteHead(t *testing.T, repo, remote, branch string) {
+	t.Helper()
+	target := "refs/remotes/" + remote + "/" + branch
+	MustGit(t, repo, "update-ref", target, "HEAD")
+	MustGit(t, repo, "symbolic-ref", "refs/remotes/"+remote+"/HEAD", target)
+}
+
+// GitTestUpstreamFixture seeds a repo with a local bare origin: a real remote
+// that needs no network.
+func GitTestUpstreamFixture(t *testing.T) (repo, origin string) {
+	t.Helper()
+	repo = InitRepo(t, "main")
+	GitTestCommit(t, repo)
+	origin = filepath.Join(filepath.Dir(repo), "origin.git")
+	MustGit(t, repo, "init", "-q", "--bare", "-b", "main", origin)
+	MustGit(t, repo, "remote", "add", "origin", origin)
+	MustGit(t, repo, "push", "-q", "origin", "main")
+	return repo, origin
+}
+
+// RemoteHasBranch reports whether a branch still exists on a remote, checked
+// from workDir so a local bare origin needs no network.
+func RemoteHasBranch(t *testing.T, workDir, remote, branch string) bool {
+	t.Helper()
+	return MustGit(t, workDir, "ls-remote", "--heads", remote, "refs/heads/"+branch) != ""
+}

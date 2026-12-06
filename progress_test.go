@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"wtm/internal/fs"
+
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -404,7 +406,7 @@ func TestProgressStreamKeepsEveryEventInOrder(t *testing.T) {
 func TestProgressStreamLosesNothingUnderConcurrentWorkers(t *testing.T) {
 	const workers, perWorker = 8, 50
 	workErr, stream := feedProgress(context.Background(), func(p *progress) error {
-		mapParallel(workers*perWorker, workers, func(int) struct{} {
+		fs.MapParallel(workers*perWorker, workers, func(int) struct{} {
 			p.advance(1)
 			return struct{}{}
 		})

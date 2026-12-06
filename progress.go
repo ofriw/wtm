@@ -145,7 +145,7 @@ func (p *progress) notice(text string) {
 	p.send(progressEvent{kind: evNotice, text: text})
 }
 
-// worker returns a handle for use inside a mapParallel batch. It queues
+// worker returns a handle for use inside a fs.MapParallel batch. It queues
 // disclosures in sink instead of the shared stream, so the batch owner can
 // emit them in input order. Live progress events still reach the renderer. A
 // nil parent yields a queue-only handle: live events no-op, but notices still

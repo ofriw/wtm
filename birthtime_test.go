@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // birthtime_test.go — the AGE fact beyond the worktree wiring: the platform
@@ -32,52 +34,13 @@ func TestWorktreeCreatedIgnoresGitMtime(t *testing.T) {
 	if got.Equal(stamp) {
 		t.Fatalf("worktreeCreated read the .git mtime %v", stamp)
 	}
-	if birth := fileBirthTime(gitDir); birth.IsZero() {
-		if os.Getenv(requireBtimeEnv) != "" {
+	if birth := fs.FileBirthTime(gitDir); birth.IsZero() {
+		if os.Getenv(testutil.RequireBtimeEnv) != "" {
 			t.Fatal("filesystem records no birth time, but WTM_REQUIRE_BTIME requires one")
 		}
 		t.Skip("filesystem records no birth time")
 	} else if !got.Equal(birth) {
 		t.Errorf("worktreeCreated = %v, want the birth time %v", got, birth)
-	}
-}
-
-// requireBtimeEnv turns the birth-time skip into a failure on runners whose
-// filesystem must record birth times (macOS APFS), so the statx/birth-time
-// path is proven in CI instead of silently skipped. It mirrors the
-// WTM_REQUIRE_RACE skip-as-failure policy.
-const requireBtimeEnv = "WTM_REQUIRE_BTIME"
-
-// TestFileBirthTime pins the platform helper contract: a missing path has no
-// mark, and changing mtime never moves the birth time. Filesystems that record
-// no birth time (some Linux mounts, older kernels) skip the positive checks
-// unless WTM_REQUIRE_BTIME is set.
-func TestFileBirthTime(t *testing.T) {
-	dir := t.TempDir()
-	if !fileBirthTime(filepath.Join(dir, "absent")).IsZero() {
-		t.Error("a missing path must have no birth time")
-	}
-
-	path := filepath.Join(dir, "stamped")
-	writeFile(t, path, "x", 0o644)
-	birth := fileBirthTime(path)
-	if birth.IsZero() {
-		if os.Getenv(requireBtimeEnv) != "" {
-			t.Fatal("filesystem records no birth time, but WTM_REQUIRE_BTIME requires one")
-		}
-		t.Skip("filesystem records no birth time")
-	}
-	if d := time.Since(birth); d < -time.Minute || d > 10*time.Minute {
-		t.Errorf("birth time %v is not near now (%v)", birth, d)
-	}
-	// A future stamp cannot lower a birth time; APFS lowers it when mtime is
-	// set before birth, which is not a git write pattern.
-	stamp := time.Now().Add(365 * 24 * time.Hour)
-	if err := os.Chtimes(path, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
-	if got := fileBirthTime(path); !got.Equal(birth) {
-		t.Errorf("birth time moved with mtime: %v -> %v", birth, got)
 	}
 }
 

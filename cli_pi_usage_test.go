@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/testutil"
 )
 
 func seedLegacySpawnFork(t *testing.T, repo, name string) {
@@ -12,7 +13,7 @@ func seedLegacySpawnFork(t *testing.T, repo, name string) {
 	path := mkSession(t, repo, name, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	body := fmt.Sprintf("{\"type\":\"session\",\"cwd\":%q}\n", repo)
 	body += `{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"toolResult","toolName":"spawn","details":{"results":[{"usage":{"model":"m","cost":0.1}},{"usage":{"model":"m","cost":0.1}}]}}}` + "\n"
-	writeFile(t, path, body, 0o644)
+	testutil.WriteFile(t, path, body, 0o644)
 }
 
 // Identical siblings are separate work; a fork is not additional work.
@@ -54,7 +55,7 @@ func TestPiCostGuard(t *testing.T) {
 			sandbox(t)
 			repo := nativeRepo(t)
 			path := mkSession(t, repo, "cost-"+tc.name, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-			writeFile(t, path, piCostBody(repo, tc.total, tc.tokens), 0o644)
+			testutil.WriteFile(t, path, piCostBody(repo, tc.total, tc.tokens), 0o644)
 			out, stderr, rc := runWTM(t, repo, nil, "status")
 			if rc != 0 {
 				t.Fatalf("status exit %d: %s", rc, stderr)
@@ -139,7 +140,7 @@ func TestPiCorruptTierWithoutTotalStaysUnknown(t *testing.T) {
 	sandbox(t)
 	pinClock(t)
 	repo := nativeRepo(t)
-	writeFile(t, mkSession(t, repo, "tier-only", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+	testutil.WriteFile(t, mkSession(t, repo, "tier-only", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 		piUsageBody(repo, `{"input":2,"cost":{"input":-1,"output":0.2}}`), 0o644)
 	stdout, stderr, rc := runWTM(t, repo, nil, "status", "--json")
 	if rc != 0 {
@@ -174,7 +175,7 @@ func TestForkedBadPriceDuplicateWarnsOnceValidSiblingWins(t *testing.T) {
 	body := fmt.Sprintf("{\"type\":\"session\",\"cwd\":%q}\n", repo)
 	body += `{"type":"message","id":"e1","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":-1}}}}` + "\n"
 	body += `{"type":"message","id":"e1","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":0.19}}}}` + "\n"
-	writeFile(t, mkSession(t, repo, "probe-dup", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), body, 0o644)
+	testutil.WriteFile(t, mkSession(t, repo, "probe-dup", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), body, 0o644)
 	stdout, stderr, rc := runWTM(t, repo, nil, "status", "--json")
 	if rc != 0 {
 		t.Fatalf("status exit %d: %s", rc, stderr)
@@ -207,7 +208,7 @@ func TestPiNegativeZeroAmountRejected(t *testing.T) {
 			sandbox(t)
 			pinClock(t)
 			repo := nativeRepo(t)
-			writeFile(t, mkSession(t, repo, "negzero-"+tc.name, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+			testutil.WriteFile(t, mkSession(t, repo, "negzero-"+tc.name, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 				piUsageBody(repo, fmt.Sprintf(`{"cost":{"total":%s}}`, tc.total)), 0o644)
 			stdout, stderr, rc := runWTM(t, repo, nil, "status", "--json")
 			if rc != 0 {
@@ -250,7 +251,7 @@ func TestPiUnreadableFigureKeepsSiblings(t *testing.T) {
 			sandbox(t)
 			pinClock(t)
 			repo := nativeRepo(t)
-			writeFile(t, mkSession(t, repo, "unreadable-"+tc.name, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+			testutil.WriteFile(t, mkSession(t, repo, "unreadable-"+tc.name, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 				piUsageBody(repo, tc.usage), 0o644)
 			stdout, stderr, rc := runWTM(t, repo, nil, "status", "--json")
 			if rc != 0 {

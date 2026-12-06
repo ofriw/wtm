@@ -1,6 +1,6 @@
 //go:build linux
 
-package main
+package fs
 
 import (
 	"time"
@@ -8,10 +8,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// fileBirthTime reports the filesystem creation time. statx is the only Linux
+// FileBirthTime reports the filesystem creation time. statx is the only Linux
 // interface that exposes it; kernels below 4.11 and filesystems that do not
 // record it return no mark (masked bit clear).
-func fileBirthTime(path string) time.Time {
+func FileBirthTime(path string) time.Time {
 	var st unix.Statx_t
 	if err := unix.Statx(unix.AT_FDCWD, path, 0, unix.STATX_BTIME, &st); err != nil {
 		return time.Time{}

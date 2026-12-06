@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/testutil"
 )
 
 func forSessionAgents(t *testing.T, check func(*testing.T, agent)) {
@@ -23,7 +24,7 @@ func forSessionAgents(t *testing.T, check func(*testing.T, agent)) {
 func safetySession(t *testing.T, a agent, name, content string, age time.Time) string {
 	t.Helper()
 	p := filepath.Join(a.configDir(), a.sessionSubdir, "safety", name+".jsonl")
-	writeFile(t, p, content, 0o600)
+	testutil.WriteFile(t, p, content, 0o600)
 	if err := os.Chtimes(p, age, age); err != nil {
 		t.Fatal(err)
 	}
@@ -62,12 +63,12 @@ func TestSharedSessionSafetyFileSymlinkAge(t *testing.T) {
 	forSessionAgents(t, func(t *testing.T, a agent) {
 		age := time.Unix(2_000_000, 0)
 		target := filepath.Join(t.TempDir(), "target")
-		writeFile(t, target, "{}\n", 0o600)
+		testutil.WriteFile(t, target, "{}\n", 0o600)
 		if err := os.Chtimes(target, age, age); err != nil {
 			t.Fatal(err)
 		}
 		link := filepath.Join(a.configDir(), a.sessionSubdir, "linked.jsonl")
-		mustSymlink(t, target, link)
+		testutil.MustSymlink(t, target, link)
 		requireSessionEvidence(t, link, age)
 	})
 }
@@ -77,7 +78,7 @@ func TestSharedSessionSafetyDirectoryAndDanglingLinks(t *testing.T) {
 		root := filepath.Join(a.configDir(), a.sessionSubdir)
 		for _, target := range []string{t.TempDir(), filepath.Join(t.TempDir(), "missing")} {
 			link := filepath.Join(root, fmt.Sprintf("link-%d", len(target)))
-			mustSymlink(t, target, link)
+			testutil.MustSymlink(t, target, link)
 			requireSessionEvidence(t, link, time.Time{})
 			if err := os.Remove(link); err != nil {
 				t.Fatal(err)
@@ -164,7 +165,7 @@ func TestSharedSessionSafetyRootMustBeDirectory(t *testing.T) {
 		if err := os.RemoveAll(root); err != nil {
 			t.Fatal(err)
 		}
-		writeFile(t, root, "not a directory", 0o600)
+		testutil.WriteFile(t, root, "not a directory", 0o600)
 		if _, _, err := indexSessionsStrict(nil); err == nil || !strings.Contains(err.Error(), root) {
 			t.Fatalf("invalid session root must stop removal checks: %v", err)
 		}

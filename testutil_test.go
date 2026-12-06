@@ -13,15 +13,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // testutil_test.go — hermetic fixtures shared by every Tier-1/Tier-3 test.
 // No mocks: helpers drive the real git binary, the real filesystem and the
 // real wtm binary. Tests must not call t.Parallel when they mutate env
 // (t.Setenv/t.Chdir forbid it).
-
-// testGitDate pins commit identity/time so worktreeLastUsed is reproducible.
-const testGitDate = "2020-01-01T00:00:00+00:00"
 
 var (
 	wtmBinPath  string
@@ -69,31 +69,21 @@ func buildWTM(t *testing.T) string {
 	return wtmBinPath
 }
 
-// mustGit runs git through the production wrapper and fails the test on error.
-func mustGit(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	out, err := git(dir, args...)
-	if err != nil {
-		t.Fatalf("git %s: %v", strings.Join(args, " "), err)
-	}
-	return out
-}
-
 // gitWorktrees returns git's worktree listing with all paths normalized to
 // forward slashes, matching the format required for cross-platform comparisons.
 func gitWorktrees(t *testing.T, repo string) string {
 	t.Helper()
-	return filepath.ToSlash(mustGit(t, repo, "worktree", "list", "--porcelain"))
+	return filepath.ToSlash(testutil.MustGit(t, repo, "worktree", "list", "--porcelain"))
 }
 
 // worktreeListed reports whether git's listing holds wt, and returns the
-// listing for failure messages. canonical(wt) resolves Windows 8.3 aliases
+// listing for failure messages. fs.Canonical(wt) resolves Windows 8.3 aliases
 // (RUNNER~1) and casing, so a caller may pass any spelling of an existing path;
 // git itself always emits the long canonical form.
 func worktreeListed(t *testing.T, repo, wt string) (bool, string) {
 	t.Helper()
 	list := gitWorktrees(t, repo)
-	return strings.Contains(list, filepath.ToSlash(canonical(wt))), list
+	return strings.Contains(list, filepath.ToSlash(fs.Canonical(wt))), list
 }
 
 // assertWorktreeListed asserts that git worktree list registers wt.
@@ -118,7 +108,7 @@ func assertWorktreeNotListed(t *testing.T, repo, wt string) {
 // use one separator spelling: git emits forward slashes on Windows, while
 // t.TempDir paths use backslashes.
 func mentionsPath(text, path string) bool {
-	return strings.Contains(filepath.ToSlash(text), filepath.ToSlash(canonical(path)))
+	return strings.Contains(filepath.ToSlash(text), filepath.ToSlash(fs.Canonical(path)))
 }
 
 // assertErrorNamesPath pins that err names path.
@@ -140,43 +130,6 @@ func setHomeEnv(t *testing.T, home string) {
 		t.Setenv("HOMEDRIVE", vol)
 		t.Setenv("HOMEPATH", strings.TrimPrefix(home, vol))
 	}
-}
-
-// initRepo creates a repo named "repo" inside a per-test temp dir so sibling
-// worktrees live under the same cleaned-up tree.
-func initRepo(t *testing.T, branch string) string {
-	t.Helper()
-	t.Setenv("GIT_AUTHOR_NAME", "wtm")
-	t.Setenv("GIT_AUTHOR_EMAIL", "wtm@example.com")
-	t.Setenv("GIT_COMMITTER_NAME", "wtm")
-	t.Setenv("GIT_COMMITTER_EMAIL", "wtm@example.com")
-	t.Setenv("GIT_AUTHOR_DATE", testGitDate)
-	t.Setenv("GIT_COMMITTER_DATE", testGitDate)
-	// Neutralize host git config so user/system state cannot leak into assertions.
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "empty-gitconfig"))
-	repo := filepath.Join(t.TempDir(), "repo")
-	if err := os.MkdirAll(repo, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	mustGit(t, repo, "init", "-q", "-b", branch)
-	mustGit(t, repo, "config", "user.name", "wtm")
-	mustGit(t, repo, "config", "user.email", "wtm@example.com")
-	mustGit(t, repo, "config", "core.autocrlf", "false")
-	mustGit(t, repo, "config", "core.filemode", "false")
-	mustGit(t, repo, "config", "commit.gpgsign", "false")
-	return repo
-}
-
-func gitCommit(t *testing.T, repo, msg string, paths ...string) {
-	t.Helper()
-	mustGit(t, repo, append([]string{"add", "--"}, paths...)...)
-	mustGit(t, repo, "commit", "-q", "-m", msg)
-}
-
-func gitWorktreeAdd(t *testing.T, repo, path, branch, start string) {
-	t.Helper()
-	mustGit(t, repo, "worktree", "add", "-b", branch, path, start)
 }
 
 type sandboxEnv struct {
@@ -232,17 +185,7 @@ func settingsFile(t *testing.T) string {
 // setTTL seeds settings directly, bypassing the CLI for fixture speed.
 func setTTL(t *testing.T, ttl string) {
 	t.Helper()
-	writeFile(t, settingsFile(t), fmt.Sprintf("{\"unusedTTL\":%q}\n", ttl), 0o600)
-}
-
-func writeFile(t *testing.T, path, content string, mode os.FileMode) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), mode); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, settingsFile(t), fmt.Sprintf("{\"unusedTTL\":%q}\n", ttl), 0o600)
 }
 
 // mkSession writes a Pi session header pointing at wtPath and pins its mtime.
@@ -272,7 +215,7 @@ func mkAgentSession(t *testing.T, configDir, subdir, wtPath, dirName string, mti
 	if subdir == claudeAgent.sessionSubdir {
 		line = claudeTranscript(wtPath)
 	}
-	writeFile(t, p, line, 0o644)
+	testutil.WriteFile(t, p, line, 0o644)
 	if err := os.Chtimes(p, mtime, mtime); err != nil {
 		t.Fatal(err)
 	}
@@ -322,17 +265,6 @@ func withStdout(t *testing.T, stdout *os.File, fn func()) {
 
 func captureStdout(t *testing.T, fn func()) string { return capture(t, &os.Stdout, fn) }
 func captureStderr(t *testing.T, fn func()) string { return capture(t, &os.Stderr, fn) }
-
-// mustSymlink skips when the host (or git on Windows) cannot create symlinks.
-func mustSymlink(t *testing.T, target, link string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
-	}
-}
 
 // childTerminalEnv keeps CLI fixtures independent of the invoking terminal.
 // Explicit overrides remain available for environment-precedence contracts.

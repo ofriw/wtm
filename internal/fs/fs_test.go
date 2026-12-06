@@ -1,6 +1,7 @@
-package main
+package fs
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"wtm/internal/testutil"
 )
 
 // fs_test.go — unit tests for the atomic write and file lock primitives.
@@ -20,7 +23,7 @@ func TestWriteFileAtomicSuccess(t *testing.T) {
 	path := filepath.Join(dir, "test.json")
 	data := []byte(`{"key": "value"}`)
 
-	if err := writeFileAtomic(path, data, 0o600); err != nil {
+	if err := WriteFileAtomic(path, data, 0o600); err != nil {
 		t.Fatalf("writeFileAtomic: %v", err)
 	}
 
@@ -32,18 +35,18 @@ func TestWriteFileAtomicSuccess(t *testing.T) {
 		t.Fatalf("content = %q, want %q", got, data)
 	}
 
-	fsAssertMode(t, path, 0o600)
+	FsAssertMode(t, path, 0o600)
 }
 
 func TestWriteFileAtomicCreatesParentDirectories(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "nested", "deep", "test.json")
 
-	if err := writeFileAtomic(path, []byte("data"), 0o600); err != nil {
+	if err := WriteFileAtomic(path, []byte("data"), 0o600); err != nil {
 		t.Fatalf("writeFileAtomic: %v", err)
 	}
 
-	if !exists(path) {
+	if !Exists(path) {
 		t.Fatal("file not created")
 	}
 }
@@ -56,12 +59,12 @@ func TestWriteFileAtomicCleansUpTempFileOnRenameFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := writeFileAtomic(blocker, []byte("data"), 0o600)
+	err := WriteFileAtomic(blocker, []byte("data"), 0o600)
 	if err == nil {
 		t.Fatal("expected write failure")
 	}
 
-	assertAtomicDirectory(t, dir, filepath.Base(blocker), true)
+	AssertAtomicDirectory(t, dir, filepath.Base(blocker), true)
 }
 
 func TestWriteFileAtomicOverwritesExisting(t *testing.T) {
@@ -72,7 +75,7 @@ func TestWriteFileAtomicOverwritesExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := writeFileAtomic(path, []byte("new"), 0o600); err != nil {
+	if err := WriteFileAtomic(path, []byte("new"), 0o600); err != nil {
 		t.Fatalf("writeFileAtomic: %v", err)
 	}
 
@@ -84,7 +87,7 @@ func TestWriteFileAtomicOverwritesExisting(t *testing.T) {
 		t.Fatalf("content = %q, want %q", got, "new")
 	}
 
-	fsAssertMode(t, path, 0o600)
+	FsAssertMode(t, path, 0o600)
 }
 
 // TestReadControlFileReturnsContents pins the primitive contract every store reader relies on:
@@ -96,7 +99,7 @@ func TestReadControlFileReturnsContents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := readControlFile(path)
+	got, err := ReadControlFile(path)
 	if err != nil {
 		t.Fatalf("readControlFile: %v", err)
 	}
@@ -104,7 +107,7 @@ func TestReadControlFileReturnsContents(t *testing.T) {
 		t.Fatalf("content = %q, want %q", got, `{"v":1}`)
 	}
 
-	if _, err := readControlFile(filepath.Join(dir, "missing.json")); !os.IsNotExist(err) {
+	if _, err := ReadControlFile(filepath.Join(dir, "missing.json")); !os.IsNotExist(err) {
 		t.Fatalf("missing file err = %v, want os.IsNotExist", err)
 	}
 }
@@ -113,18 +116,40 @@ func TestWriteFileAtomicConcurrentWriters(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "concurrent.json")
 	payloads := atomicTestPayloads()
-	if err := writeFileAtomic(path, []byte(payloads[0]), 0o600); err != nil {
+	if err := WriteFileAtomic(path, []byte(payloads[0]), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	exerciseAtomicReadWrite(t, path, payloads, func(path string, i int) error {
-		return writeFileAtomic(path, []byte(payloads[i]), 0o600)
+		return WriteFileAtomic(path, []byte(payloads[i]), 0o600)
 	})
-	assertAtomicDirectory(t, dir, filepath.Base(path), false)
+	AssertAtomicDirectory(t, dir, filepath.Base(path), false)
+}
+
+func TestWriteJSONConcurrentReadersNeverTruncated(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "out.json")
+	docs := make([]map[string]any, 8)
+	accepted := make([]string, len(docs))
+	for i := range docs {
+		docs[i] = map[string]any{"writer": i, "data": strings.Repeat(string(rune('a'+i)), 64*1024)}
+		b, err := json.MarshalIndent(docs[i], "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		accepted[i] = string(append(b, '\n')) // WriteJSON's exact encoding
+	}
+	if err := WriteJSON(path, docs[0]); err != nil {
+		t.Fatal(err)
+	}
+	exerciseAtomicReadWrite(t, path, accepted, func(path string, i int) error {
+		return WriteJSON(path, docs[i])
+	})
+	AssertAtomicDirectory(t, dir, filepath.Base(path), false)
 }
 
 // exerciseAtomicReadWrite races one reader against every writer. payloads holds
 // each writer's acceptable output; write emits writer i's payload. The writer is
-// a parameter so a boundary (e.g. writeJSON) can pin its own atomicity.
+// a parameter so a boundary (e.g. WriteJSON) can pin its own atomicity.
 func exerciseAtomicReadWrite(t *testing.T, path string, payloads []string, write func(path string, i int) error) {
 	t.Helper()
 	stop, ready := make(chan struct{}), make(chan struct{})
@@ -147,7 +172,7 @@ func atomicTestPayloads() []string {
 }
 
 func checkAtomicPayload(path string, payloads []string) error {
-	data, err := readControlFile(path)
+	data, err := ReadControlFile(path)
 	if err != nil {
 		return err
 	}
@@ -192,23 +217,12 @@ func runAtomicWriters(t *testing.T, path string, writers int, write func(path st
 	wg.Wait()
 }
 
-func assertAtomicDirectory(t *testing.T, dir, name string, isDir bool) {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Name() != name || entries[0].IsDir() != isDir {
-		t.Fatalf("directory must contain only %q (directory=%v): %v", name, isDir, entries)
-	}
-}
-
 func TestWithFileLockCallbackErrorStillUnlocks(t *testing.T) {
 	dir := t.TempDir()
 	lockPath := filepath.Join(dir, "test.lock")
 	want := errors.New("callback error")
 
-	err := withFileLock(lockPath, func() error {
+	err := WithFileLock(lockPath, func() error {
 		return want
 	})
 	if !errors.Is(err, want) {
@@ -217,7 +231,7 @@ func TestWithFileLockCallbackErrorStillUnlocks(t *testing.T) {
 
 	// Second call must succeed (lock was released)
 	called := false
-	if err := withFileLock(lockPath, func() error {
+	if err := WithFileLock(lockPath, func() error {
 		called = true
 		return nil
 	}); err != nil {
@@ -233,7 +247,7 @@ func TestWithFileLockCreatesParentDirectories(t *testing.T) {
 	lockPath := filepath.Join(dir, "nested", "deep", "test.lock")
 
 	called := false
-	if err := withFileLock(lockPath, func() error {
+	if err := WithFileLock(lockPath, func() error {
 		called = true
 		return nil
 	}); err != nil {
@@ -243,11 +257,11 @@ func TestWithFileLockCreatesParentDirectories(t *testing.T) {
 		t.Fatal("callback not called")
 	}
 
-	if !exists(lockPath) {
+	if !Exists(lockPath) {
 		t.Fatal("lock file not created")
 	}
 
-	fsAssertMode(t, lockPath, 0o600)
+	FsAssertMode(t, lockPath, 0o600)
 }
 
 func TestWithFileLockSerializesCallbacks(t *testing.T) {
@@ -278,7 +292,7 @@ func runLockCallbacks(t *testing.T, path string, count int, callback func() erro
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := withFileLock(path, callback); err != nil {
+			if err := WithFileLock(path, callback); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -289,7 +303,7 @@ func runLockCallbacks(t *testing.T, path string, count int, callback func() erro
 // TestReadControlFileMissing pins the harmless mapping: a missing control file
 // stays ENOENT so settingsMetered can treat it as no override.
 func TestReadControlFileMissing(t *testing.T) {
-	_, err := readControlFile(filepath.Join(t.TempDir(), "absent.json"))
+	_, err := ReadControlFile(filepath.Join(t.TempDir(), "absent.json"))
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing read = %v, want ENOENT", err)
 	}
@@ -298,9 +312,9 @@ func TestReadControlFileMissing(t *testing.T) {
 // TestReadControlFileRefusesDirectory pins the type guard: opening a directory
 // as JSON is a refusal, not an empty body.
 func TestReadControlFileRefusesDirectory(t *testing.T) {
-	_, err := readControlFile(t.TempDir())
-	if !errors.Is(err, errNotRegularFile) {
-		t.Fatalf("directory read = %v, want errNotRegularFile", err)
+	_, err := ReadControlFile(t.TempDir())
+	if !errors.Is(err, ErrNotRegularFile) {
+		t.Fatalf("directory read = %v, want ErrNotRegularFile", err)
 	}
 }
 
@@ -308,9 +322,9 @@ func TestReadControlFileRefusesDirectory(t *testing.T) {
 // refused before unbounded memory growth.
 func TestReadControlFileCapsRegularFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	writeFile(t, path, strings.Repeat("a", maxControlFileBytes+1), 0o600)
-	_, err := readControlFile(path)
-	if !errors.Is(err, errFileTooLarge) {
-		t.Fatalf("oversized read = %v, want errFileTooLarge", err)
+	testutil.WriteFile(t, path, strings.Repeat("a", MaxControlFileBytes+1), 0o600)
+	_, err := ReadControlFile(path)
+	if !errors.Is(err, ErrFileTooLarge) {
+		t.Fatalf("oversized read = %v, want ErrFileTooLarge", err)
 	}
 }

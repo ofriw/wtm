@@ -5,11 +5,14 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func backdateActivityIndex(t *testing.T, path string, when time.Time) string {
 	t.Helper()
-	dir, err := gitPrivateDir(path)
+	dir, err := git.GitPrivateDir(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,11 +34,11 @@ func stageWorktreeActivity(t *testing.T, w worktree, kind string) string {
 		path = filepath.Join(w.Path, "new.txt")
 	}
 	if kind == "delete" {
-		mustGit(t, w.Path, "rm", "tracked.txt")
+		testutil.MustGit(t, w.Path, "rm", "tracked.txt")
 		return ""
 	}
-	writeFile(t, path, "staged activity", 0600)
-	mustGit(t, w.Path, "add", "--", path)
+	testutil.WriteFile(t, path, "staged activity", 0600)
+	testutil.MustGit(t, w.Path, "add", "--", path)
 	return path
 }
 
@@ -61,7 +64,7 @@ func assertStagedSurvives(t *testing.T, kind, source string) {
 	pinStagedActivity(t, w, kind, source)
 	res, _ := runIdleCleanup(t, repo, w, idx)
 	assertTempStore(t, before)
-	if len(res.Skipped) != 1 || !exists(w.Path) || !exists(session) || !refExists(repo, "refs/heads/"+w.Branch) {
+	if len(res.Skipped) != 1 || !fs.Exists(w.Path) || !fs.Exists(session) || !git.RefExists(repo, "refs/heads/"+w.Branch) {
 		t.Fatalf("staged activity lost resources: %+v", res)
 	}
 	if discovered(t, repo, w.Path).unused(tempNow, time.Hour) {
@@ -103,7 +106,7 @@ func TestActivityInspectionDoesNotRefreshIndex(t *testing.T) {
 		t.Fatalf("inspection changed index: %v, %v", info, err)
 	}
 	res, _ := runIdleCleanup(t, repo, w, cleanupSessionIndex(t, repo))
-	if len(res.Removed) != 1 || exists(w.Path) {
+	if len(res.Removed) != 1 || fs.Exists(w.Path) {
 		t.Fatalf("abandoned staged checkout survived: %+v", res)
 	}
 }

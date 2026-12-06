@@ -1,4 +1,4 @@
-package main
+package fs
 
 import (
 	"encoding/json"
@@ -10,21 +10,19 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-
-	wtmfs "wtm/internal/fs"
 )
 
-// fs.go — the only file with filesystem helpers.
-
-func exists(p string) bool {
+// Exists reports whether p exists: stat succeeds. False means missing or
+// unreadable; the two are deliberately not distinguished.
+func Exists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
 }
 
-// canonical resolves symlinks on the deepest existing ancestor so paths from
+// Canonical resolves symlinks on the deepest existing ancestor so paths from
 // git, agent sessions, and the filesystem compare equal (macOS /tmp is
 // /private/tmp). Non-existent tails are preserved.
-func canonical(p string) string {
+func Canonical(p string) string {
 	p = filepath.Clean(p)
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		return r
@@ -33,16 +31,16 @@ func canonical(p string) string {
 	if dir == "" || dir == p {
 		return p
 	}
-	return filepath.Join(canonical(filepath.Clean(dir)), base)
+	return filepath.Join(Canonical(filepath.Clean(dir)), base)
 }
 
-// canonicalAbs evaluates symlinks on the absolute form of p.
-func canonicalAbs(p string) (string, error) {
+// CanonicalAbs evaluates symlinks on the absolute form of p.
+func CanonicalAbs(p string) (string, error) {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return "", err
 	}
-	return canonical(abs), nil
+	return Canonical(abs), nil
 }
 
 func createDstFile(dst string, mode os.FileMode) (*os.File, error) {
@@ -52,8 +50,8 @@ func createDstFile(dst string, mode os.FileMode) (*os.File, error) {
 	return os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
 }
 
-// copyFile copies one regular file, preserving its permission bits.
-func copyFile(src, dst string) error {
+// CopyFile copies one regular file, preserving its permission bits.
+func CopyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
@@ -72,9 +70,9 @@ func copyFile(src, dst string) error {
 	return err
 }
 
-// cloneDir copies a directory tree, preferring a reflink clone and falling
+// CloneDir copies a directory tree, preferring a reflink clone and falling
 // back to a portable byte copy when the platform or filesystem cannot clone.
-func cloneDir(src, dst string) error {
+func CloneDir(src, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
@@ -102,12 +100,12 @@ func clonePlatform(src, dst string) error {
 	default:
 		return fmt.Errorf("no reflink support on %s", runtime.GOOS)
 	}
-	return wtmfs.ChildCommand("cp", args...).Run()
+	return ChildCommand("cp", args...).Run()
 }
 
-// copyTree mirrors a tree. Live daemon sidecars never cross over: a copied
-// watchman/ state or daemon.log would point at the wrong root or lie about a
-// running daemon.
+// excluded reports whether d must never be copied between worktrees: a live
+// daemon sidecar (daemon.log, watchman state) would point at the wrong root
+// or lie about a running daemon.
 func excluded(d fs.DirEntry) bool {
 	return d.Name() == "daemon.log" || (d.IsDir() && (d.Name() == "watchman" || d.Name() == ".watchman"))
 }
@@ -163,7 +161,7 @@ func copyTreeEntry(src, dst, p string, d fs.DirEntry) error {
 	if d.IsDir() {
 		return copyTreeDir(p, target)
 	}
-	return copyFile(p, target)
+	return CopyFile(p, target)
 }
 
 func copyTree(src, dst string) error {
@@ -175,23 +173,23 @@ func copyTree(src, dst string) error {
 	})
 }
 
-// maxControlFileBytes bounds settings, auth and MCP config reads. These files
+// MaxControlFileBytes bounds settings, auth and MCP config reads. These files
 // are small; the cap turns a corrupt or hostile body into a visible refusal
 // instead of unbounded memory growth. The Claude account keeps its own larger
 // streaming cap (subscription.go).
-const maxControlFileBytes = 1 << 20
+const MaxControlFileBytes = 1 << 20
 
-// errNotRegularFile marks a path that is not a regular file, so callers map it
+// ErrNotRegularFile marks a path that is not a regular file, so callers map it
 // to their own verdict without matching text.
-var errNotRegularFile = errors.New("not a regular file")
+var ErrNotRegularFile = errors.New("not a regular file")
 
-// openRegularFile opens path and refuses a non-regular target. The type check
+// OpenRegularFile opens path and refuses a non-regular target. The type check
 // runs on the opened handle, never on the path: a path Stat leaves a window where
 // the target can become a FIFO, and a blocking open then hangs status. The open
-// itself is non-blocking (openNoBlock) so a FIFO handle can be inspected and
+// itself is non-blocking (OpenNoBlock) so a FIFO handle can be inspected and
 // refused. A symlink still works because the handle resolves it.
-func openRegularFile(path string) (*os.File, error) {
-	f, err := openNoBlock(path)
+func OpenRegularFile(path string) (*os.File, error) {
+	f, err := OpenNoBlock(path)
 	if err != nil {
 		return nil, err
 	}
@@ -202,42 +200,43 @@ func openRegularFile(path string) (*os.File, error) {
 	}
 	if !info.Mode().IsRegular() {
 		_ = f.Close()
-		return nil, fmt.Errorf("%w: %s is %s", errNotRegularFile, path, info.Mode().Type())
+		return nil, fmt.Errorf("%w: %s is %s", ErrNotRegularFile, path, info.Mode().Type())
 	}
 	return f, nil
 }
 
-// readControlFile is the guarded read for small config/control files. The type
+// ReadControlFile is the guarded read for small config/control files. The type
 // guard stops a symlink to a FIFO or device from hanging status; the size cap
 // bounds a large regular target.
-func readControlFile(path string) ([]byte, error) {
-	f, err := openRegularFile(path)
+func ReadControlFile(path string) ([]byte, error) {
+	f, err := OpenRegularFile(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	return readCapped(f, path, maxControlFileBytes)
+	return readCapped(f, path, MaxControlFileBytes)
 }
 
-func readJSON(path string, v any) error {
-	b, err := readControlFile(path)
+// ReadJSON reads path through ReadControlFile and unmarshals JSON into v.
+func ReadJSON(path string, v any) error {
+	b, err := ReadControlFile(path)
 	if err != nil {
 		return err
 	}
 	return json.Unmarshal(b, v)
 }
 
-// errFileTooLarge marks a readFileLimited overflow, so callers map it to their
+// ErrFileTooLarge marks a ReadFileLimited overflow, so callers map it to their
 // own size error without matching text.
-var errFileTooLarge = errors.New("file exceeds size limit")
+var ErrFileTooLarge = errors.New("file exceeds size limit")
 
-// readFileLimited reads at most limit bytes and reports overflow. Small
+// ReadFileLimited reads at most limit bytes and reports overflow. Small
 // control files use it so a corrupted or hostile file cannot exhaust memory.
-// The open is openRegularFile: its handle check refuses a FIFO, device or
+// The open is OpenRegularFile: its handle check refuses a FIFO, device or
 // directory before any read, so a hostile path cannot hang the caller; the
 // handle still shares delete, so an atomic replace is never blocked.
-func readFileLimited(path string, limit int64) ([]byte, error) {
-	f, err := openRegularFile(path)
+func ReadFileLimited(path string, limit int64) ([]byte, error) {
+	f, err := OpenRegularFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -253,15 +252,15 @@ func readCapped(r io.Reader, path string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("%w: %s exceeds %d bytes", errFileTooLarge, path, limit)
+		return nil, fmt.Errorf("%w: %s exceeds %d bytes", ErrFileTooLarge, path, limit)
 	}
 	return data, nil
 }
 
-// writeFileAtomic replaces path by writing a sibling temp file and renaming it
+// WriteFileAtomic replaces path by writing a sibling temp file and renaming it
 // into place. A rename within one directory is atomic, so a concurrent reader
 // sees either the old file or the new one, never a half-written file.
-func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
+func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -297,11 +296,11 @@ func writeAtomicContents(f *os.File, data []byte, mode os.FileMode) error {
 	return f.Chmod(mode)
 }
 
-// withFileLock runs fn while holding an exclusive OS lock on lockPath, blocking
+// WithFileLock runs fn while holding an exclusive OS lock on lockPath, blocking
 // until it is available. The lock file is created once and never removed or
 // renamed: the OS releases the lock on process exit, so a crash cannot leave a
 // stale lock, and unlinking it would let the next locker lock a different inode.
-func withFileLock(lockPath string, fn func() error) error {
+func WithFileLock(lockPath string, fn func() error) error {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
 		return err
 	}
@@ -313,30 +312,30 @@ func withFileLock(lockPath string, fn func() error) error {
 	if err := lockFile(f); err != nil {
 		return err
 	}
-	defer func() { _ = unlockFile(f) }()
+	defer func() { _ = UnlockFile(f) }()
 	return fn()
 }
 
-// writeJSON writes indented JSON atomically. The rename protects a concurrent
+// WriteJSON writes indented JSON atomically. The rename protects a concurrent
 // reader from a truncated body. An existing file keeps its permission bits so a
 // copied 0600 secret config stays private; a new file gets world-readable 0644.
-func writeJSON(path string, v any) error {
+func WriteJSON(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	mode, err := fileModeOrDefault(path)
+	mode, err := FileModeOrDefault(path)
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, append(b, '\n'), mode)
+	return WriteFileAtomic(path, append(b, '\n'), mode)
 }
 
-// fileModeOrDefault resolves the mode for a rewritten file. An existing file
-// keeps its permission bits; see writeJSON for the rule. A stat failure is an
+// FileModeOrDefault resolves the mode for a rewritten file. An existing file
+// keeps its permission bits; see WriteJSON for the rule. A stat failure is an
 // error, never a silent 0644: every writer shares this one policy, so a
 // rewritten JSON never widens or narrows permissions by accident.
-func fileModeOrDefault(path string) (os.FileMode, error) {
+func FileModeOrDefault(path string) (os.FileMode, error) {
 	info, err := os.Stat(path)
 	if err == nil {
 		return info.Mode().Perm(), nil
@@ -345,11 +344,4 @@ func fileModeOrDefault(path string) (os.FileMode, error) {
 		return 0o644, nil
 	}
 	return 0, err
-}
-
-// printJSON writes indented JSON to stdout (machine output contract).
-func printJSON(v any) error {
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
 }

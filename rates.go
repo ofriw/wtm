@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+	"wtm/internal/fs"
 )
 
 // rates.go — the public rate catalog. wtm holds no rates: it reads one public
@@ -1089,7 +1090,7 @@ func readAttemptCause(path string) error {
 	if err != nil || !info.Mode().IsRegular() {
 		return errRateCatalogCoolingDown
 	}
-	data, err := readFileLimited(path, maxAttemptMarkerBytes)
+	data, err := fs.ReadFileLimited(path, maxAttemptMarkerBytes)
 	if err != nil {
 		return errRateCatalogCoolingDown
 	}
@@ -1136,7 +1137,7 @@ func markFetchAttempt(path string, cause error) error {
 	if err != nil {
 		return err
 	}
-	err = writeFileAtomic(attemptPath(path), data, 0o600)
+	err = fs.WriteFileAtomic(attemptPath(path), data, 0o600)
 	if err == nil {
 		return nil
 	}
@@ -1144,7 +1145,7 @@ func markFetchAttempt(path string, cause error) error {
 	if dirErr != nil {
 		return fmt.Errorf("attempt marker: %w (fallback: %v)", err, dirErr)
 	}
-	if fallbackErr := writeFileAtomic(filepath.Join(dir, fallbackAttemptName(path)), data, 0o600); fallbackErr != nil {
+	if fallbackErr := fs.WriteFileAtomic(filepath.Join(dir, fallbackAttemptName(path)), data, 0o600); fallbackErr != nil {
 		return fmt.Errorf("attempt marker: %w (fallback: %v)", err, fallbackErr)
 	}
 	return nil
@@ -1153,15 +1154,15 @@ func markFetchAttempt(path string, cause error) error {
 func attemptPath(path string) string { return path + ".attempt" }
 
 // fallbackAttemptDir locates cooldown markers when the cache directory is
-// unwritable. userTempDirName provides the platform-specific path component;
+// unwritable. fs.UserTempDirName provides the platform-specific path component;
 // callers use ensureFallbackDir to validate the directory before use.
 func fallbackAttemptDir() string {
-	return filepath.Join(os.TempDir(), userTempDirName())
+	return filepath.Join(os.TempDir(), fs.UserTempDirName())
 }
 
 // ensureFallbackDir creates or validates the fallback directory. It rejects
 // non-directories and symlinks without chmodding existing paths. Unix requires
-// mode 0700 owned by the current user (privateFallbackDir); Windows relies on
+// mode 0700 owned by the current user (fs.PrivateFallbackDir); Windows relies on
 // the temp directory ACL.
 func ensureFallbackDir() (string, error) {
 	dir := fallbackAttemptDir()
@@ -1183,7 +1184,7 @@ func ensureFallbackDir() (string, error) {
 }
 
 func validateFallbackDir(dir string, info os.FileInfo) (string, error) {
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !privateFallbackDir(info) {
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !fs.PrivateFallbackDir(info) {
 		return "", fmt.Errorf("rate marker dir is not a private directory")
 	}
 	return dir, nil
@@ -1293,12 +1294,12 @@ func writeCacheSafe(path string, raw []byte, p *progress, cacheUnusable bool) {
 	if cacheUnusable {
 		return
 	}
-	mode, err := fileModeOrDefault(path)
+	mode, err := fs.FileModeOrDefault(path)
 	if err != nil {
 		warnProgress(p, "rate cache mode %s: %s; skipping the cache write", path, err)
 		return
 	}
-	if err := writeFileAtomic(path, raw, mode); err != nil {
+	if err := fs.WriteFileAtomic(path, raw, mode); err != nil {
 		warnProgress(p, "rate cache write failed: %s; prices will be fetched again next run", err)
 	}
 }
@@ -1311,14 +1312,14 @@ func ratesCachePath() (string, error) {
 	return filepath.Join(home, ".wtm", "rates.json"), nil
 }
 
-// parseCatalogFile reads through readFileLimited: the cap stops a corrupt or
+// parseCatalogFile reads through fs.ReadFileLimited: the cap stops a corrupt or
 // hostile file from exhausting memory, and the guarded open refuses a FIFO,
 // device or directory before reading, so a hostile cache path cannot hang
-// status. openNoBlock still shares delete, so the Windows atomic replace
-// (open_windows.go, rename_windows.go) keeps working.
+// status. fs.OpenNoBlock still shares delete, so the Windows atomic replace
+// (internal/fs/open_windows.go, internal/fs/rename_windows.go) keeps working.
 func parseCatalogFile(path string, warn warnSink) (catalog, error) {
-	data, err := readFileLimited(path, ratesMaxBytes)
-	if errors.Is(err, errFileTooLarge) {
+	data, err := fs.ReadFileLimited(path, ratesMaxBytes)
+	if errors.Is(err, fs.ErrFileTooLarge) {
 		// Keep a size failure distinct from a parse failure, so the caller and
 		// the cooldown marker can name the real cause.
 		return nil, fmt.Errorf("%w: %w", errRateCatalogTooLarge, err)

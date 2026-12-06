@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // rates_test.go — the catalog and pricing contracts: missing rates are unknown,
@@ -259,7 +261,7 @@ func TestCatalogNegativeZeroAmountRejected(t *testing.T) {
 
 func TestLoadCatalogEnvOverride(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rates.json")
-	writeFile(t, path, testCatalog, 0o644)
+	testutil.WriteFile(t, path, testCatalog, 0o644)
 	t.Setenv(ratesEnv, path)
 	c, err := loadCatalog()
 	if err != nil {
@@ -281,7 +283,7 @@ func TestLoadCatalogUnreadableOverride(t *testing.T) {
 // catalog reports a size error, not a parse failure or a missing file.
 func TestLocalCatalogTooLargeFails(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rates.json")
-	writeFile(t, path, strings.Repeat("x", ratesMaxBytes+1), 0o644)
+	testutil.WriteFile(t, path, strings.Repeat("x", ratesMaxBytes+1), 0o644)
 	t.Setenv(ratesEnv, path)
 	if _, err := loadCatalog(); !errors.Is(err, errRateCatalogTooLarge) {
 		t.Fatalf("err = %v, want errRateCatalogTooLarge", err)
@@ -293,7 +295,7 @@ func TestLocalCatalogTooLargeFails(t *testing.T) {
 func TestFreshCacheTooLargeIsRefused(t *testing.T) {
 	t.Setenv(nowEnv, "")
 	path := filepath.Join(t.TempDir(), "rates.json")
-	writeFile(t, path, strings.Repeat("x", ratesMaxBytes+1), 0o644)
+	testutil.WriteFile(t, path, strings.Repeat("x", ratesMaxBytes+1), 0o644)
 	if st := readFreshCache(path, nil, nowFunc()); st.fresh {
 		t.Fatal("an oversized fresh cache must not be served")
 	}
@@ -306,7 +308,7 @@ func TestCacheFreshness(t *testing.T) {
 	pinned := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	t.Setenv(nowEnv, pinned.Format(time.RFC3339))
 	path := filepath.Join(t.TempDir(), "rates.json")
-	writeFile(t, path, testCatalog, 0o644)
+	testutil.WriteFile(t, path, testCatalog, 0o644)
 	old := pinned.Add(-ratesCacheTTL - time.Hour)
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
@@ -347,7 +349,7 @@ func TestLoadCatalogStaleCacheFallback(t *testing.T) {
 // TestLoadCatalogFreshCacheSkipsNetwork pins the cache-first order: a fresh
 // cache is served without touching the network.
 func TestLoadCatalogFreshCacheSkipsNetwork(t *testing.T) {
-	writeFile(t, isolatedRatesCache(t), testCatalog, 0o644)
+	testutil.WriteFile(t, isolatedRatesCache(t), testCatalog, 0o644)
 	url, hits := serveRatesCounting(t, http.StatusOK, testCatalog)
 	c, err := loadCatalogFrom(url)
 	if err != nil {
@@ -384,7 +386,7 @@ func TestFetchCoolingDown(t *testing.T) {
 		t.Fatalf("cause = %v, want %v", got, cause)
 	}
 	// An empty marker from an older build still cools down, with a generic cause.
-	writeFile(t, attemptPath(path), "", 0o644)
+	testutil.WriteFile(t, attemptPath(path), "", 0o644)
 	if err := os.Chtimes(attemptPath(path), recent, recent); err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +447,7 @@ func writeFallbackMarker(t *testing.T, path string, rec rateAttemptRecord, mtime
 		t.Fatal(err)
 	}
 	marker := filepath.Join(dir, fallbackAttemptName(path))
-	writeFile(t, marker, string(data), 0o600)
+	testutil.WriteFile(t, marker, string(data), 0o600)
 	if err := os.Chtimes(marker, mtime, mtime); err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +459,7 @@ func writeFallbackMarker(t *testing.T, path string, rec rateAttemptRecord, mtime
 func pinStaleCatalog(t *testing.T, body string) string {
 	t.Helper()
 	path := isolatedRatesCache(t)
-	writeFile(t, path, body, 0o644)
+	testutil.WriteFile(t, path, body, 0o644)
 	old := time.Now().Add(-ratesCacheTTL - time.Hour)
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
@@ -470,7 +472,7 @@ func pinStaleCatalog(t *testing.T, body string) string {
 func pinFutureCatalog(t *testing.T) string {
 	t.Helper()
 	path := isolatedRatesCache(t)
-	writeFile(t, path, testCatalog, 0o644)
+	testutil.WriteFile(t, path, testCatalog, 0o644)
 	future := time.Now().Add(time.Hour)
 	if err := os.Chtimes(path, future, future); err != nil {
 		t.Fatal(err)
@@ -719,7 +721,7 @@ func assertPersistedCatalog(t *testing.T, path string) {
 	assertNoRatesTempLeak(t, path)
 }
 
-// assertNoRatesTempLeak pins that writeFileAtomic left no sibling temp file.
+// assertNoRatesTempLeak pins that fs.WriteFileAtomic left no sibling temp file.
 // Other entries (e.g. the .attempt marker) are legitimate, so this must not
 // require an otherwise empty directory.
 func assertNoRatesTempLeak(t *testing.T, path string) {
@@ -738,7 +740,7 @@ func assertNoRatesTempLeak(t *testing.T, path string) {
 func TestRatesRefreshReplacesHeldSnapshot(t *testing.T) {
 	const stale = `{"m1":{"input_cost_per_token":0.000009}}`
 	path := pinStaleCatalog(t, stale)
-	held, err := openNoBlock(path)
+	held, err := fs.OpenNoBlock(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -851,7 +853,7 @@ func blockRatesCacheWrite(t *testing.T, blockedParent bool) (string, string) {
 		}
 		return path, attemptPath(path)
 	}
-	writeFile(t, filepath.Dir(path), "block", 0o644)
+	testutil.WriteFile(t, filepath.Dir(path), "block", 0o644)
 	marker := fallbackAttemptPath(path)
 	t.Cleanup(func() {
 		if err := os.Remove(marker); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -941,7 +943,7 @@ func TestFetchCoolingDownRemovesExpiredMarker(t *testing.T) {
 // guard: marker text is stripped of control bytes before it reaches stderr.
 func TestReadAttemptCauseSanitizesControlCharacters(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "marker")
-	writeFile(t, path, `{"message":"a\u001b[31mb\nc"}`, 0o600)
+	testutil.WriteFile(t, path, `{"message":"a\u001b[31mb\nc"}`, 0o600)
 	err := readAttemptCause(path)
 	if err == nil {
 		t.Fatal("marker must produce a cause")
@@ -967,7 +969,7 @@ func TestSanitizeAttemptMessageExactCap(t *testing.T) {
 // TestClearAttemptMarkersRemovesBoth pins cleanup after a successful fetch.
 func TestClearAttemptMarkersRemovesBoth(t *testing.T) {
 	path := isolatedRatesCache(t)
-	writeFile(t, attemptPath(path), `{"message":"old"}`, 0o600)
+	testutil.WriteFile(t, attemptPath(path), `{"message":"old"}`, 0o600)
 	fallback := writeFallbackMarker(t, path, rateAttemptRecord{Message: "old"}, time.Now())
 	clearAttemptMarkers(path)
 	for _, marker := range []string{attemptPath(path), fallback} {
@@ -1169,7 +1171,7 @@ func runCatalogProgress(t *testing.T, work func(*progress) error) (string, error
 // model, field and cause, whether the progress renderer runs or not.
 func TestCatalogInvalidRateWarns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rates.json")
-	writeFile(t, path, invalidRates, 0o644)
+	testutil.WriteFile(t, path, invalidRates, 0o644)
 	t.Setenv(ratesEnv, path)
 	want := []string{"claude-sonnet-4-6.standard.input", "negative", "claude-sonnet-4-6.standard.output", "above 1 USD/token"}
 	for _, tc := range []struct {
@@ -1304,7 +1306,7 @@ func TestCorruptCacheWarnsAndRefetches(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := isolatedRatesCache(t)
 			url, hits := serveRatesCounting(t, http.StatusOK, testCatalog)
-			writeFile(t, path, `{corrupt`, 0o644)
+			testutil.WriteFile(t, path, `{corrupt`, 0o644)
 			if tc.renderer {
 				out, err := runCatalogProgress(t, func(p *progress) error {
 					_, err := loadCatalogFromNotify(url, p, nowFunc())
@@ -1342,7 +1344,7 @@ func TestCorruptCacheWarnsAndRefetches(t *testing.T) {
 // returned error the caller reports.
 func TestCorruptFreshCacheAndFailedFetchShowBothCauses(t *testing.T) {
 	path := isolatedRatesCache(t)
-	writeFile(t, path, `{corrupt`, 0o644)
+	testutil.WriteFile(t, path, `{corrupt`, 0o644)
 	url := serveRates(t, http.StatusInternalServerError, "boom")
 	out, err := runCatalogProgress(t, func(p *progress) error {
 		_, err := loadCatalogFromNotify(url, p, nowFunc())
@@ -1484,7 +1486,7 @@ func TestRateCatalogColdStartFetchFailStaysSilent(t *testing.T) {
 // forced the refetch.
 func TestRateCatalogFetchedBodySharesDedupeSink(t *testing.T) {
 	const body = `{"m":{"input_cost_per_token":0.000001,"search_context_cost_per_query":{"search_context_size_medium":"oops"}}}`
-	writeFile(t, isolatedRatesCache(t), `{corrupt`, 0o644) // fresh but unparseable → refetch
+	testutil.WriteFile(t, isolatedRatesCache(t), `{corrupt`, 0o644) // fresh but unparseable → refetch
 	url, hits := serveRatesCounting(t, http.StatusOK, body)
 	out, err := runCatalogProgress(t, func(p *progress) error {
 		_, err := loadCatalogFromNotify(url, p, nowFunc())
@@ -1543,7 +1545,7 @@ func TestRatesRefreshKeepsCacheFileMode(t *testing.T) {
 // effect, never the same error twice.
 func TestRatesRefreshStatFailureKeepsCachePath(t *testing.T) {
 	path := isolatedRatesCache(t)
-	mustSymlink(t, filepath.Base(path), path)
+	testutil.MustSymlink(t, filepath.Base(path), path)
 	_, causeErr := os.Stat(path) // the loop the loader trips over
 	var lerr error
 	stderr := captureStderr(t, func() {

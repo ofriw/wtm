@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
+	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 // agents.go — the agent-harness registry plus every operation shared by all
@@ -67,7 +69,7 @@ func (a agent) capability() capability {
 func (a agent) wired(in capInput) bool {
 	for _, rel := range a.statusFiles {
 		present, recognized := in.mcp[rel]
-		if present || (!recognized && exists(filepath.Join(in.root, rel))) {
+		if present || (!recognized && fs.Exists(filepath.Join(in.root, rel))) {
 			return true
 		}
 	}
@@ -145,11 +147,11 @@ func anyMCPConfig(configs map[string]bool) bool {
 // validMCPConfig reports whether path holds parseable JSON, warning through p
 // when it exists but cannot be read as JSON.
 func validMCPConfig(path string, p *progress) bool {
-	if !exists(path) {
+	if !fs.Exists(path) {
 		return false
 	}
 	var v any
-	if err := readJSON(path, &v); err != nil {
+	if err := fs.ReadJSON(path, &v); err != nil {
 		warnProgress(p, "%s is not valid JSON (%s); treating as absent", path, err)
 		return false
 	}
@@ -177,8 +179,8 @@ func copyHarness(srcRoot, dstRoot string) error {
 func seedMCPConfigs(srcRoot, dstRoot string) error {
 	for _, rel := range mcpConfigFiles() {
 		src, dst := filepath.Join(srcRoot, rel), filepath.Join(dstRoot, rel)
-		if exists(src) && !exists(dst) {
-			if err := copyFile(src, dst); err != nil {
+		if fs.Exists(src) && !fs.Exists(dst) {
+			if err := fs.CopyFile(src, dst); err != nil {
 				return err
 			}
 		}
@@ -188,7 +190,7 @@ func seedMCPConfigs(srcRoot, dstRoot string) error {
 
 func (a agent) copySeed(srcRoot, dstRoot string) error {
 	for _, rel := range a.seedFiles {
-		if !exists(filepath.Join(srcRoot, rel)) {
+		if !fs.Exists(filepath.Join(srcRoot, rel)) {
 			continue
 		}
 		if err := copyIgnoredFile(srcRoot, dstRoot, rel); err != nil {
@@ -206,11 +208,11 @@ func (a agent) copySeedDir(srcRoot, dstRoot string) error {
 		return nil
 	}
 	dir := filepath.Join(srcRoot, a.seedDir)
-	if !exists(dir) {
+	if !fs.Exists(dir) {
 		return nil
 	}
 	skip := seedSkipPaths(srcRoot, a)
-	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(dir, func(p string, d iofs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -220,7 +222,7 @@ func (a agent) copySeedDir(srcRoot, dstRoot string) error {
 
 // copySeedEntry is one seed-walk step: skip paths owned by an MCP seed or by
 // seedSkip, and copy ignored regular files.
-func copySeedEntry(srcRoot, dstRoot string, skip map[string]bool, p string, d fs.DirEntry) error {
+func copySeedEntry(srcRoot, dstRoot string, skip map[string]bool, p string, d iofs.DirEntry) error {
 	if skip[p] {
 		if d.IsDir() {
 			return filepath.SkipDir
@@ -255,17 +257,17 @@ func seedSkipPaths(srcRoot string, a agent) map[string]bool {
 // gate: only when git ignores it and the checkout lacks it. The ignore check
 // runs in the checkout when it has its own .git, so its rules win.
 func copyIgnoredFile(srcRoot, dstRoot, rel string) error {
-	if exists(filepath.Join(dstRoot, rel)) {
+	if fs.Exists(filepath.Join(dstRoot, rel)) {
 		return nil
 	}
 	ignoreRoot := srcRoot
-	if exists(filepath.Join(dstRoot, ".git")) {
+	if fs.Exists(filepath.Join(dstRoot, ".git")) {
 		ignoreRoot = dstRoot
 	}
-	if !isIgnored(ignoreRoot, rel) {
+	if !git.IsIgnored(ignoreRoot, rel) {
 		return nil
 	}
-	return copyFile(filepath.Join(srcRoot, rel), filepath.Join(dstRoot, rel))
+	return fs.CopyFile(filepath.Join(srcRoot, rel), filepath.Join(dstRoot, rel))
 }
 
 // Ownership comes from harness records, never lossy encoded directory names.
@@ -543,7 +545,7 @@ func collectSessions(a agent, base, target string, prog *progress) ([]sessionCan
 		unverified []unverifiedFile
 		errs       []error
 	)
-	werr := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+	werr := filepath.WalkDir(base, func(p string, d iofs.DirEntry, err error) error {
 		if aerr := prog.abort(); aerr != nil {
 			return aerr
 		}
@@ -591,7 +593,7 @@ type ownerRead struct {
 // CPU, bound this walk. Reads stay in candidate order for the merge.
 func (s *sessionScan) readOwners(a agent, cands []sessionCandidate) []ownerRead {
 	var processed atomic.Int64
-	return mapParallel(len(cands), scanWorkers, func(i int) ownerRead {
+	return fs.MapParallel(len(cands), fs.ScanWorkers, func(i int) ownerRead {
 		c := cands[i]
 		if err := s.pol.p.abort(); err != nil {
 			return ownerRead{candidate: c, err: err}
@@ -604,7 +606,7 @@ func (s *sessionScan) readOwners(a agent, cands []sessionCandidate) []ownerRead 
 		if err != nil || !filepath.IsAbs(cwd) {
 			return ownerRead{candidate: c, err: err}
 		}
-		return ownerRead{candidate: c, cwd: canonical(cwd)}
+		return ownerRead{candidate: c, cwd: fs.Canonical(cwd)}
 	})
 }
 
@@ -734,7 +736,7 @@ func sessionMtime(p string) (time.Time, error) {
 // when empty. GC purges by default; --keep-sessions opts out.
 func purgeSessions(wtPath string, idx sessionIndex) (int, error) {
 	n := 0
-	for _, r := range idx[canonical(wtPath)] {
+	for _, r := range idx[fs.Canonical(wtPath)] {
 		if err := verifyPurgeSession(wtPath, r); err != nil {
 			return n, err
 		}
@@ -764,7 +766,7 @@ func verifyPurgeSession(wtPath string, r sessionRef) error {
 	if err != nil {
 		return fmt.Errorf("read session %s: %w", r.path, err)
 	}
-	if !filepath.IsAbs(cwd) || canonical(cwd) != canonical(wtPath) {
+	if !filepath.IsAbs(cwd) || fs.Canonical(cwd) != fs.Canonical(wtPath) {
 		return fmt.Errorf("session ownership changed or unknown: %s", r.path)
 	}
 	return nil
@@ -838,7 +840,7 @@ func removeSessionDirIfEmpty(r sessionRef, dir string) (bool, error) {
 // boundaryCleanupErr maps boundary/IO errors onto the climb: a path that no
 // longer exists ends cleanup, everything else is a real failure.
 func boundaryCleanupErr(err error) error {
-	if errors.Is(err, fs.ErrNotExist) || os.IsNotExist(err) {
+	if errors.Is(err, iofs.ErrNotExist) || os.IsNotExist(err) {
 		return nil
 	}
 	return err

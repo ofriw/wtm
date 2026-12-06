@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"strings"
+	"wtm/internal/fs"
 )
 
 // capability.go — the integration registry. The grouped INTEGRATIONS cell, the
@@ -53,8 +54,8 @@ var (
 	chunkhoundCapability = capability{
 		id: "chunkhound", token: "chunk",
 		probe: func(in capInput) capState {
-			cfg := exists(filepath.Join(in.root, chunkhoundConfigFile))
-			db := exists(chunkhoundDBPath(in.root))
+			cfg := fs.Exists(filepath.Join(in.root, chunkhoundConfigFile))
+			db := fs.Exists(chunkhoundDBPath(in.root))
 			return presence(cfg && db, cfg || db)
 		},
 	}

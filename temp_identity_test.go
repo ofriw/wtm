@@ -8,17 +8,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func identityCheckout(t *testing.T) (string, string, worktree) {
 	t.Helper()
 	sandbox(t)
-	repo := initRepo(t, "main")
-	mustGit(t, repo, "commit", "--allow-empty", "-qm", "initial")
+	repo := testutil.InitRepo(t, "main")
+	testutil.MustGit(t, repo, "commit", "--allow-empty", "-qm", "initial")
 	path := filepath.Join(filepath.Dir(repo), "temp")
-	gitWorktreeAdd(t, repo, path, "tmp/test", "HEAD")
+	testutil.GitWorktreeAdd(t, repo, path, "tmp/test", "HEAD")
 	seedTempRecord(t, path, "tmp/test", "100ms", tempTestTime)
-	w := buildWorktree(gworktree{Path: path, Branch: "tmp/test"}, sessionIndex{}, nil, mustReadTempStore(t), nil, time.Now())
+	w := buildWorktree(git.Worktree{Path: path, Branch: "tmp/test"}, sessionIndex{}, nil, mustReadTempStore(t), nil, time.Now())
 	if !w.Temp || !validTempIdentity(w.TempIdentity) {
 		t.Fatalf("identity was not attached: %+v", w)
 	}
@@ -27,7 +30,7 @@ func identityCheckout(t *testing.T) (string, string, worktree) {
 
 func assertPermanentAfterReconcile(t *testing.T, path, branch string) {
 	t.Helper()
-	before := buildWorktree(gworktree{Path: path, Branch: branch}, sessionIndex{}, nil, mustReadTempStore(t), nil, time.Now())
+	before := buildWorktree(git.Worktree{Path: path, Branch: branch}, sessionIndex{}, nil, mustReadTempStore(t), nil, time.Now())
 	if before.Temp {
 		t.Fatal("unverified checkout inherited temp rules before reconciliation")
 	}
@@ -35,10 +38,10 @@ func assertPermanentAfterReconcile(t *testing.T, path, branch string) {
 		t.Fatal(err)
 	}
 	store := mustReadTempStore(t)
-	if _, ok := store[canonical(path)]; ok {
+	if _, ok := store[fs.Canonical(path)]; ok {
 		t.Fatal("stale record survived reconciliation")
 	}
-	w := buildWorktree(gworktree{Path: path, Branch: branch}, sessionIndex{}, nil, store, nil, time.Now())
+	w := buildWorktree(git.Worktree{Path: path, Branch: branch}, sessionIndex{}, nil, store, nil, time.Now())
 	if w.Temp {
 		t.Fatal("replacement checkout became temp")
 	}
@@ -46,8 +49,8 @@ func assertPermanentAfterReconcile(t *testing.T, path, branch string) {
 
 func TestTempIdentitySameBranchRecreation(t *testing.T) {
 	repo, path, old := identityCheckout(t)
-	mustGit(t, repo, "worktree", "remove", path)
-	mustGit(t, repo, "worktree", "add", path, "tmp/test")
+	testutil.MustGit(t, repo, "worktree", "remove", path)
+	testutil.MustGit(t, repo, "worktree", "add", path, "tmp/test")
 	if err := verifyTempWorktree(old); err == nil {
 		t.Fatal("same branch recreation passed removal verification")
 	}
@@ -56,8 +59,8 @@ func TestTempIdentitySameBranchRecreation(t *testing.T) {
 
 func TestTempIdentityPathReuse(t *testing.T) {
 	repo, path, old := identityCheckout(t)
-	mustGit(t, repo, "worktree", "remove", path)
-	gitWorktreeAdd(t, repo, path, "permanent", "HEAD")
+	testutil.MustGit(t, repo, "worktree", "remove", path)
+	testutil.GitWorktreeAdd(t, repo, path, "permanent", "HEAD")
 	if err := verifyTempWorktree(old); err == nil {
 		t.Fatal("path reuse passed removal verification")
 	}
@@ -66,7 +69,7 @@ func TestTempIdentityPathReuse(t *testing.T) {
 
 func TestTempIdentitySwitchedBranch(t *testing.T) {
 	_, path, old := identityCheckout(t)
-	mustGit(t, path, "switch", "-c", "permanent")
+	testutil.MustGit(t, path, "switch", "-c", "permanent")
 	if err := verifyTempWorktree(old); err == nil {
 		t.Fatal("branch switch passed removal verification")
 	}
@@ -81,7 +84,7 @@ func TestTempIdentityChangedBeforeRemoval(t *testing.T) {
 	if err := verifyTempWorktree(old); err == nil {
 		t.Fatal("changed registry identity passed verification")
 	}
-	rec := mustReadTempStore(t)[canonical(path)]
+	rec := mustReadTempStore(t)[fs.Canonical(path)]
 	if rec.Identity == old.TempIdentity {
 		t.Fatal("new record reused identity")
 	}
@@ -108,9 +111,9 @@ func TestTempIdentityAdminTokenChanged(t *testing.T) {
 func TestTempIdentityInvalidNeverTemp(t *testing.T) {
 	_, path, w := identityCheckout(t)
 	for _, identity := range []string{"", "bad", strings.Repeat("a", 63)} {
-		rec := mustReadTempStore(t)[canonical(path)]
+		rec := mustReadTempStore(t)[fs.Canonical(path)]
 		rec.Identity = identity
-		got := buildWorktree(gworktree{Path: path, Branch: w.Branch}, sessionIndex{}, nil, tempStore{canonical(path): rec}, nil, time.Now())
+		got := buildWorktree(git.Worktree{Path: path, Branch: w.Branch}, sessionIndex{}, nil, tempStore{fs.Canonical(path): rec}, nil, time.Now())
 		if got.Temp {
 			t.Fatalf("invalid identity %q marked temp", identity)
 		}
@@ -161,7 +164,7 @@ func TestPromotionJSONAndIdentityRemoval(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &result); err != nil {
 		t.Fatal(err)
 	}
-	if !result.Promoted || result.Path != canonical(path) || result.Branch != w.Branch {
+	if !result.Promoted || result.Path != fs.Canonical(path) || result.Branch != w.Branch {
 		t.Fatalf("promotion JSON: %+v", result)
 	}
 	assertPromotionState(t, path, w.Branch)
@@ -192,10 +195,10 @@ func assertPromotionState(t *testing.T, path, branch string) {
 	if _, err := os.Stat(tokenPath); !os.IsNotExist(err) {
 		t.Fatalf("identity remains: %v", err)
 	}
-	if promoted, err := promoteTempRecord(canonical(path)); err != nil || promoted {
+	if promoted, err := promoteTempRecord(fs.Canonical(path)); err != nil || promoted {
 		t.Fatalf("retry = %v, %v", promoted, err)
 	}
-	if got := mustGit(t, path, "branch", "--show-current"); strings.TrimSpace(got) != branch {
+	if got := testutil.MustGit(t, path, "branch", "--show-current"); strings.TrimSpace(got) != branch {
 		t.Fatal("promotion changed branch")
 	}
 }
@@ -227,7 +230,7 @@ func restrictRegistryWrites(t *testing.T) {
 func TestPromotionCommandRejectsCorruptTargetRecord(t *testing.T) {
 	repo, path, w := identityCheckout(t)
 	registry, _ := tempPath()
-	data, err := json.Marshal(map[string]any{canonical(path): map[string]any{"ttl": "broken"}})
+	data, err := json.Marshal(map[string]any{fs.Canonical(path): map[string]any{"ttl": "broken"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +247,7 @@ func TestPromotionCommandRejectsCorruptTargetRecord(t *testing.T) {
 func TestClearTempRecordWriteFailure(t *testing.T) {
 	_, path, w := identityCheckout(t)
 	restrictRegistryWrites(t)
-	if err := clearTempRecord(canonical(path)); err == nil {
+	if err := clearTempRecord(fs.Canonical(path)); err == nil {
 		t.Fatal("clear write failure reported success")
 	}
 	if err := verifyTempWorktree(w); err != nil {
@@ -259,7 +262,7 @@ func TestTempRecordWriteFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("record write failure reported success")
 	}
-	if rec := mustReadTempStore(t)[canonical(path)]; rec.Identity != old.TempIdentity {
+	if rec := mustReadTempStore(t)[fs.Canonical(path)]; rec.Identity != old.TempIdentity {
 		t.Fatal("failed mutation replaced registry identity")
 	}
 	if err := verifyTempWorktree(old); err == nil {
@@ -281,10 +284,10 @@ func TestTempRecordInvalidIdentityRejected(t *testing.T) {
 func TestPromotionRegistryWriteFailure(t *testing.T) {
 	_, path, _ := identityCheckout(t)
 	restrictRegistryWrites(t)
-	if _, err := promoteTempRecord(canonical(path)); err == nil {
+	if _, err := promoteTempRecord(fs.Canonical(path)); err == nil {
 		t.Fatal("write failure reported success")
 	}
-	if _, ok := mustReadTempStore(t)[canonical(path)]; !ok {
+	if _, ok := mustReadTempStore(t)[fs.Canonical(path)]; !ok {
 		t.Fatal("failed promotion discarded registry record")
 	}
 	tokenPath, _ := tempIdentityPath(path)

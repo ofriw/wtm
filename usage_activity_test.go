@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // usage_activity_test.go — the causal ACTIVE contract: turns, not gaps. A
@@ -113,8 +115,8 @@ func TestBuildUsageActiveUsesCausalTurns(t *testing.T) {
 		`{"type":"message","timestamp":"2026-01-01T02:00:00Z","message":{"role":"user","content":"again"}}`,
 		`{"type":"message","timestamp":"2026-01-01T02:00:05Z","message":{"role":"assistant","model":"m","stopReason":"stop","usage":{"cost":{"total":1}}}}`,
 	}, "\n") + "\n"
-	writeFile(t, session, body, 0o644)
-	u, err := buildUsageForTest(dir, sessionIndex{canonical(dir): {{path: session, harness: piAgent.name}}}, nil, subscriptions{})
+	testutil.WriteFile(t, session, body, 0o644)
+	u, err := buildUsageForTest(dir, sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}}, nil, subscriptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

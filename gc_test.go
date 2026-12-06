@@ -12,6 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"wtm/internal/fs"
+	"wtm/internal/git"
+	"wtm/internal/testutil"
+
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -147,7 +151,7 @@ func TestGCPickerGrid(t *testing.T) {
 	candidates := []worktree{
 		{Path: filepath.Join(home, "wt1"), Branch: "feat", LastUsed: time.Time{}},
 		{Path: filepath.Join(home, "wt2"), Branch: "bug/x", Dirty: true,
-			Upstream: upstream{Short: "origin/bug/x", Remote: "origin", Ref: "refs/heads/bug/x"}},
+			Upstream: git.Upstream{Short: "origin/bug/x", Remote: "origin", Ref: "refs/heads/bug/x"}},
 		// Non-ASCII cells prove the alignment check measures display cells, not bytes.
 		{Path: filepath.Join(home, "wt-ünïçødé"), Branch: "café", LastUsed: time.Time{}},
 	}
@@ -221,7 +225,7 @@ func TestGCPickerColumnBudget(t *testing.T) {
 	candidates := []worktree{{
 		Path:   filepath.Join(home, "very", "long", "checkout", "path", "that", "keeps", "going", "on", "and", "on", "wt"),
 		Branch: "feature/a-rather-long-branch-name", Dirty: true,
-		Upstream: upstream{Short: "origin/feature/a-rather-long-branch-name", Remote: "origin", Ref: "refs/heads/x"},
+		Upstream: git.Upstream{Short: "origin/feature/a-rather-long-branch-name", Remote: "origin", Ref: "refs/heads/x"},
 	}}
 	headers := columnHeaders(gcPickerColumns)
 	rows := gridRows(gcPickerColumns, candidates, columnContext{now: now, ttl: ttl})
@@ -238,9 +242,9 @@ func TestGCPickerColumnBudget(t *testing.T) {
 // non-main ones so canonical/symlinked path equivalence can be exercised.
 func gcSeedDirs(t *testing.T, root string) (main, active, stale string) {
 	t.Helper()
-	main = canonical(filepath.Join(root, "main"))
-	active = canonical(filepath.Join(root, "active"))
-	stale = canonical(filepath.Join(root, "stale"))
+	main = fs.Canonical(filepath.Join(root, "main"))
+	active = fs.Canonical(filepath.Join(root, "active"))
+	stale = fs.Canonical(filepath.Join(root, "stale"))
 	for _, p := range []string{active, stale} {
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			t.Fatal(err)
@@ -269,7 +273,7 @@ func TestGCByPath(t *testing.T) {
 	})
 
 	t.Run("errors on an unknown path", func(t *testing.T) {
-		_, err := gcByPath(wts, []string{canonical(filepath.Join(root, "ghost"))}, ttl, now)
+		_, err := gcByPath(wts, []string{fs.Canonical(filepath.Join(root, "ghost"))}, ttl, now)
 		if err == nil || !strings.Contains(err.Error(), "not a worktree") {
 			t.Fatalf("gcByPath(unknown) = %v, want not-a-worktree", err)
 		}
@@ -288,7 +292,7 @@ func TestGCByPath(t *testing.T) {
 
 	t.Run("accepts a path through a symlinked ancestor", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "linkroot")
-		mustSymlink(t, root, link)
+		testutil.MustSymlink(t, root, link)
 		got, err := gcByPath(wts, []string{filepath.Join(link, "stale")}, ttl, now)
 		if err != nil {
 			t.Fatalf("gcByPath(symlinked): %v", err)
@@ -320,10 +324,10 @@ func TestGCByPath(t *testing.T) {
 // Pi session, returning canonical paths plus the session file.
 func gcTestLinkedWorktree(t *testing.T) (repo, linked, session string) {
 	t.Helper()
-	repo = initRepo(t, "main")
-	gitTestCommit(t, repo)
-	linked = canonical(filepath.Join(filepath.Dir(repo), "linked"))
-	gitWorktreeAdd(t, repo, linked, "feat", "refs/heads/main")
+	repo = testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
+	linked = fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
+	testutil.GitWorktreeAdd(t, repo, linked, "feat", "refs/heads/main")
 	session = mkSession(t, linked, "linked-s", tempNow)
 	return repo, linked, session
 }
@@ -400,10 +404,10 @@ func TestGCRemove(t *testing.T) {
 	if len(res.Failed) != 0 {
 		t.Fatalf("Failed = %v, want none", res.Failed)
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("worktree path survived: %s", linked)
 	}
-	if exists(session) {
+	if fs.Exists(session) {
 		t.Fatalf("session file survived: %s", session)
 	}
 }
@@ -421,10 +425,10 @@ func TestGCRemoveKeepSessions(t *testing.T) {
 	if res.SessionsPurged != 0 {
 		t.Fatalf("SessionsPurged = %d, want 0", res.SessionsPurged)
 	}
-	if !exists(session) {
+	if !fs.Exists(session) {
 		t.Fatalf("--keep-sessions must preserve %s", session)
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("worktree path survived: %s", linked)
 	}
 }
@@ -434,7 +438,7 @@ func TestGCRemoveKeepSessions(t *testing.T) {
 func TestGCRemoveDirty(t *testing.T) {
 	sandbox(t)
 	repo, linked, _ := gcTestLinkedWorktree(t)
-	writeFile(t, filepath.Join(linked, "dirty.txt"), "x", 0o644)
+	testutil.WriteFile(t, filepath.Join(linked, "dirty.txt"), "x", 0o644)
 	res, err := gcRunRemove(t, &globals{json: true}, repo, []worktree{{Path: linked}}, false, false)
 	if err != nil {
 		t.Fatalf("gcCleanup(dirty): %v", err)
@@ -442,7 +446,7 @@ func TestGCRemoveDirty(t *testing.T) {
 	if len(res.Removed) != 1 || res.Removed[0] != linked || len(res.Failed) != 0 {
 		t.Fatalf("Removed/Failed = %v/%v, want [%s]/none", res.Removed, res.Failed, linked)
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("dirty worktree survived: %s", linked)
 	}
 }
@@ -463,7 +467,7 @@ func TestGCRemoveMissingGitLink(t *testing.T) {
 	if len(res.Removed) != 1 || res.Removed[0] != linked || len(res.Failed) != 0 {
 		t.Fatalf("Removed/Failed = %v/%v, want [%s]/none", res.Removed, res.Failed, linked)
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("broken worktree survived: %s", linked)
 	}
 	assertWorktreeNotListed(t, repo, linked)
@@ -474,10 +478,10 @@ func TestGCRemoveMissingGitLink(t *testing.T) {
 // git metadata, so the repair cannot be deferred to the removal step.
 func TestGCRemoveTempMissingGitLink(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
-	linked := canonical(filepath.Join(filepath.Dir(repo), "tmp-linked"))
-	gitWorktreeAdd(t, repo, linked, "tmp/x", "refs/heads/main")
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "tmp-linked"))
+	testutil.GitWorktreeAdd(t, repo, linked, "tmp/x", "refs/heads/main")
 	seedTempRecord(t, linked, "tmp/x", "1h", tempNow)
 	w := discovered(t, repo, linked)
 	if !w.Temp {
@@ -493,7 +497,7 @@ func TestGCRemoveTempMissingGitLink(t *testing.T) {
 	if len(res.Removed) != 1 || len(res.DeletedBranches) != 1 || len(res.Failed) != 0 {
 		t.Fatalf("cleanup = %+v, want removed + deleted branch", res)
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("broken temp worktree survived: %s", linked)
 	}
 }
@@ -503,10 +507,10 @@ func TestGCRemoveTempMissingGitLink(t *testing.T) {
 // lock must hold regardless of discovery-time classification.
 func TestGCRemoveRejectsTempRecordAppearedSinceDiscovery(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
-	linked := canonical(filepath.Join(filepath.Dir(repo), "linked"))
-	gitWorktreeAdd(t, repo, linked, "feat", "refs/heads/main")
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
+	testutil.GitWorktreeAdd(t, repo, linked, "feat", "refs/heads/main")
 	// Discover as permanent (no temp record yet)
 	w := discovered(t, repo, linked)
 	if w.Temp {
@@ -523,7 +527,7 @@ func TestGCRemoveRejectsTempRecordAppearedSinceDiscovery(t *testing.T) {
 		t.Fatalf("expected temp-record failure, got: %+v", res.Failed)
 	}
 	// Checkout must remain
-	if !exists(linked) {
+	if !fs.Exists(linked) {
 		t.Fatal("checkout was removed despite temp record")
 	}
 }
@@ -532,14 +536,14 @@ func TestGCRemoveRejectsTempRecordAppearedSinceDiscovery(t *testing.T) {
 // old `Removed > 0` gate skipped prune precisely here, wedging later gc runs.
 func TestGCRemovePrunesWhenNothingRemoved(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
-	locked := canonical(filepath.Join(filepath.Dir(repo), "locked"))
-	stale := canonical(filepath.Join(filepath.Dir(repo), "stale"))
-	gitWorktreeAdd(t, repo, locked, "locked", "refs/heads/main")
-	gitWorktreeAdd(t, repo, stale, "stale", "refs/heads/main")
-	mustGit(t, repo, "worktree", "lock", locked)
-	mustGit(t, repo, "config", "gc.worktreePruneExpire", "now")
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
+	locked := fs.Canonical(filepath.Join(filepath.Dir(repo), "locked"))
+	stale := fs.Canonical(filepath.Join(filepath.Dir(repo), "stale"))
+	testutil.GitWorktreeAdd(t, repo, locked, "locked", "refs/heads/main")
+	testutil.GitWorktreeAdd(t, repo, stale, "stale", "refs/heads/main")
+	testutil.MustGit(t, repo, "worktree", "lock", locked)
+	testutil.MustGit(t, repo, "config", "gc.worktreePruneExpire", "now")
 	if err := os.RemoveAll(stale); err != nil {
 		t.Fatal(err)
 	}
@@ -692,11 +696,11 @@ func TestGCAbortKeepsRemoteJSON(t *testing.T) {
 // a local bare origin: a real remote that works offline.
 func gcFixtureWithUpstream(t *testing.T) (repo, linked, origin string) {
 	t.Helper()
-	repo, origin = gitTestUpstreamFixture(t)
-	linked = canonical(filepath.Join(filepath.Dir(repo), "linked"))
-	gitWorktreeAdd(t, repo, linked, "feat", "refs/heads/main")
-	mustGit(t, repo, "push", "-q", "origin", "feat:feat")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat")
+	repo, origin = testutil.GitTestUpstreamFixture(t)
+	linked = fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
+	testutil.GitWorktreeAdd(t, repo, linked, "feat", "refs/heads/main")
+	testutil.MustGit(t, repo, "push", "-q", "origin", "feat:feat")
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat")
 	return repo, linked, origin
 }
 
@@ -726,10 +730,10 @@ func TestGCRemoteDelete(t *testing.T) {
 	if len(res.RemoteDeleted) != 1 || res.RemoteDeleted[0] != "origin/feat" {
 		t.Fatalf("RemoteDeleted = %v, want [origin/feat]", res.RemoteDeleted)
 	}
-	if remoteHasBranch(t, repo, origin, "feat") {
+	if testutil.RemoteHasBranch(t, repo, origin, "feat") {
 		t.Fatalf("remote branch feat survived gc")
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("worktree survived: %s", linked)
 	}
 }
@@ -744,7 +748,7 @@ func TestGCRemoteKeep(t *testing.T) {
 	if !res.KeptRemote || len(res.RemoteDeleted) != 0 {
 		t.Fatalf("KeptRemote=%v RemoteDeleted=%v, want true/[]", res.KeptRemote, res.RemoteDeleted)
 	}
-	if !remoteHasBranch(t, repo, origin, "feat") {
+	if !testutil.RemoteHasBranch(t, repo, origin, "feat") {
 		t.Fatalf("--keep-remote must preserve the remote branch")
 	}
 }
@@ -754,7 +758,7 @@ func TestGCRemoteKeep(t *testing.T) {
 func TestGCRemoteFailureExitsNonZero(t *testing.T) {
 	sandbox(t)
 	repo, linked, origin := gcFixtureWithUpstream(t)
-	mustGit(t, origin, "config", "receive.denyDeletes", "true")
+	testutil.MustGit(t, origin, "config", "receive.denyDeletes", "true")
 	res, err := gcRunRemove(t, &globals{json: true}, repo, []worktree{discovered(t, repo, linked)}, false, false)
 	if err == nil {
 		t.Fatal("gcCleanup succeeded, want a remote-delete failure")
@@ -762,7 +766,7 @@ func TestGCRemoteFailureExitsNonZero(t *testing.T) {
 	if len(res.Failed) != 1 || !strings.Contains(res.Failed[0].Error, "delete remote origin/feat") {
 		t.Fatalf("Failed = %v, want one delete-remote failure", res.Failed)
 	}
-	if !remoteHasBranch(t, repo, origin, "feat") {
+	if !testutil.RemoteHasBranch(t, repo, origin, "feat") {
 		t.Fatalf("rejected delete must leave the remote branch intact")
 	}
 }
@@ -773,7 +777,7 @@ func TestGCRemoteFailureExitsNonZero(t *testing.T) {
 func TestGCRemoteUnreachableFails(t *testing.T) {
 	sandbox(t)
 	repo, linked, _ := gcFixtureWithUpstream(t)
-	mustGit(t, repo, "remote", "set-url", "origin", filepath.Join(repo, "no-such.git"))
+	testutil.MustGit(t, repo, "remote", "set-url", "origin", filepath.Join(repo, "no-such.git"))
 	res, err := gcRunRemove(t, &globals{json: true}, repo, []worktree{discovered(t, repo, linked)}, false, false)
 	if err == nil {
 		t.Fatal("gcCleanup succeeded, want a remote-delete failure")
@@ -781,7 +785,7 @@ func TestGCRemoteUnreachableFails(t *testing.T) {
 	if len(res.Failed) != 1 || !strings.Contains(res.Failed[0].Error, "delete remote origin/feat") {
 		t.Fatalf("Failed = %v, want one delete-remote failure", res.Failed)
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("local worktree must still be removed: %s", linked)
 	}
 }
@@ -792,7 +796,7 @@ func TestGCRemoteUnreachableFails(t *testing.T) {
 func TestGCRemoteNotDeletedWhenRemovalFails(t *testing.T) {
 	sandbox(t)
 	repo, linked, origin := gcFixtureWithUpstream(t)
-	mustGit(t, repo, "worktree", "lock", linked)
+	testutil.MustGit(t, repo, "worktree", "lock", linked)
 	res, err := gcRunRemove(t, &globals{json: true}, repo, []worktree{discovered(t, repo, linked)}, false, false)
 	if err == nil {
 		t.Fatal("gcCleanup(locked) succeeded, want the local removal to fail")
@@ -803,10 +807,10 @@ func TestGCRemoteNotDeletedWhenRemovalFails(t *testing.T) {
 	if len(res.RemoteDeleted) != 0 {
 		t.Fatalf("RemoteDeleted = %v, want none: the remote branch must outlive a failed local removal", res.RemoteDeleted)
 	}
-	if !remoteHasBranch(t, repo, origin, "feat") {
+	if !testutil.RemoteHasBranch(t, repo, origin, "feat") {
 		t.Fatal("remote branch feat was deleted although the local removal failed")
 	}
-	if !exists(linked) {
+	if !fs.Exists(linked) {
 		t.Fatal("locked worktree was removed")
 	}
 }
@@ -827,11 +831,11 @@ func TestGCRemoteAbsentNoOp(t *testing.T) {
 
 func TestRemotePlanCount(t *testing.T) {
 	selected := []worktree{
-		{Upstream: upstream{Short: "origin/feat", Remote: "origin", Ref: "refs/heads/feat"}},
+		{Upstream: git.Upstream{Short: "origin/feat", Remote: "origin", Ref: "refs/heads/feat"}},
 		{},
-		{Upstream: upstream{Short: "o/x", Remote: "o", Ref: "refs/heads/x"}},
+		{Upstream: git.Upstream{Short: "o/x", Remote: "o", Ref: "refs/heads/x"}},
 		// A local-branch upstream is configured but never a delete target.
-		{Upstream: upstream{Short: "base", Remote: ".", Ref: "refs/heads/base"}},
+		{Upstream: git.Upstream{Short: "base", Remote: ".", Ref: "refs/heads/base"}},
 	}
 	// Root "" skips the existence probe so these cases stay offline.
 	if got := planRemotes(selected, nil, false, "").count(); got != 2 {
@@ -842,15 +846,15 @@ func TestRemotePlanCount(t *testing.T) {
 	}
 	// A shared upstream counts once, matching deleteRemote's dedup.
 	shared := []worktree{
-		{Upstream: upstream{Short: "origin/feat", Remote: "origin", Ref: "refs/heads/feat"}},
-		{Upstream: upstream{Short: "origin/feat", Remote: "origin", Ref: "refs/heads/feat"}},
+		{Upstream: git.Upstream{Short: "origin/feat", Remote: "origin", Ref: "refs/heads/feat"}},
+		{Upstream: git.Upstream{Short: "origin/feat", Remote: "origin", Ref: "refs/heads/feat"}},
 	}
 	if got := planRemotes(shared, nil, false, "").count(); got != 1 {
 		t.Fatalf("plan count(shared) = %d, want 1", got)
 	}
 	// An upstream tracked by a surviving worktree is excluded from the count.
 	surviving := []worktree{
-		{Path: "/survivor", Upstream: upstream{Short: "origin/feat", Remote: "origin", Ref: "refs/heads/feat"}},
+		{Path: "/survivor", Upstream: git.Upstream{Short: "origin/feat", Remote: "origin", Ref: "refs/heads/feat"}},
 	}
 	if got := planRemotes(shared, surviving, false, "").count(); got != 0 {
 		t.Fatalf("plan count(with survivor) = %d, want 0", got)
@@ -863,14 +867,14 @@ func TestRemotePlanCount(t *testing.T) {
 func TestRemotePlanStaysOffline(t *testing.T) {
 	sandbox(t)
 	repo, linked, origin := gcFixtureWithUpstream(t)
-	mustGit(t, origin, "update-ref", "-d", "refs/heads/feat")
+	testutil.MustGit(t, origin, "update-ref", "-d", "refs/heads/feat")
 	selected := []worktree{discovered(t, repo, linked)}
 	plan := planRemotes(selected, nil, false, repo)
 	if plan.count() != 1 || len(plan.targets) != 1 {
 		t.Fatalf("plan = count %d, targets %v; want one offline target", plan.count(), plan.targets)
 	}
-	if _, ok := plan.targets[selected[0].Upstream.key()]; !ok {
-		t.Fatalf("plan targets = %v, want only %s", plan.targets, selected[0].Upstream.key())
+	if _, ok := plan.targets[selected[0].Upstream.Key()]; !ok {
+		t.Fatalf("plan targets = %v, want only %s", plan.targets, selected[0].Upstream.Key())
 	}
 }
 
@@ -881,12 +885,12 @@ func TestRemotePlanStaysOffline(t *testing.T) {
 func TestGCRemoteLocalUpstreamNoOp(t *testing.T) {
 	sandbox(t)
 	repo, linked, _ := gcTestLinkedWorktree(t)
-	gitTestBranch(t, repo, "base")
-	mustGit(t, repo, "config", "branch.feat.remote", ".")
-	mustGit(t, repo, "config", "branch.feat.merge", "refs/heads/base")
+	testutil.GitTestBranch(t, repo, "base")
+	testutil.MustGit(t, repo, "config", "branch.feat.remote", ".")
+	testutil.MustGit(t, repo, "config", "branch.feat.merge", "refs/heads/base")
 
 	w := discovered(t, repo, linked)
-	if !w.Upstream.present() || w.Upstream.onRemote() {
+	if !w.Upstream.Present() || w.Upstream.OnRemote() {
 		t.Fatalf("local upstream = %+v, want present but not onRemote", w.Upstream)
 	}
 	res, err := gcRunRemove(t, &globals{json: true}, repo, []worktree{w}, false, false)
@@ -896,10 +900,10 @@ func TestGCRemoteLocalUpstreamNoOp(t *testing.T) {
 	if len(res.RemoteDeleted) != 0 || res.KeptRemote || len(res.Failed) != 0 {
 		t.Fatalf("result = remoteDeleted:%v keptRemote:%v failed:%v, want all empty", res.RemoteDeleted, res.KeptRemote, res.Failed)
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("worktree survived: %s", linked)
 	}
-	mustGit(t, repo, "rev-parse", "--verify", "refs/heads/base")
+	testutil.MustGit(t, repo, "rev-parse", "--verify", "refs/heads/base")
 }
 
 // TestGCRemoteDeduplicates pins the duplicate-upstream guard: two worktrees
@@ -909,9 +913,9 @@ func TestGCRemoteLocalUpstreamNoOp(t *testing.T) {
 func TestGCRemoteDeduplicates(t *testing.T) {
 	sandbox(t)
 	repo, linked, _ := gcFixtureWithUpstream(t)
-	linked2 := canonical(filepath.Join(filepath.Dir(repo), "linked2"))
-	gitWorktreeAdd(t, repo, linked2, "feat2", "refs/heads/main")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
+	linked2 := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked2"))
+	testutil.GitWorktreeAdd(t, repo, linked2, "feat2", "refs/heads/main")
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
 	w1 := discovered(t, repo, linked)
 	w2 := discovered(t, repo, linked2)
 	if w1.Upstream.Short != "origin/feat" || w2.Upstream.Short != "origin/feat" {
@@ -939,10 +943,10 @@ func TestGCRemoteDeduplicates(t *testing.T) {
 func TestGCRemoteSharedFailureDeduped(t *testing.T) {
 	sandbox(t)
 	repo, linked, origin := gcFixtureWithUpstream(t)
-	linked2 := canonical(filepath.Join(filepath.Dir(repo), "linked2"))
-	gitWorktreeAdd(t, repo, linked2, "feat2", "refs/heads/main")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
-	mustGit(t, origin, "config", "receive.denyDeletes", "true")
+	linked2 := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked2"))
+	testutil.GitWorktreeAdd(t, repo, linked2, "feat2", "refs/heads/main")
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
+	testutil.MustGit(t, origin, "config", "receive.denyDeletes", "true")
 	w1 := discovered(t, repo, linked)
 	w2 := discovered(t, repo, linked2)
 	res, err := gcRunRemove(t, &globals{json: true}, repo, []worktree{w1, w2}, false, false)
@@ -955,7 +959,7 @@ func TestGCRemoteSharedFailureDeduped(t *testing.T) {
 	if len(res.RemoteDeleted) != 0 {
 		t.Fatalf("RemoteDeleted = %v, want none: the rejected delete must not report", res.RemoteDeleted)
 	}
-	if !remoteHasBranch(t, repo, origin, "feat") {
+	if !testutil.RemoteHasBranch(t, repo, origin, "feat") {
 		t.Fatal("rejected delete must leave the remote branch intact")
 	}
 }
@@ -967,7 +971,7 @@ func TestGCRemoteSharedFailureDeduped(t *testing.T) {
 func TestGCRemoteAlreadyGone(t *testing.T) {
 	sandbox(t)
 	repo, linked, origin := gcFixtureWithUpstream(t)
-	mustGit(t, origin, "update-ref", "-d", "refs/heads/feat")
+	testutil.MustGit(t, origin, "update-ref", "-d", "refs/heads/feat")
 	res, notices := gcRunRemoveNotices(t, repo, []worktree{discovered(t, repo, linked)}, false, false)
 	if len(res.RemoteDeleted) != 0 || len(res.Failed) != 0 {
 		t.Fatalf("result = remoteDeleted:%v failed:%v, want both empty", res.RemoteDeleted, res.Failed)
@@ -975,7 +979,7 @@ func TestGCRemoteAlreadyGone(t *testing.T) {
 	if got := countNotices(notices, "deleting remote"); got != 0 {
 		t.Fatalf("absent upstream must not disclose a delete: %v", notices)
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("worktree survived: %s", linked)
 	}
 }
@@ -985,11 +989,11 @@ func TestGCRemoteAlreadyGone(t *testing.T) {
 // still removed, the remote default survives, and the skip is disclosed.
 func TestGCRemoteSkipsDefaultBranch(t *testing.T) {
 	sandbox(t)
-	repo, origin := gitTestUpstreamFixture(t)
-	gitTestRemoteHead(t, repo, "origin", "main")
-	linked := canonical(filepath.Join(filepath.Dir(repo), "linked-default"))
-	gitWorktreeAdd(t, repo, linked, "wt-default", "refs/heads/main")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/main", "wt-default")
+	repo, origin := testutil.GitTestUpstreamFixture(t)
+	testutil.GitTestRemoteHead(t, repo, "origin", "main")
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked-default"))
+	testutil.GitWorktreeAdd(t, repo, linked, "wt-default", "refs/heads/main")
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/main", "wt-default")
 
 	w := discovered(t, repo, linked)
 	if w.Upstream.Ref != "refs/heads/main" {
@@ -999,10 +1003,10 @@ func TestGCRemoteSkipsDefaultBranch(t *testing.T) {
 	if len(res.RemoteDeleted) != 0 || len(res.Failed) != 0 {
 		t.Fatalf("result = remoteDeleted:%v failed:%v, want both empty", res.RemoteDeleted, res.Failed)
 	}
-	if !remoteHasBranch(t, repo, origin, "main") {
+	if !testutil.RemoteHasBranch(t, repo, origin, "main") {
 		t.Fatal("remote default branch main was deleted")
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("worktree survived: %s", linked)
 	}
 	if got := countNotices(notices, "default branch"); got != 1 {
@@ -1015,21 +1019,21 @@ func TestGCRemoteSkipsDefaultBranch(t *testing.T) {
 // the default branch is still resolved and protected against remote deletion.
 func TestGCRemoteProtectsDefaultBranchWithoutRemoteHead(t *testing.T) {
 	sandbox(t)
-	repo, origin := gitTestUpstreamFixture(t)
-	// Deliberately do NOT call gitTestRemoteHead: origin/HEAD does not exist.
-	linked := canonical(filepath.Join(filepath.Dir(repo), "linked-default-nohead"))
-	gitWorktreeAdd(t, repo, linked, "wt-default-nohead", "refs/heads/main")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/main", "wt-default-nohead")
+	repo, origin := testutil.GitTestUpstreamFixture(t)
+	// Deliberately do NOT call testutil.GitTestRemoteHead: origin/HEAD does not exist.
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked-default-nohead"))
+	testutil.GitWorktreeAdd(t, repo, linked, "wt-default-nohead", "refs/heads/main")
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/main", "wt-default-nohead")
 
 	w := discovered(t, repo, linked)
 	res, notices := gcRunRemoveNotices(t, repo, []worktree{w}, false, false)
 	if len(res.RemoteDeleted) != 0 || len(res.Failed) != 0 {
 		t.Fatalf("result = remoteDeleted:%v failed:%v, want both empty", res.RemoteDeleted, res.Failed)
 	}
-	if !remoteHasBranch(t, repo, origin, "main") {
+	if !testutil.RemoteHasBranch(t, repo, origin, "main") {
 		t.Fatal("remote default branch main was deleted when origin/HEAD was missing")
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("worktree survived: %s", linked)
 	}
 	if got := countNotices(notices, "default branch"); got != 1 {
@@ -1042,26 +1046,26 @@ func TestGCRemoteProtectsDefaultBranchWithoutRemoteHead(t *testing.T) {
 // still protect a same-named branch on a remote that has no <remote>/HEAD.
 func TestGCRemoteProtectsDefaultBranchOnSecondRemote(t *testing.T) {
 	sandbox(t)
-	repo, _ := gitTestUpstreamFixture(t)
-	gitTestRemoteHead(t, repo, "origin", "main")
+	repo, _ := testutil.GitTestUpstreamFixture(t)
+	testutil.GitTestRemoteHead(t, repo, "origin", "main")
 	fork := filepath.Join(filepath.Dir(repo), "fork.git")
-	mustGit(t, repo, "init", "-q", "--bare", "-b", "main", fork)
+	testutil.MustGit(t, repo, "init", "-q", "--bare", "-b", "main", fork)
 	// Without this, git refuses the delete itself, masking the guard under test.
-	mustGit(t, fork, "config", "receive.denyDeleteCurrent", "ignore")
-	mustGit(t, repo, "remote", "add", "fork", fork)
-	mustGit(t, repo, "push", "-q", "fork", "main")
-	linked := canonical(filepath.Join(filepath.Dir(repo), "linked-fork"))
-	gitWorktreeAdd(t, repo, linked, "wt-fork", "refs/heads/main")
-	mustGit(t, repo, "branch", "--set-upstream-to=fork/main", "wt-fork")
+	testutil.MustGit(t, fork, "config", "receive.denyDeleteCurrent", "ignore")
+	testutil.MustGit(t, repo, "remote", "add", "fork", fork)
+	testutil.MustGit(t, repo, "push", "-q", "fork", "main")
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked-fork"))
+	testutil.GitWorktreeAdd(t, repo, linked, "wt-fork", "refs/heads/main")
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=fork/main", "wt-fork")
 
 	res, notices := gcRunRemoveNotices(t, repo, []worktree{discovered(t, repo, linked)}, false, false)
 	if len(res.RemoteDeleted) != 0 || len(res.Failed) != 0 {
 		t.Fatalf("result = remoteDeleted:%v failed:%v, want both empty", res.RemoteDeleted, res.Failed)
 	}
-	if !remoteHasBranch(t, repo, fork, "main") {
+	if !testutil.RemoteHasBranch(t, repo, fork, "main") {
 		t.Fatal("default branch main on the second remote was deleted")
 	}
-	if exists(linked) {
+	if fs.Exists(linked) {
 		t.Fatalf("worktree survived: %s", linked)
 	}
 	if got := countNotices(notices, "default branch"); got != 1 {
@@ -1075,9 +1079,9 @@ func TestGCRemoteProtectsDefaultBranchOnSecondRemote(t *testing.T) {
 func TestGCRemoteSurvivesWhenTrackedByActiveWorktree(t *testing.T) {
 	sandbox(t)
 	repo, linked1, origin := gcFixtureWithUpstream(t)
-	linked2 := canonical(filepath.Join(filepath.Dir(repo), "linked2"))
-	gitWorktreeAdd(t, repo, linked2, "feat2", "refs/heads/main")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
+	linked2 := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked2"))
+	testutil.GitWorktreeAdd(t, repo, linked2, "feat2", "refs/heads/main")
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
 
 	w1 := discovered(t, repo, linked1)
 	w2 := discovered(t, repo, linked2)
@@ -1098,10 +1102,10 @@ func TestGCRemoteSurvivesWhenTrackedByActiveWorktree(t *testing.T) {
 	if len(res.RemoteDeleted) != 0 || len(res.Failed) != 0 {
 		t.Fatalf("result = remoteDeleted:%v failed:%v, want no remote deletion", res.RemoteDeleted, res.Failed)
 	}
-	if !remoteHasBranch(t, repo, origin, "feat") {
+	if !testutil.RemoteHasBranch(t, repo, origin, "feat") {
 		t.Fatal("remote branch feat was deleted even though surviving linked2 tracks it")
 	}
-	if exists(linked1) {
+	if fs.Exists(linked1) {
 		t.Fatalf("worktree 1 survived: %s", linked1)
 	}
 	if got := countNotices(notices, "still tracked by"); got != 1 {
@@ -1114,12 +1118,12 @@ func TestGCRemoteSurvivesWhenTrackedByActiveWorktree(t *testing.T) {
 func TestGCRemoteSharedVetoedUpstreamWarnsOnce(t *testing.T) {
 	sandbox(t)
 	repo, linked1, origin := gcFixtureWithUpstream(t)
-	linked2 := canonical(filepath.Join(filepath.Dir(repo), "linked2"))
-	gitWorktreeAdd(t, repo, linked2, "feat2", "refs/heads/main")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
-	linked3 := canonical(filepath.Join(filepath.Dir(repo), "linked3"))
-	gitWorktreeAdd(t, repo, linked3, "feat3", "refs/heads/main")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat3")
+	linked2 := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked2"))
+	testutil.GitWorktreeAdd(t, repo, linked2, "feat2", "refs/heads/main")
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat2")
+	linked3 := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked3"))
+	testutil.GitWorktreeAdd(t, repo, linked3, "feat3", "refs/heads/main")
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/feat", "feat3")
 
 	w1 := discovered(t, repo, linked1)
 	w2 := discovered(t, repo, linked2)
@@ -1141,7 +1145,7 @@ func TestGCRemoteSharedVetoedUpstreamWarnsOnce(t *testing.T) {
 	if len(res.Removed) != 2 || len(res.RemoteDeleted) != 0 || len(res.Failed) != 0 {
 		t.Fatalf("result = removed:%v remoteDeleted:%v failed:%v", res.Removed, res.RemoteDeleted, res.Failed)
 	}
-	if !remoteHasBranch(t, repo, origin, "feat") {
+	if !testutil.RemoteHasBranch(t, repo, origin, "feat") {
 		t.Fatal("vetoed remote branch must survive")
 	}
 	if got := countNotices(notices, "still tracked by"); got != 1 {
@@ -1167,10 +1171,10 @@ func TestGCCandidatesTempWindow(t *testing.T) {
 // the record cleared, and the branch surfaced via DeletedBranches.
 func TestGCRemoveTemp(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
-	linked := canonical(filepath.Join(filepath.Dir(repo), "tmp-linked"))
-	gitWorktreeAdd(t, repo, linked, "tmp/x", "refs/heads/main")
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "tmp-linked"))
+	testutil.GitWorktreeAdd(t, repo, linked, "tmp/x", "refs/heads/main")
 	seedTempRecord(t, linked, "tmp/x", "1h", tempNow)
 	w := discovered(t, repo, linked)
 	if !w.Temp {
@@ -1183,7 +1187,7 @@ func TestGCRemoveTemp(t *testing.T) {
 	if len(res.DeletedBranches) != 1 || res.DeletedBranches[0] != "tmp/x" {
 		t.Fatalf("DeletedBranches = %v, want [tmp/x]", res.DeletedBranches)
 	}
-	if refExists(repo, "refs/heads/tmp/x") {
+	if git.RefExists(repo, "refs/heads/tmp/x") {
 		t.Fatal("tmp branch survived gc")
 	}
 	if _, ok := mustReadTempStore(t)[linked]; ok {
@@ -1195,9 +1199,9 @@ func TestGCRemoveTemp(t *testing.T) {
 // gone before selecting candidates.
 func TestGCReconcilesStaleTempRecord(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
-	ghost := canonical(filepath.Join(filepath.Dir(repo), "ghost"))
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
+	ghost := fs.Canonical(filepath.Join(filepath.Dir(repo), "ghost"))
 	seedTempRecord(t, ghost, "tmp/ghost", "1h", tempNow)
 	out := captureStdout(t, func() {
 		if err := cmdGC(&globals{root: repo, yes: true}, []string{"--all"}); err != nil {
@@ -1216,10 +1220,10 @@ func TestGCReconcilesStaleTempRecord(t *testing.T) {
 // reported as DeletedBranch rather than GC's DeletedBranches list.
 func TestDeleteTempDoesNotDoubleDelete(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	gitTestCommit(t, repo)
-	linked := canonical(filepath.Join(filepath.Dir(repo), "tmp-del"))
-	gitWorktreeAdd(t, repo, linked, "tmp/del", "refs/heads/main")
+	repo := testutil.InitRepo(t, "main")
+	testutil.GitTestCommit(t, repo)
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "tmp-del"))
+	testutil.GitWorktreeAdd(t, repo, linked, "tmp/del", "refs/heads/main")
 	seedTempRecord(t, linked, "tmp/del", "1h", tempNow)
 	out := captureStdout(t, func() {
 		if err := cmdDelete(&globals{root: repo, yes: true, json: true}, []string{"tmp/del"}); err != nil {
@@ -1236,7 +1240,7 @@ func TestDeleteTempDoesNotDoubleDelete(t *testing.T) {
 	if len(res.DeletedBranches) != 0 || len(res.Failed) != 0 {
 		t.Fatalf("report = %+v, want no DeletedBranches/Failed", res)
 	}
-	if refExists(repo, "refs/heads/tmp/del") {
+	if git.RefExists(repo, "refs/heads/tmp/del") {
 		t.Fatal("tmp branch survived delete")
 	}
 	if _, ok := mustReadTempStore(t)[linked]; ok {

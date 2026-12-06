@@ -13,6 +13,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 // Pipes hold a real registry transaction open while another process requests one.
@@ -243,7 +246,7 @@ func runTempRegistryProcess(role, path string) error {
 	}
 	if role == "idle-remove" {
 		fmt.Println("ready")
-		root, err := repoRoot(path)
+		root, err := git.RepoRoot(path)
 		if err != nil {
 			return err
 		}
@@ -321,7 +324,7 @@ func checkTempProcessLock() (err error) {
 func requireTempLockContention(file *os.File) error {
 	err := nonblockingTempFileLock(file)
 	if err == nil {
-		unlockErr := unlockFile(file)
+		unlockErr := fs.UnlockFile(file)
 		return fmt.Errorf("acquired registry lock while holder retained it (unlock error: %v)", unlockErr)
 	}
 	if !isTempLockContention(err) {
@@ -349,7 +352,7 @@ func holdSettingsLockProcess() error {
 	if err != nil {
 		return err
 	}
-	return withFileLock(lock, func() error {
+	return fs.WithFileLock(lock, func() error {
 		fmt.Println("locked")
 		return waitTempProcessRelease()
 	})
@@ -413,10 +416,10 @@ func TestTempRegistryProcessReconcileContention(t *testing.T) {
 // critical-section cost of the idle-check path.
 func TestFreshWorktreeActivityDuration(t *testing.T) {
 	sandbox(t)
-	repo := initRepo(t, "main")
-	mustGit(t, repo, "commit", "--allow-empty", "-qm", "initial")
+	repo := testutil.InitRepo(t, "main")
+	testutil.MustGit(t, repo, "commit", "--allow-empty", "-qm", "initial")
 	path := filepath.Join(filepath.Dir(repo), "wt-bench")
-	gitWorktreeAdd(t, repo, path, "tmp/bench", "HEAD")
+	testutil.GitWorktreeAdd(t, repo, path, "tmp/bench", "HEAD")
 	mkSession(t, path, "bench", tempNow)
 	backdateGitActivity(t, path, tempNow)
 	start := time.Now()

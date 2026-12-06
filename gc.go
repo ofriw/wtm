@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"time"
+	"wtm/internal/fs"
+	"wtm/internal/git"
 )
 
 // gc.go — remove UNUSED worktrees and their agent session history.
@@ -65,14 +67,14 @@ func abortGCResult(o gcOptions) gcResult {
 // re-threading root+surviving.
 type remotePlan struct {
 	keep    bool
-	targets map[string]upstream // deduped delete candidates
-	vetoes  map[string]string   // key -> skip reason, disclosed once each
+	targets map[string]git.Upstream // deduped delete candidates
+	vetoes  map[string]string       // key -> skip reason, disclosed once each
 }
 
 // planRemotes collects the deduped delete candidates for selected.
 // remoteDeleteVeto stays the single veto source; the plan only records it.
 func planRemotes(selected, surviving []worktree, keepRemote bool, root string) remotePlan {
-	plan := remotePlan{keep: keepRemote, targets: map[string]upstream{}, vetoes: map[string]string{}}
+	plan := remotePlan{keep: keepRemote, targets: map[string]git.Upstream{}, vetoes: map[string]string{}}
 	for _, w := range selected {
 		addRemoteCandidate(&plan, root, w, surviving)
 	}
@@ -84,10 +86,10 @@ func planRemotes(selected, surviving []worktree, keepRemote bool, root string) r
 // probed once per target in attemptRemoteDelete, after consent, under the
 // renderer — a pre-prompt probe would stall the picker on a slow remote.
 func addRemoteCandidate(plan *remotePlan, root string, w worktree, surviving []worktree) {
-	if !w.Upstream.onRemote() {
+	if !w.Upstream.OnRemote() {
 		return
 	}
-	key := w.Upstream.key()
+	key := w.Upstream.Key()
 	if plan.seen(key) {
 		return
 	}
@@ -420,7 +422,7 @@ func markDirty(candidates []worktree, p *progress) error {
 		if err := p.abort(); err != nil {
 			return err
 		}
-		candidates[i].Dirty = worktreeDirty(candidates[i].Path)
+		candidates[i].Dirty = git.WorktreeDirty(candidates[i].Path)
 		p.advance(1)
 		p.detail(displayPath(candidates[i].Path))
 	}
@@ -442,14 +444,14 @@ func findWorktreeByPath(wts []worktree, want, raw string, now time.Time, ttl tim
 		}
 		// --path selection is consent, but the removal is still forced: carry
 		// Dirty so removeOneWorktree can disclose uncommitted changes.
-		w.Dirty = worktreeDirty(w.Path)
+		w.Dirty = git.WorktreeDirty(w.Path)
 		return &w, nil
 	}
 	return nil, fmt.Errorf("--path %s: not a worktree of this repository", raw)
 }
 
 func appendPathCandidate(wts []worktree, p string, seen map[string]bool, now time.Time, ttl time.Duration) (*worktree, error) {
-	want, err := canonicalAbs(p)
+	want, err := fs.CanonicalAbs(p)
 	if err != nil || seen[want] {
 		return nil, err
 	}
@@ -482,7 +484,7 @@ func removeOneWorktree(root string, w worktree, idleOnly bool, now time.Time, re
 	if !removed {
 		return false
 	}
-	// worktreeRemove is always --force, so uncommitted changes are lost.
+	// git.WorktreeRemove is always --force, so uncommitted changes are lost.
 	// Report only once the verdict is known: a skipped checkout lost nothing,
 	// and claiming a forced removal there would contradict the skip warning.
 	if w.Dirty {
@@ -508,8 +510,8 @@ func removeVerifiedWorktree(root string, w worktree, idleOnly bool, now time.Tim
 	if w.Temp {
 		// Temp verification needs git metadata, so an out-of-band .git backlink
 		// must be repaired before the identity check, not after removal fails.
-		if worktreeLinkMissing(w.Path) {
-			if err := worktreeRepair(root); err != nil {
+		if git.WorktreeLinkMissing(w.Path) {
+			if err := git.WorktreeRepair(root); err != nil {
 				return false, nil, err
 			}
 		}
@@ -523,7 +525,7 @@ func purgeTempBranch(root string, w worktree, res *gcResult) {
 	if !w.Temp {
 		return
 	}
-	if err := branchDelete(root, w.Branch); err != nil {
+	if err := git.BranchDelete(root, w.Branch); err != nil {
 		res.Failed = append(res.Failed, gcFailure{Path: w.Path, Error: "delete branch " + w.Branch + ": " + err.Error()})
 	} else {
 		res.DeletedBranches = append(res.DeletedBranches, w.Branch)
@@ -535,7 +537,7 @@ func purgeTempBranch(root string, w worktree, res *gcResult) {
 func purgeWorktree(root string, w worktree, plan remotePlan, keepSessions bool, res *gcResult, idx sessionIndex, p *progress, outcomes map[string]error) {
 	// Remote delete runs only after the local worktree is gone, so a failed
 	// local removal never orphans a still-needed remote branch.
-	if !plan.keep && w.Upstream.onRemote() {
+	if !plan.keep && w.Upstream.OnRemote() {
 		purgeRemoteWorktree(root, w, plan, res, p, outcomes)
 	}
 	if !keepSessions {
@@ -559,7 +561,7 @@ func remoteDeleteVeto(root string, w worktree, surviving []worktree) string {
 func purgeRemoteWorktree(root string, w worktree, plan remotePlan, res *gcResult, p *progress, outcomes map[string]error) {
 	// A vetoed upstream is skipped with the reason disclosed once per upstream,
 	// since sharers would otherwise repeat the same warning.
-	key := w.Upstream.key()
+	key := w.Upstream.Key()
 	if reason, ok := plan.vetoes[key]; ok {
 		if _, seen := outcomes[key]; !seen {
 			outcomes[key] = nil
@@ -590,17 +592,17 @@ func failRemote(res *gcResult, path, short string, err error) {
 // isRemoteDefaultBranch reports whether u tracks the remote's default branch,
 // guarded first by the remote's recorded HEAD symref and falling back to the
 // repository default branch so cloned repos without symrefs stay protected.
-func isRemoteDefaultBranch(root string, u upstream) bool {
+func isRemoteDefaultBranch(root string, u git.Upstream) bool {
 	if root == "" {
 		return false
 	}
-	if defRef := remoteDefaultBranchRef(root, u.Remote); defRef != "" {
+	if defRef := git.RemoteDefaultBranchRef(root, u.Remote); defRef != "" {
 		return u.Ref == defRef
 	}
 	// A remote without a locally recorded HEAD cannot be resolved offline, so
 	// protect the repo-wide default name on ANY remote. This over-protects a
 	// coincidentally-named branch but can never delete a shared default branch.
-	name, _ := defaultBranch(root)
+	name, _ := git.DefaultBranch(root)
 	if name != "" {
 		return u.Ref == "refs/heads/"+name
 	}
@@ -609,9 +611,9 @@ func isRemoteDefaultBranch(root string, u upstream) bool {
 
 // survivingUpstreamTracked reports whether u is still tracked by a surviving
 // worktree (one not selected for removal in this gc run).
-func survivingUpstreamTracked(surviving []worktree, u upstream) (string, bool) {
+func survivingUpstreamTracked(surviving []worktree, u git.Upstream) (string, bool) {
 	for _, s := range surviving {
-		if s.Upstream.onRemote() && s.Upstream.Remote == u.Remote && s.Upstream.Ref == u.Ref {
+		if s.Upstream.OnRemote() && s.Upstream.Remote == u.Remote && s.Upstream.Ref == u.Ref {
 			return s.Path, true
 		}
 	}
@@ -642,7 +644,7 @@ func survivingWorktrees(all, selected []worktree) []worktree {
 // that every affected temp checkout also records it, so each keeps its own
 // local recovery branch (permanent checkouts never delete one).
 func deleteRemote(root string, w worktree, res *gcResult, p *progress, outcomes map[string]error) {
-	key := w.Upstream.key()
+	key := w.Upstream.Key()
 	err, seen := outcomes[key]
 	if !seen {
 		err = attemptRemoteDelete(root, w, res, p)
@@ -656,7 +658,7 @@ func deleteRemote(root string, w worktree, res *gcResult, p *progress, outcomes 
 // attemptRemoteDelete performs one upstream delete; the result is the shared
 // outcome deleteRemote records. Nil means deleted or already gone.
 func attemptRemoteDelete(root string, w worktree, res *gcResult, p *progress) error {
-	exists, err := remoteRefExists(root, w.Upstream.Remote, w.Upstream.Ref)
+	exists, err := git.RemoteRefExists(root, w.Upstream.Remote, w.Upstream.Ref)
 	if err != nil {
 		return err
 	}
@@ -666,7 +668,7 @@ func attemptRemoteDelete(root string, w worktree, res *gcResult, p *progress) er
 	// A notice is disclosed before the destructive delete, which --path/--yes
 	// performs without a prompt.
 	noticeProgress(p, "deleting remote %s", w.Upstream.Short)
-	if err := deleteRemoteBranch(root, w.Upstream.Remote, w.Upstream.Ref); err != nil {
+	if err := git.DeleteRemoteBranch(root, w.Upstream.Remote, w.Upstream.Ref); err != nil {
 		return err
 	}
 	res.RemoteDeleted = append(res.RemoteDeleted, w.Upstream.Short)
@@ -676,14 +678,14 @@ func attemptRemoteDelete(root string, w worktree, res *gcResult, p *progress) er
 // worktreeRemoveRecovering removes a worktree, repairing a missing .git backlink
 // first: git refuses `worktree remove` when the dir survives without it.
 func worktreeRemoveRecovering(root, path string) error {
-	err := worktreeRemove(root, path)
-	if err == nil || !worktreeLinkMissing(path) {
+	err := git.WorktreeRemove(root, path)
+	if err == nil || !git.WorktreeLinkMissing(path) {
 		return err
 	}
-	if rerr := worktreeRepair(root); rerr != nil {
+	if rerr := git.WorktreeRepair(root); rerr != nil {
 		return err // keep the original removal error
 	}
-	return worktreeRemove(root, path)
+	return git.WorktreeRemove(root, path)
 }
 
 // gcMode selects the removal policy. idleOnly rechecks temp activity under the
@@ -741,9 +743,9 @@ func protectRemovalSurvivors(root string, removed, survivors []worktree, plan *r
 		plan.vetoes = map[string]string{}
 	}
 	for _, w := range removed {
-		if w.Upstream.onRemote() {
+		if w.Upstream.OnRemote() {
 			if reason := remoteDeleteVeto(root, w, survivors); reason != "" {
-				plan.vetoes[w.Upstream.key()] = reason
+				plan.vetoes[w.Upstream.Key()] = reason
 			}
 		}
 	}
@@ -812,7 +814,7 @@ func finishTempCleanup(root string, w worktree, res *gcResult, p *progress) {
 // entries that wedge later runs.
 func pruneWorktrees(res *gcResult, root string, p *progress) {
 	p.phase("pruning", 0)
-	if err := worktreePrune(root); err != nil {
+	if err := git.WorktreePrune(root); err != nil {
 		res.Failed = append(res.Failed, gcFailure{Path: root, Error: "prune: " + err.Error()})
 		return
 	}

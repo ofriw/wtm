@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // Keep the fixture idle without changing the binary's clock or removal paths.
@@ -15,9 +17,9 @@ func gcTempTUIFixture(t *testing.T) (string, worktree, string) {
 	t.Helper()
 	repo, path, session := gcTUIFixture(t)
 	branch := "tmp/gc-consent"
-	mustGit(t, path, "branch", "-m", branch)
+	testutil.MustGit(t, path, "branch", "-m", branch)
 	seedTempRecord(t, path, branch, "1h", gcTUISeedTime())
-	return repo, discovered(t, repo, canonical(path)), session
+	return repo, discovered(t, repo, fs.Canonical(path)), session
 }
 
 // Consent keys follow the complete branch disclosure, not merely the picker.
@@ -37,7 +39,7 @@ func runGCTempConsent(t *testing.T, repo string, w worktree, answer string) (str
 func TestGCTUITempDeclinePreservesResources(t *testing.T) {
 	repo, w, session := gcTempTUIFixture(t)
 	store := mustReadTempStore(t)
-	head := mustGit(t, repo, "rev-parse", w.Branch)
+	head := testutil.MustGit(t, repo, "rev-parse", w.Branch)
 	checkout := readTempTUIFile(t, filepath.Join(w.Path, "README.md"))
 	sessionData := readTempTUIFile(t, session)
 	stdout, stderr := runGCTempConsent(t, repo, w, "n")
@@ -49,7 +51,7 @@ func TestGCTUITempDeclinePreservesResources(t *testing.T) {
 	assertTempStore(t, store)
 	assertTempTUIFile(t, filepath.Join(w.Path, "README.md"), checkout)
 	assertTempTUIFile(t, session, sessionData)
-	if got := mustGit(t, repo, "rev-parse", w.Branch); got != head {
+	if got := testutil.MustGit(t, repo, "rev-parse", w.Branch); got != head {
 		t.Fatalf("decline changed local branch: got %q, want %q", got, head)
 	}
 }
@@ -76,7 +78,7 @@ func TestGCTUITempAcceptRemovesDisclosedResources(t *testing.T) {
 
 func assertTempTUIBranchGone(t *testing.T, repo, branch string) {
 	t.Helper()
-	if got := mustGit(t, repo, "branch", "--list", branch); strings.TrimSpace(got) != "" {
+	if got := testutil.MustGit(t, repo, "branch", "--list", branch); strings.TrimSpace(got) != "" {
 		t.Errorf("accept retained disclosed local branch %s: %s", branch, got)
 	}
 }

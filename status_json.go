@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"time"
 )
 
@@ -110,6 +111,13 @@ func listCostJSON(p costPair) *optCost {
 		return nil
 	}
 	return &optCost{v: p.list.jsonValue()}
+}
+
+// printJSON writes indented JSON to stdout (machine output contract).
+func printJSON(v any) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
 }
 
 func printStatusJSON(wts []worktree, now time.Time, ttl time.Duration, current string) error {

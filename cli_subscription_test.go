@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/testutil"
 )
 
 func pinRates(t *testing.T) {
@@ -48,7 +49,7 @@ func seedClaudeModelSession(t *testing.T, repo, name, model, usage string) {
 	path := mkClaudeSession(t, repo, name, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	body := fmt.Sprintf("{\"type\":\"queue-operation\",\"cwd\":null}\n{\"type\":\"user\",\"cwd\":%q}\n", repo)
 	body += fmt.Sprintf(`{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","requestId":%q,"message":{"id":%q,"model":%q,"usage":`, "r-"+name, "m-"+name, model) + usage + "}}\n"
-	writeFile(t, path, body, 0o644)
+	testutil.WriteFile(t, path, body, 0o644)
 }
 
 func subscriptionStatus(t *testing.T, repo string) []map[string]any {
@@ -164,10 +165,10 @@ func TestMixedPiDirDoesNotVoidClaudeCoverage(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, mkSession(t, sub, "pi", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+	testutil.WriteFile(t, mkSession(t, sub, "pi", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 		piUsageBody(sub, `{"input":1,"cost":{"total":0.5}}`), 0o644)
 	// Malformed Claude settings in the Pi-only directory must not affect proof.
-	writeFile(t, subscriptionSettingsPath(sub, env, "project", "settings.json"), "{ not json", 0o600)
+	testutil.WriteFile(t, subscriptionSettingsPath(sub, env, "project", "settings.json"), "{ not json", 0o600)
 	stdout, stderr, rc := runWTM(t, repo, nil, "status", "--json")
 	if rc != 0 {
 		t.Fatalf("status exit %d: %s", rc, stderr)
@@ -197,7 +198,7 @@ func TestStatusMeteredDuplicateNotSubstitutedByCoveredCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Metered settings for the subdirectory void the Claude proof there.
-	writeFile(t, subscriptionSettingsPath(sub, env, "project", "settings.json"),
+	testutil.WriteFile(t, subscriptionSettingsPath(sub, env, "project", "settings.json"),
 		`{"env":{"ANTHROPIC_AUTH_TOKEN":"1"}}`, 0o600)
 	mt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	usage := `{"input_tokens":100000}`
@@ -212,7 +213,7 @@ func TestStatusMeteredDuplicateNotSubstitutedByCoveredCopy(t *testing.T) {
 	// Baseline: only the metered sub copy exists (plus the covered main session
 	// subscriptionBinaryRepo seeded), so the claude harness bills at list for
 	// this turn.
-	writeFile(t, mkClaudeSession(t, sub, "sess", mt), dup(sub), 0o644)
+	testutil.WriteFile(t, mkClaudeSession(t, sub, "sess", mt), dup(sub), 0o644)
 	stdout, stderr, rc := runWTM(t, repo, nil, "status", "--json")
 	if rc != 0 {
 		t.Fatalf("status exit %d: %s", rc, stderr)
@@ -224,7 +225,7 @@ func TestStatusMeteredDuplicateNotSubstitutedByCoveredCopy(t *testing.T) {
 	}
 	// Add an exact copy of the same turn to the covered root session. The
 	// matchedered copy must win the slot, so the bill stays at list price.
-	writeFile(t, mkClaudeSession(t, repo, "sess2", mt), dup(repo), 0o644)
+	testutil.WriteFile(t, mkClaudeSession(t, repo, "sess2", mt), dup(repo), 0o644)
 	stdout, stderr, rc = runWTM(t, repo, nil, "status", "--json")
 	if rc != 0 {
 		t.Fatalf("status exit %d: %s", rc, stderr)
@@ -246,7 +247,7 @@ func TestStatusLargerCoveredDuplicateCannotEraseMeteredCharge(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, subscriptionSettingsPath(sub, env, "project", "settings.json"),
+	testutil.WriteFile(t, subscriptionSettingsPath(sub, env, "project", "settings.json"),
 		`{"env":{"ANTHROPIC_AUTH_TOKEN":"1"}}`, 0o600)
 	mt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	dup := func(cwd, tokens string) string {
@@ -256,8 +257,8 @@ func TestStatusLargerCoveredDuplicateCannotEraseMeteredCharge(t *testing.T) {
 	// The covered root copy reports more tokens (100001) than the metered sub
 	// copy (100000), so the larger score belongs to the covered side. The
 	// metered charge must still surface.
-	writeFile(t, mkClaudeSession(t, repo, "sess-dup", mt), dup(repo, "100001"), 0o644)
-	writeFile(t, mkClaudeSession(t, sub, "sess-dup", mt), dup(sub, "100000"), 0o644)
+	testutil.WriteFile(t, mkClaudeSession(t, repo, "sess-dup", mt), dup(repo, "100001"), 0o644)
+	testutil.WriteFile(t, mkClaudeSession(t, sub, "sess-dup", mt), dup(sub, "100000"), 0o644)
 	stdout, stderr, rc := runWTM(t, repo, nil, "status", "--json")
 	if rc != 0 {
 		t.Fatalf("status exit %d: %s", rc, stderr)
@@ -333,7 +334,7 @@ func seedSubscriptionSettings(t *testing.T, path, state string) {
 	case "missing":
 		return
 	case "malformed":
-		writeFile(t, path, `{"env":`, 0o600)
+		testutil.WriteFile(t, path, `{"env":`, 0o600)
 	case "directory":
 		// A directory produces a read error even for privileged CI users.
 		if err := os.MkdirAll(path, 0o755); err != nil {
@@ -351,7 +352,7 @@ func applySubscriptionOverride(t *testing.T, repo string, env sandboxEnv, key, s
 		return
 	}
 	body := fmt.Sprintf(`{"env":{%q:"1"}}`, key)
-	writeFile(t, subscriptionSettingsPath(repo, env, scope, file), body, 0o600)
+	testutil.WriteFile(t, subscriptionSettingsPath(repo, env, scope, file), body, 0o600)
 }
 
 func TestSubscriptionBinaryOverrides(t *testing.T) {
@@ -418,7 +419,7 @@ func TestSubscriptionBinaryWorktreeIsolation(t *testing.T) {
 			t.Run(file+"/"+override, func(t *testing.T) {
 				repo, env := subscriptionBinaryRepo(t)
 				other := filepath.Join(t.TempDir(), "other")
-				gitWorktreeAdd(t, repo, other, "other", "main")
+				testutil.GitWorktreeAdd(t, repo, other, "other", "main")
 				seedSubscriptionSession(t, other, "other", `{"input_tokens":100000}`)
 				path := subscriptionSettingsPath(other, env, "project", file)
 				if override == "malformed" || override == "directory" {

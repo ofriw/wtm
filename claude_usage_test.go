@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/testutil"
 )
 
 // claude_usage_test.go — the Claude parser contract: every assistant record
@@ -366,7 +367,7 @@ func claudeCatalogStatus(t *testing.T, rates, usage string) (map[string]any, str
 	env := sandbox(t)
 	pinClock(t)
 	path := filepath.Join(env.Home, "rates.json")
-	writeFile(t, path, rates, 0o644)
+	testutil.WriteFile(t, path, rates, 0o644)
 	repo := nativeRepo(t)
 	seedClaudeModelSession(t, repo, "turn", "m", usage)
 	stdout, stderr, rc := runWTM(t, repo, []string{ratesEnv + "=" + path}, "status", "--json")

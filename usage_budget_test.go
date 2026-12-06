@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"wtm/internal/fs"
 )
 
 // TestUsageBudgetAllow pins the budget reservation semantics: reservations
@@ -38,14 +39,14 @@ func TestUsageBudgetAllow(t *testing.T) {
 func TestBuildUsageOverBudgetSkipped(t *testing.T) {
 	dir, idx := claudeWorktreeDir(t)
 	parts := partitionSessions([]worktree{{Path: dir}}, idx)
-	u, _, err := buildUsageSessionsReport(dir, parts[canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), newUsageBudget(4))
+	u, _, err := buildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), newUsageBudget(4))
 	if err == nil || !strings.Contains(err.Error(), "byte budget") {
 		t.Fatalf("err = %v, want the budget skip cause", err)
 	}
 	if !u.partial {
 		t.Error("usage partial = false, want true (a skipped session must taint)")
 	}
-	u2, _, err2 := buildUsageSessionsReport(dir, parts[canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), nil)
+	u2, _, err2 := buildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), nil)
 	if err2 != nil {
 		t.Fatalf("nil budget err = %v", err2)
 	}

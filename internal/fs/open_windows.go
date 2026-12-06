@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package fs
 
 import (
 	"os"
@@ -10,14 +10,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// openNoBlock opens path for the handle-based type check and always shares
+// OpenNoBlock opens path for the handle-based type check and always shares
 // delete. Go's os.Open grants only FILE_SHARE_READ|FILE_SHARE_WRITE, so an
 // ordinary reader handle makes MoveFileEx (os.Rename) fail with
 // ERROR_ACCESS_DENIED. Share delete is necessary but not sufficient: the writer
 // must also rename with POSIX semantics (rename_windows.go).
 // BACKUP_SEMANTICS is needed so a directory handle opens and the caller's check
 // refuses it instead of open failing with a different error.
-func openNoBlock(path string) (*os.File, error) {
+func OpenNoBlock(path string) (*os.File, error) {
 	return openReadHandle(path, windows.FILE_FLAG_BACKUP_SEMANTICS)
 }
 

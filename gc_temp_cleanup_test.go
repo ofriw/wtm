@@ -6,12 +6,15 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"wtm/internal/fs"
+	"wtm/internal/git"
+	"wtm/internal/testutil"
 )
 
 func addCleanupTemp(t *testing.T, repo, branch string) worktree {
 	t.Helper()
-	path := canonical(filepath.Join(filepath.Dir(repo), branch))
-	gitWorktreeAdd(t, repo, path, branch, "refs/heads/main")
+	path := fs.Canonical(filepath.Join(filepath.Dir(repo), branch))
+	testutil.GitWorktreeAdd(t, repo, path, branch, "refs/heads/main")
 	seedTempRecord(t, path, branch, "1h", tempNow)
 	return discovered(t, repo, path)
 }
@@ -31,7 +34,7 @@ func runFailedTempGC(t *testing.T, repo string, selected []worktree) (gcResult, 
 
 func assertTempRecoveryBranch(t *testing.T, repo string, w worktree, warnings string) {
 	t.Helper()
-	if !refExists(repo, "refs/heads/"+w.Branch) {
+	if !git.RefExists(repo, "refs/heads/"+w.Branch) {
 		t.Fatalf("recovery branch %s was deleted", w.Branch)
 	}
 	for _, text := range []string{"kept local branch " + w.Branch, "fix the cause", "wtm gc --path", "wtm delete"} {
@@ -43,7 +46,7 @@ func assertTempRecoveryBranch(t *testing.T, repo string, w worktree, warnings st
 
 func assertTempCleanupSucceeded(t *testing.T, repo string, w worktree, res gcResult) {
 	t.Helper()
-	if exists(w.Path) || refExists(repo, "refs/heads/"+w.Branch) {
+	if fs.Exists(w.Path) || git.RefExists(repo, "refs/heads/"+w.Branch) {
 		t.Fatalf("successful checkout %s or its branch survived", w.Path)
 	}
 	if len(res.DeletedBranches) != 1 || res.DeletedBranches[0] != w.Branch {
@@ -83,7 +86,7 @@ func assertTempPruneFailure(t *testing.T, repo string, w worktree, res gcResult,
 	if len(res.DeletedBranches) != 0 {
 		t.Fatalf("branch deleted despite deletion failure: %v", res.DeletedBranches)
 	}
-	if !refExists(repo, "refs/heads/"+w.Branch) {
+	if !git.RefExists(repo, "refs/heads/"+w.Branch) {
 		t.Fatalf("recovery branch %s was deleted", w.Branch)
 	}
 	for _, text := range []string{"kept local branch " + w.Branch, "wtm gc --path", "wtm delete"} {
@@ -108,7 +111,7 @@ func TestGCTempRegistryWriteFailureRetainsRecoveryBranch(t *testing.T) {
 	restrictRegistryWrites(t)
 	res, warnings := runFailedTempGC(t, repo, []worktree{w})
 	assertTempRecoveryBranch(t, repo, w, warnings)
-	if exists(path) || len(res.Removed) != 1 || res.Removed[0] != path {
+	if fs.Exists(path) || len(res.Removed) != 1 || res.Removed[0] != path {
 		t.Fatalf("checkout removal was not reported: %+v", res)
 	}
 	if len(res.Failed) != 1 || res.Failed[0].Path != path {
@@ -136,9 +139,9 @@ func testGCTempMixedCleanup(t *testing.T, failure string, failedFirst bool) {
 	seedTempRecord(t, linked, "feat", "1h", tempNow)
 	failed := discovered(t, repo, linked)
 	if failure == "removal" {
-		mustGit(t, repo, "worktree", "lock", linked)
+		testutil.MustGit(t, repo, "worktree", "lock", linked)
 	} else {
-		mustGit(t, origin, "config", "receive.denyDeletes", "true")
+		testutil.MustGit(t, origin, "config", "receive.denyDeletes", "true")
 	}
 	good := addCleanupTemp(t, repo, "tmp/good")
 	selected := []worktree{good, failed}
@@ -157,7 +160,7 @@ func assertMixedTempResult(t *testing.T, repo string, good, failed worktree, fai
 		t.Fatalf("cleanup failures: %+v", res.Failed)
 	}
 	if failure == "removal" {
-		if !exists(failed.Path) {
+		if !fs.Exists(failed.Path) {
 			t.Fatal("failed removal lost checkout")
 		}
 		if _, ok := mustReadTempStore(t)[failed.Path]; !ok {
@@ -173,9 +176,9 @@ func TestGCTempSharedUpstreamFailureRetainsEachBranch(t *testing.T) {
 	repo, linked, origin := gcFixtureWithUpstream(t)
 	seedTempRecord(t, linked, "feat", "1h", tempNow)
 	second := addCleanupTemp(t, repo, "tmp/shared")
-	mustGit(t, repo, "branch", "--set-upstream-to=origin/feat", second.Branch)
+	testutil.MustGit(t, repo, "branch", "--set-upstream-to=origin/feat", second.Branch)
 	selected := []worktree{discovered(t, repo, linked), discovered(t, repo, second.Path)}
-	mustGit(t, origin, "config", "receive.denyDeletes", "true")
+	testutil.MustGit(t, origin, "config", "receive.denyDeletes", "true")
 	res, warnings := runFailedTempGC(t, repo, selected)
 	assertSharedTempFailure(t, repo, selected, res, warnings)
 }
@@ -191,7 +194,7 @@ func assertSharedTempFailure(t *testing.T, repo string, selected []worktree, res
 	for i, w := range selected {
 		assertTempRecoveryBranch(t, repo, w, warnings)
 		assertRemovedTempRecord(t, w.Path)
-		if exists(w.Path) || res.Failed[i].Path != w.Path || !strings.Contains(res.Failed[i].Error, "delete remote origin/feat") {
+		if fs.Exists(w.Path) || res.Failed[i].Path != w.Path || !strings.Contains(res.Failed[i].Error, "delete remote origin/feat") {
 			t.Fatalf("checkout %s did not report shared failure: %+v", w.Path, res)
 		}
 	}
