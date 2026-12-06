@@ -191,14 +191,17 @@ type BranchChoice struct {
 	Exists bool
 }
 
-// branchLookupMode selects the candidate spellings a command accepts. add
-// adopts before normalization so git-valid stored names stay untouched; address
-// mode adds the bare-name tmp/ alias shared by delete and promote.
-type branchLookupMode int
+// BranchLookupMode selects the candidate spellings a command accepts.
+type BranchLookupMode int
 
 const (
-	BranchForAdd branchLookupMode = iota
+	// BranchForAdd resolves a stored branch or falls back to the caller's
+	// normalized create name.
+	BranchForAdd BranchLookupMode = iota
+	// BranchForTempAdd resolves through the tmp/ identity: prefixing happens
+	// before normalization so git-valid stored names stay untouched.
 	BranchForTempAdd
+	// BranchForAddress adds the bare-name tmp/ alias shared by delete and promote.
 	BranchForAddress
 )
 
@@ -206,7 +209,7 @@ const (
 // name. Each candidate tries Git's stored spelling, then one unique case-fold.
 // The first existing candidate wins. A miss returns the mode's fallback name so
 // add can create it and address commands keep their not-found errors.
-func ResolveLocalBranch(refs map[string]bool, raw string, mode branchLookupMode) (BranchChoice, error) {
+func ResolveLocalBranch(refs map[string]bool, raw string, mode BranchLookupMode) (BranchChoice, error) {
 	switch mode {
 	case BranchForTempAdd:
 		return resolveTempBranch(refs, raw)
