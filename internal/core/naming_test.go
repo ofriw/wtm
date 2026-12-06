@@ -1,9 +1,12 @@
 package core
 
 import (
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"wtm/internal/fs"
 	"wtm/internal/git"
 )
 
@@ -25,6 +28,10 @@ func TestNormalizeBranch(t *testing.T) {
 		{"bad@{yesterday}", "", true},
 		{"bad..", "bad", false},
 		{"a{b", "", true},
+		{"feature/", "", true},
+		{"feature//x", "", true},
+		{"feature/a.lock", "", true},
+		{"..", "", true},
 		{strings.Repeat("a", 81), "", true},
 	}
 	for _, c := range cases {
@@ -78,15 +85,18 @@ func TestProjectNameAndDeriveDirName(t *testing.T) {
 }
 
 func TestNestedIn(t *testing.T) {
-	wts := []git.Worktree{{Path: "/repo/main"}, {Path: "/repo/sibling"}}
+	root := t.TempDir()
+	main := fs.Canonical(filepath.Join(root, "main"))
+	sibling := fs.Canonical(filepath.Join(root, "sibling"))
+	wts := []git.Worktree{{Path: main}, {Path: sibling}}
 	for _, c := range []struct {
 		target string
 		want   string
 		ok     bool
 	}{
-		{"/repo/main", "/repo/main", true},
-		{"/repo/main/sub", "/repo/main", true},
-		{"/repo/other", "", false},
+		{main, main, true},
+		{filepath.Join(main, "sub"), main, true},
+		{fs.Canonical(filepath.Join(root, "other")), "", false},
 	} {
 		got, ok := NestedIn(c.target, wts)
 		if ok != c.ok || (ok && got != c.want) {
@@ -108,8 +118,8 @@ func TestResolveLocalBranch(t *testing.T) {
 	if err != nil || !choice.Exists {
 		t.Errorf("matchLocalBranch exact = %+v, %v", choice, err)
 	}
-	if _, err := matchLocalBranch(map[string]bool{"feature/X": true, "feature/x": true}, "FEATURE/X"); err == nil {
-		t.Error("ambiguous case-fold must error")
+	if _, err := matchLocalBranch(map[string]bool{"feature/X": true, "feature/x": true}, "FEATURE/X"); !errors.Is(err, ErrAmbiguousBranch) {
+		t.Errorf("ambiguous case-fold = %v, want %v", err, ErrAmbiguousBranch)
 	}
 	// ResolveLocalBranch create-mode falls back to normalized name.
 	choice, err = ResolveLocalBranch(refs, "feature/new", BranchForAdd)
@@ -127,5 +137,39 @@ func TestResolveLocalBranch(t *testing.T) {
 	}
 	if got := StoredBranchName(refs, "FEATURE/x"); got != "feature/X" {
 		t.Errorf("StoredBranchName = %q", got)
+	}
+	// Temp-add mode resolves through the tmp/ identity.
+	for _, tc := range []struct {
+		raw, want string
+	}{
+		{"x", "tmp/x"},
+		{"TMP/X", "tmp/x"},
+	} {
+		choice, err := ResolveLocalBranch(refs, tc.raw, BranchForTempAdd)
+		if err != nil || choice.Exists || choice.Name != tc.want {
+			t.Errorf("ResolveLocalBranch(%q, temp) = %+v, %v; want %q", tc.raw, choice, err, tc.want)
+		}
+	}
+	// Address mode resolves bare-name and tmp/ aliases against stored branches.
+	addressRefs := map[string]bool{"Feature/under_score": true, "review-x": true, "tmp/keep": true}
+	for _, tc := range []struct {
+		raw, want string
+		exists    bool
+	}{
+		{"feature/under_score", "Feature/under_score", true},
+		{"Review X", "review-x", true},
+		{"keep", "tmp/keep", true},
+		{"missing", "missing", false},
+	} {
+		choice, err := ResolveLocalBranch(addressRefs, tc.raw, BranchForAddress)
+		if err != nil || choice.Exists != tc.exists || choice.Name != tc.want {
+			t.Errorf("ResolveLocalBranch(%q, address) = %+v, %v; want %q exists=%v", tc.raw, choice, err, tc.want, tc.exists)
+		}
+	}
+	if _, err := ResolveLocalBranch(nil, "", BranchForAdd); err == nil {
+		t.Error("empty branch must be rejected")
+	}
+	if _, err := ResolveLocalBranch(nil, "feature/@{x}", BranchForAdd); err == nil {
+		t.Error("invalid ref must be rejected")
 	}
 }
