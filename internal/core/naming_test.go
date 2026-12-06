@@ -59,6 +59,12 @@ func TestTempBranch(t *testing.T) {
 	if got, err := TempBranch("tmp/feature/x"); err != nil || got != "tmp/feature/x" {
 		t.Errorf("TempBranch(tmp/feature/x) = %q, %v; want unchanged", got, err)
 	}
+	if got, err := TempBranch("Tmp/X"); err != nil || got != "tmp/x" {
+		t.Errorf("TempBranch(Tmp/X) = %q, %v; want tmp/x", got, err)
+	}
+	if got, err := TempBranch("tmp/tmp/x"); err != nil || got != "tmp/tmp/x" {
+		t.Errorf("TempBranch(tmp/tmp/x) = %q, %v; want unchanged", got, err)
+	}
 }
 
 func TestSlugify(t *testing.T) {
@@ -107,8 +113,9 @@ func TestNestedIn(t *testing.T) {
 
 func TestResolveLocalBranch(t *testing.T) {
 	refs := map[string]bool{
-		"feature/X": true,
-		"main":      true,
+		"feature/X":   true,
+		"Feature/C++": true,
+		"main":        true,
 	}
 	choice, err := matchLocalBranch(refs, "feature/x")
 	if err != nil || !choice.Exists || choice.Name != "feature/X" {
@@ -121,6 +128,11 @@ func TestResolveLocalBranch(t *testing.T) {
 	if _, err := matchLocalBranch(map[string]bool{"feature/X": true, "feature/x": true}, "FEATURE/X"); !errors.Is(err, ErrAmbiguousBranch) {
 		t.Errorf("ambiguous case-fold = %v, want %v", err, ErrAmbiguousBranch)
 	}
+	// Exact spelling must beat ambiguity: a stored variant wins without error.
+	choice, err = matchLocalBranch(map[string]bool{"Feature/X": true, "feature/x": true}, "Feature/X")
+	if err != nil || !choice.Exists || choice.Name != "Feature/X" {
+		t.Errorf("matchLocalBranch exact beats ambiguity = %+v, %v", choice, err)
+	}
 	// ResolveLocalBranch create-mode falls back to normalized name.
 	choice, err = ResolveLocalBranch(refs, "feature/new", BranchForAdd)
 	if err != nil || choice.Exists || choice.Name != "feature/new" {
@@ -129,6 +141,10 @@ func TestResolveLocalBranch(t *testing.T) {
 	choice, err = ResolveLocalBranch(refs, "feature/X", BranchForAdd)
 	if err != nil || !choice.Exists {
 		t.Errorf("ResolveLocalBranch attach = %+v, %v", choice, err)
+	}
+	choice, err = ResolveLocalBranch(refs, "feature/c++", BranchForAdd)
+	if err != nil || !choice.Exists || choice.Name != "Feature/C++" {
+		t.Errorf("ResolveLocalBranch attach C++ = %+v, %v; want Feature/C++", choice, err)
 	}
 	// Address mode adds bare and tmp/ spellings.
 	cands := addressCandidates("feature/X")
