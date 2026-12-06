@@ -13,9 +13,14 @@ const (
 	// CauseCacheWrite: a record omitted the 5m/1h cache-write split.
 	CauseCacheWrite EstimateCause = 1 << iota
 	// CauseSubscriptionOverage: a covered $0 may still bill overage. Only
+	// EstimatedZero may set it; the guard fails the build on any other writer.
 	CauseSubscriptionOverage
 )
 
+// Money accumulates a cost while keeping "unknown" sticky: a total is unknown
+// when any contributor has no price. A cause is also sticky: a total is
+// estimated when any contributor rests on an assumption. A real zero stays a
+// known, exact zero.
 type Money struct {
 	Amount  float64
 	Unknown bool
@@ -23,11 +28,16 @@ type Money struct {
 	Any     bool
 }
 
+// AddKnown records an exact contribution: a price the harness reported or the
+// catalog listed.
 func (m *Money) AddKnown(v float64) {
 	m.Any = true
 	m.Amount += v
 }
 
+// AddEstimated records a contribution derived from a documented assumption
+// rather than a reported price (see estimateCacheWriteLifetime and
+// estimateSubscriptionOverage).
 func (m *Money) AddEstimated(v float64, cause EstimateCause) {
 	m.Any = true
 	m.Amount += v
@@ -39,6 +49,7 @@ func (m *Money) AddUnknown() {
 	m.Unknown = true
 }
 
+// Add folds another accumulator in; an empty source is a no-op.
 func (m *Money) Add(o Money) {
 	if !o.Any {
 		return
@@ -52,22 +63,36 @@ func (m *Money) Add(o Money) {
 	m.Amount += o.Amount
 }
 
+// HasCause reports one documented assumption among the total's causes.
 func (m Money) HasCause(c EstimateCause) bool { return m.Causes&c != 0 }
 
+// KnownZero is a priced $0.00: the marginal cost of a proven subscription turn,
+// distinct from an absent or unknown total.
 func KnownZero() Money { return Money{Any: true} }
 
+// EstimatedZero is a priced $0.00 that rests on an assumption: a proven
+// subscription that may bill overage at list price once its allowance is used
+// up. The marginal cost inside the allowance is $0; the estimate flag carries
+// that caveat, and the list price is shown beside it.
 func EstimatedZero() Money {
 	var m Money
 	m.AddEstimated(0, CauseSubscriptionOverage)
 	return m
 }
 
+// CostPair holds the two prices of one accumulator. List is the pay-as-you-go
+// value; Billed is what the credentials actually charge. Subscription marks a
+// total where at least one event was proven subscription-billed, so the display
+// can show both. An unproven row keeps billed == list and renders exactly as
+// before, so the fallback never changes output.
 type CostPair struct {
 	List         Money
 	Billed       Money
 	Subscription bool
 }
 
+// Add folds another pair in. subscription is sticky: one covered event marks
+// the total, so the list price stays visible beside the discounted billed value.
 func (p *CostPair) Add(o CostPair) {
 	p.List.Add(o.List)
 	p.Billed.Add(o.Billed)
@@ -79,8 +104,13 @@ func (p *CostPair) AddUnknown() {
 	p.Billed.AddUnknown()
 }
 
+// Known reports a priced billed total (a real zero included).
 func (p CostPair) Known() bool { return p.Billed.Known() }
 
+// RoundCost kills float summation noise so JSON output is stable; 1e-6 is well
+// below a cent and above the error of summing real token prices. Above the int64
+// fixed-point range (|v| > MaxInt64/1e6) the int64 conversion would wrap to a
+// wrong exact figure, so the exact float is kept instead.
 func RoundCost(v float64) float64 {
 	const scale = 1e6
 	if v >= math.MaxInt64/scale || v <= -math.MaxInt64/scale {
@@ -89,8 +119,13 @@ func RoundCost(v float64) float64 {
 	return float64(int64(v*scale+0.5)) / scale
 }
 
+// RoundRate gives a 0..1 share the same 1e-6 trim as a price, so a ratio in the
+// machine contract is as byte-stable as a cost.
 func RoundRate(v float64) float64 { return RoundCost(v) }
 
+// Tier names one accumulator and JSON token class. The order is the index into
+// TokenTiers and the JSON key order; the table's display order is separate (see
+// status_detail.go detailTokenMeta).
 type Tier int
 
 const (
@@ -101,6 +136,9 @@ const (
 	NumTiers
 )
 
+// TokenTiers is a model's per-tier price breakdown, indexed by tier. Each tier
+// keeps the billed/list pair, so the subscription invariant holds per tier
+// exactly as it does for the total.
 type TokenTiers [NumTiers]CostPair
 
 func (t *TokenTiers) Add(o TokenTiers) {
@@ -109,6 +147,8 @@ func (t *TokenTiers) Add(o TokenTiers) {
 	}
 }
 
+// Totals sums the tier list prices; the caller adds the web search price and
+// the resolved baseline to reach the event total.
 func (t TokenTiers) Totals() Money {
 	var m Money
 	for i := range t {
@@ -127,6 +167,11 @@ func (t *TokenTiers) TaintCorrupt(mask TierMask) {
 	}
 }
 
+// PromptTokens are the priced prompt classes shared by every harness. Pi keeps
+// one cache-write class (filled into CacheWrite5m); Claude keeps the 5-minute
+// and 1-hour writes apart. UnclassifiedCacheWrite is Claude's flat
+// cache_creation count when the record omits the lifetime breakdown. Corrupt
+// marks rejected counts: zeroed, but the tier still reads unknown.
 type PromptTokens struct {
 	Input                  int64
 	Output                 int64
@@ -142,16 +187,22 @@ type PromptTokens struct {
 	Conflicts TierMask
 }
 
+// TierMask marks corrupt classes; the three write classes share TierCacheWrite,
+// because the display collapses them into one cell.
 type TierMask uint8
 
 func (m TierMask) Has(id Tier) bool { return m&(1<<id) != 0 }
 
 func (m TierMask) With(id Tier) TierMask { return m | 1<<id }
 
+// CorruptPrompt reports a rejected input, cache-read or cache-write count, which
+// invalidates every derived miss and hit-rate value.
 func (t PromptTokens) CorruptPrompt() bool {
 	return t.Corrupt.Has(TierInput) || t.Corrupt.Has(TierCacheRead) || t.Corrupt.Has(TierCacheWrite)
 }
 
+// Total is the sum of every token class, for dedupe scoring and the empty-tier
+// test. It is not the prompt size; Context is.
 func (t PromptTokens) Total() int64 {
 	return t.Input + t.Output + t.CacheRead + t.CacheWrite5m + t.CacheWrite1h + t.UnclassifiedCacheWrite
 }
@@ -160,12 +211,23 @@ func (t PromptTokens) Total() int64 {
 // sanitization zeroes the figure, but zero tokens is not the same as no record.
 func (t PromptTokens) HasUsageEvidence() bool { return t.Total() > 0 || t.Corrupt != 0 }
 
+// Context is the request's input size (every prompt token: fresh, written and
+// cached), used for the long-context rate and as the hit-rate denominator.
 func (t PromptTokens) Context() int64 {
 	return t.Input + t.CacheRead + t.CacheWrite5m + t.CacheWrite1h + t.UnclassifiedCacheWrite
 }
 
+// Miss is the prompt tokens not served from cache: fresh input plus every cache
+// write (the tokens a build spends). It is Context minus the cache reads, so
+// the miss subtotal and the hit-rate denominator share one value.
 func (t PromptTokens) Miss() int64 { return t.Context() - t.CacheRead }
 
+// HitRate is the cache-read share of the prompt tokens, and ok=false when the
+// ratio is undefined. A cache read always follows a build (uncached input or a
+// cache write), so reads with no recorded miss mean the build predates the
+// recorded window: the share would read a false 100% and is refused here, as is
+// a model that recorded no prompt tokens at all. The share is also capped at
+// MaxHitRate, so the 1e-6 machine rounding cannot lift a near-1 value to 1.0.
 func (t PromptTokens) HitRate() (float64, bool) {
 	if t.CorruptPrompt() || t.Miss() <= 0 {
 		return 0, false
@@ -173,12 +235,22 @@ func (t PromptTokens) HitRate() (float64, bool) {
 	return min(float64(t.CacheRead)/float64(t.Context()), MaxHitRate), true
 }
 
+// MaxHitRate is the highest share any model may report: no window is ever fully
+// cache-served (a read always follows a build), and the cap stops the machine
+// rounding in cacheJSON from emitting a false 1.0.
 const MaxHitRate = 0.999
 
+// RatiosDefined reports whether the summary's input:output ratios exist: both
+// sides must have recorded tokens, since a ratio without a denominator (no
+// output) or a numerator (no prompt tokens) is undefined, as is a corrupt class.
 func (t PromptTokens) RatiosDefined() bool {
 	return t.Corrupt == 0 && t.Context() > 0 && t.Output > 0
 }
 
+// OutputRatio is one input:output share for the worktree summary: n divided by
+// the recorded output, ok=false when no output was recorded. Every summary
+// ratio divides by the same output, so the three read as comparable addends
+// (total = cached + uncached); a zero denominator is refused, never an infinity.
 func (t PromptTokens) OutputRatio(n int64) (float64, bool) {
 	if t.Output <= 0 {
 		return 0, false
@@ -186,6 +258,9 @@ func (t PromptTokens) OutputRatio(n int64) (float64, bool) {
 	return float64(n) / float64(t.Output), true
 }
 
+// Tier returns the token count in one displayed tier. The cache-write classes
+// (5m, 1h, unclassified) collapse into the single displayed write tier; the
+// split stays internal so the rate catalog can price it exactly.
 func (t PromptTokens) Tier(id Tier) int64 {
 	switch id {
 	case TierInput:
@@ -200,6 +275,8 @@ func (t PromptTokens) Tier(id Tier) int64 {
 	return 0
 }
 
+// satAdd adds with saturation: fold sums must never wrap int64 and flip
+// evidence to absent.
 func satAdd(a, b int64) int64 {
 	if a > math.MaxInt64-b {
 		return math.MaxInt64
@@ -207,6 +284,7 @@ func satAdd(a, b int64) int64 {
 	return a + b
 }
 
+// Plus folds another count field by field; corruption is sticky across folds.
 func (t PromptTokens) Plus(o PromptTokens) PromptTokens {
 	return PromptTokens{
 		Input: satAdd(t.Input, o.Input), Output: satAdd(t.Output, o.Output),
@@ -218,8 +296,11 @@ func (t PromptTokens) Plus(o PromptTokens) PromptTokens {
 	}
 }
 
+// Span is one half-open activity interval.
 type Span struct{ Start, End time.Time }
 
+// MergeSpans sorts and unions overlapping or touching spans. It clones its
+// input, so callers may pass a slice they still own.
 func MergeSpans(spans []Span) []Span {
 	if len(spans) == 0 {
 		return nil
