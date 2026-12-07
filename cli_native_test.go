@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,6 +115,57 @@ func TestNativeExitCodes(t *testing.T) {
 			t.Fatalf("config with invalid TTL rc = %d, want 1", rc)
 		}
 	})
+}
+
+// TestCLIAmbiguousBranchExitCode2 pins the exit-code-2 contract through real
+// dispatch: every command that resolves a branch must surface an ambiguous
+// case-fold as a usage error, not a generic failure.
+func TestCLIAmbiguousBranchExitCode2(t *testing.T) {
+	sandbox(t)
+	repo := nativeRepo(t)
+	seedCaseVariantRefs(t, repo)
+
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"add", []string{"add", "FEATURE/X"}},
+		{"delete", []string{"delete", "FEATURE/X"}},
+		{"promote", []string{"promote", "FEATURE/X"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, errOut, rc := runWTM(t, repo, nil, tc.args...)
+			if rc != 2 {
+				t.Fatalf("wtm %v rc = %d, want 2 (stderr %q)", tc.args, rc, errOut)
+			}
+			if !strings.Contains(errOut, "matches multiple local branches by case") {
+				t.Fatalf("wtm %v stderr = %q, want ambiguity diagnostic", tc.args, errOut)
+			}
+		})
+	}
+}
+
+// seedCaseVariantRefs creates Feature/X and feature/x as local refs. Loose
+// refs collide on case-insensitive filesystems (one silently replaces the
+// other), so the refs are appended to packed-refs where case variants coexist.
+func seedCaseVariantRefs(t *testing.T, repo string) {
+	t.Helper()
+	testutil.MustGit(t, repo, "pack-refs", "--all")
+	sha := testutil.MustGit(t, repo, "rev-parse", "HEAD")
+	f, err := os.OpenFile(filepath.Join(repo, ".git", "packed-refs"), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, branch := range []string{"Feature/X", "feature/x"} {
+		if _, err := fmt.Fprintf(f, "%s refs/heads/%s\n", sha, branch); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestNativeStatusJSON(t *testing.T) {
