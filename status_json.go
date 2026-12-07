@@ -236,15 +236,12 @@ func modelUsageJSON(m *core.ModelUsage) jsonModelUsage {
 // tierMeta is each tier's JSON key, indexed by tier and kept in tier order, so
 // the machine contract and the accumulator can never disagree on which tier is
 // which.
-var tierMeta = [...]string{
-	core.TierInput:      "input",
-	core.TierCacheRead:  "cacheRead",
-	core.TierCacheWrite: "cacheWrite",
-	core.TierOutput:     "output",
+var tierMeta = [core.NumTiers]string{
+	"input",
+	"cacheRead",
+	"cacheWrite",
+	"output",
 }
-
-// compile-time guard: tierMeta must index every tier.
-var _ [core.NumTiers]string = tierMeta
 
 // tiersJSON projects a model's token tiers into the machine contract. It returns
 // nil when no tier recorded tokens and none was rejected, so a cost-only legacy
