@@ -44,6 +44,7 @@ func (m *Money) AddEstimated(v float64, cause EstimateCause) {
 	m.Causes |= cause
 }
 
+// AddUnknown records an unpriced contribution and taints the total unknown.
 func (m *Money) AddUnknown() {
 	m.Any = true
 	m.Unknown = true
@@ -102,6 +103,7 @@ func (p *CostPair) Add(o CostPair) {
 	p.Subscription = p.Subscription || o.Subscription
 }
 
+// AddUnknown taints both sides of the pair unknown.
 func (p *CostPair) AddUnknown() {
 	p.List.AddUnknown()
 	p.Billed.AddUnknown()
@@ -144,6 +146,7 @@ const (
 // exactly as it does for the total.
 type TokenTiers [NumTiers]CostPair
 
+// Add folds another tier table in, pair by pair.
 func (t *TokenTiers) Add(o TokenTiers) {
 	for i := range t {
 		t[i].Add(o[i])
@@ -194,8 +197,10 @@ type PromptTokens struct {
 // because the display collapses them into one cell.
 type TierMask uint8
 
+// Has reports whether the mask marks id.
 func (m TierMask) Has(id Tier) bool { return m&(1<<id) != 0 }
 
+// With returns the mask expanded to include id.
 func (m TierMask) With(id Tier) TierMask { return m | 1<<id }
 
 // CorruptPrompt reports a rejected input, cache-read or cache-write count, which
@@ -349,8 +354,10 @@ type ModelUsage struct {
 	Partial bool // lost records may have carried this model's tokens or time
 }
 
+// Active is the merged union duration of this model's spans.
 func (m *ModelUsage) Active() time.Duration { return UnionDuration(m.Spans) }
 
+// TokensKnown reports any recorded token use, including rejected counts.
 func (m *ModelUsage) TokensKnown() bool { return m.Tokens.HasUsageEvidence() }
 
 // HarnessUsage is one harness's totals for a worktree.
@@ -361,6 +368,7 @@ type HarnessUsage struct {
 	Partial bool // an unreadable session or dropped record may belong here
 }
 
+// Active is the merged union duration of this harness's spans.
 func (h *HarnessUsage) Active() time.Duration { return UnionDuration(h.Spans) }
 
 // WorktreeUsage is every harness's totals for one worktree. A worktree with no
@@ -371,8 +379,10 @@ type WorktreeUsage struct {
 	Partial   bool
 }
 
+// HasEvents reports any harness entry for the worktree.
 func (u *WorktreeUsage) HasEvents() bool { return len(u.Harnesses) > 0 }
 
+// Cost sums every harness's billed/list pair; a partial total taints the sum unknown.
 func (u *WorktreeUsage) Cost() CostPair {
 	var p CostPair
 	for _, h := range u.Harnesses {
@@ -386,6 +396,7 @@ func (u *WorktreeUsage) Cost() CostPair {
 	return p
 }
 
+// Active is the merged union duration across every harness.
 func (u *WorktreeUsage) Active() time.Duration {
 	var spans []Span
 	for _, h := range u.Harnesses {
@@ -426,6 +437,7 @@ func (m *ModelUsage) Absorb(o *ModelUsage) {
 	m.Partial = m.Partial || o.Partial
 }
 
+// MinTime returns the earlier of two times.
 func MinTime(a, b time.Time) time.Time {
 	if b.Before(a) {
 		return b
@@ -433,6 +445,7 @@ func MinTime(a, b time.Time) time.Time {
 	return a
 }
 
+// MaxTime returns the later of two times.
 func MaxTime(a, b time.Time) time.Time {
 	if b.After(a) {
 		return b

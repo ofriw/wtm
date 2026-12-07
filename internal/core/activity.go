@@ -54,6 +54,7 @@ func NewestKnownSession(unknown []UnverifiedSession) time.Time {
 	return newest
 }
 
+// UpdateNewest folds path's modification time into target.
 func UpdateNewest(target *time.Time, path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
