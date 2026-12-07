@@ -198,8 +198,9 @@ const (
 	// BranchForAdd resolves a stored branch or falls back to the caller's
 	// normalized create name.
 	BranchForAdd BranchLookupMode = iota
-	// BranchForTempAdd resolves through the tmp/ identity: prefixing happens
-	// before normalization so git-valid stored names stay untouched.
+	// BranchForTempAdd resolves through the tmp/ identity: the request is
+	// normalized, tmp/ is prefixed when missing, and the resulting name is
+	// looked up against stored branches.
 	BranchForTempAdd
 	// BranchForAddress adds the bare-name tmp/ alias shared by delete and promote.
 	BranchForAddress
