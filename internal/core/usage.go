@@ -85,6 +85,9 @@ func EstimatedZero() Money {
 // total where at least one event was proven subscription-billed, so the display
 // can show both. An unproven row keeps billed == list and renders exactly as
 // before, so the fallback never changes output.
+// LIMIT: money's zero value is comparable (every field is a scalar, including
+// the causes bit set). sortModels compares only known-ness and amount, so a
+// future non-comparable field cannot break that test.
 type CostPair struct {
 	List         Money
 	Billed       Money
@@ -414,6 +417,7 @@ func (h *HarnessUsage) Model(name string) *ModelUsage {
 	return m
 }
 
+// Absorb folds a per-session model accumulator into the worktree-wide one.
 func (m *ModelUsage) Absorb(o *ModelUsage) {
 	m.Spans = append(m.Spans, o.Spans...)
 	m.Cost.Add(o.Cost)
@@ -436,6 +440,9 @@ func MaxTime(a, b time.Time) time.Time {
 	return a
 }
 
+// MergedModels folds every harness's models into one accumulator per name,
+// summing cost, tokens, and spans. The detail block lists models, not
+// harnesses, so a name shared by two harnesses reads as a single row.
 func (u *WorktreeUsage) MergedModels() map[string]*ModelUsage {
 	out := make(map[string]*ModelUsage, len(u.Harnesses))
 	for _, h := range u.Harnesses {
@@ -451,6 +458,8 @@ func (u *WorktreeUsage) MergedModels() map[string]*ModelUsage {
 	return out
 }
 
+// Tokens sums every model's folded token counts across harnesses: the
+// worktree-level total the summary ratios divide.
 func (u *WorktreeUsage) Tokens() PromptTokens {
 	var t PromptTokens
 	for _, h := range u.Harnesses {
@@ -461,6 +470,8 @@ func (u *WorktreeUsage) Tokens() PromptTokens {
 	return t
 }
 
+// SortedModelNames returns the merged models ordered most expensive first,
+// then unknown costs, then by name.
 func (u *WorktreeUsage) SortedModelNames(models map[string]*ModelUsage) []string {
 	names := make([]string, 0, len(models))
 	for name := range models {
@@ -483,4 +494,5 @@ func sortModels(names []string, cost func(string) CostPair) {
 	})
 }
 
+// Known reports a priced total (a real zero included).
 func (m Money) Known() bool { return m.Any && !m.Unknown }
