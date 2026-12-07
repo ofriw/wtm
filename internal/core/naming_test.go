@@ -30,9 +30,10 @@ func TestNormalizeBranch(t *testing.T) {
 		{"a{b", "", true},
 		{"feature/", "", true},
 		{"feature//x", "", true},
+		{"feature/@scope/auth", "feature/@scope/auth", false},
 		{"feature/a.lock", "", true},
 		{"..", "", true},
-		{strings.Repeat("a", 81), "", true},
+		{strings.Repeat("a", maxBranchLen+1), "", true},
 	}
 	for _, c := range cases {
 		got, err := normalizeBranch(c.raw)
