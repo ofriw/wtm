@@ -42,10 +42,12 @@ func costReasons(p core.CostPair) estimateReasons {
 	return estimateReasons{cache: needsCacheLegend(p), overage: needsOverageLegend(p)}
 }
 
+// merge unions two reason sets, so table, summary and model rows accumulate.
 func (r estimateReasons) merge(o estimateReasons) estimateReasons {
 	return estimateReasons{cache: r.cache || o.cache, overage: r.overage || o.overage}
 }
 
+// any reports whether any legend line is needed.
 func (r estimateReasons) any() bool { return r.cache || r.overage }
 
 // tokenCosts is a harness-reported per-class price (Pi). A nil field means the
@@ -289,6 +291,7 @@ type usageEvent struct {
 	webSearch int64
 }
 
+// endAt is the event's trailing instant: its span end when set, else its point.
 func (e usageEvent) endAt() time.Time {
 	if e.end.After(e.at) {
 		return e.end
