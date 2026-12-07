@@ -1215,3 +1215,14 @@ func TestAddTempFailedSeedLeavesNoRecord(t *testing.T) {
 		t.Fatalf("failed seed must not record a temp for %s", target)
 	}
 }
+
+// TestResolveLocalBranchAmbiguousIsUsage pins the exit-code-2 contract: an
+// ambiguous request returns the typed error that maps to a usage error, so the
+// CLI exits 2. Core asserts the typed error; root asserts the usage mapping.
+func TestResolveLocalBranchAmbiguousIsUsage(t *testing.T) {
+	refs := map[string]bool{"Feature/X": true, "feature/x": true}
+	_, err := core.ResolveLocalBranch(refs, "FEATURE/X", core.BranchForAdd)
+	if !errors.Is(err, core.ErrAmbiguousBranch) || !isUsage(err) {
+		t.Fatalf("ambiguous resolve = %v, want ErrAmbiguousBranch that isUsage", err)
+	}
+}
