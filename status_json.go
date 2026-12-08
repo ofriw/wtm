@@ -233,16 +233,6 @@ func modelUsageJSON(m *core.ModelUsage) jsonModelUsage {
 	return mu
 }
 
-// tierMeta is each tier's JSON key, indexed by tier and kept in tier order, so
-// the machine contract and the accumulator can never disagree on which tier is
-// which.
-var tierMeta = [core.NumTiers]string{
-	"input",
-	"cacheRead",
-	"cacheWrite",
-	"output",
-}
-
 // tiersJSON projects a model's token tiers into the machine contract. It returns
 // nil when no tier recorded tokens and none was rejected, so a cost-only legacy
 // record omits the breakdown. A rejected tier emits null, not an omission that
@@ -262,7 +252,7 @@ func tiersJSON(tokens core.PromptTokens, tiers core.TokenTiers) map[string]jsonT
 			tu.ListCost = lc
 			tu.ListCostEst = moneyIsEstimated(tiers[t].List)
 		}
-		out[tierMeta[t]] = tu
+		out[core.TierJSONKeys[t]] = tu
 	}
 	return out
 }

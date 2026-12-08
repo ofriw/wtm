@@ -620,7 +620,7 @@ func TestPiTierBreakdownFolds(t *testing.T) {
 		cell string
 	}{{core.TierInput, "$0.10"}, {core.TierCacheRead, "$0.04"}, {core.TierCacheWrite, "$0.01"}, {core.TierOutput, "$0.15"}} {
 		if got := costPairCell(m.Tiers[tc.tier]); got != tc.cell {
-			t.Errorf("%s tier cell = %q, want %q", tierMeta[tc.tier], got, tc.cell)
+			t.Errorf("%s tier cell = %q, want %q", core.TierJSONKeys[tc.tier], got, tc.cell)
 		}
 	}
 	if got := m.Tokens.Tier(core.TierCacheWrite); got != 100 {

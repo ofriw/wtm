@@ -131,7 +131,7 @@ func RoundCost(v float64) float64 {
 func RoundRate(v float64) float64 { return RoundCost(v) }
 
 // Tier names one accumulator and JSON token class. The order is the index into
-// TokenTiers and the JSON key order; the table's display order is separate (see
+// TokenTiers and TierJSONKeys; the table's display order is separate (see
 // status_detail.go detailTokenMeta).
 type Tier int
 
@@ -142,6 +142,16 @@ const (
 	TierOutput
 	NumTiers
 )
+
+// TierJSONKeys names each tier's machine-contract JSON key, indexed by tier. The
+// key order is the tier order, so the contract and the accumulator can never
+// disagree on which tier is which.
+var TierJSONKeys = [NumTiers]string{
+	"input",
+	"cacheRead",
+	"cacheWrite",
+	"output",
+}
 
 // TokenTiers is a model's per-tier price breakdown, indexed by tier. Each tier
 // keeps the billed/list pair, so the subscription invariant holds per tier

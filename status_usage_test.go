@@ -1143,7 +1143,7 @@ func TestStatusJSONCacheKeysConsumer(t *testing.T) {
 	models := raw[0]["usage"].(map[string]any)["pi"].(map[string]any)["models"].(map[string]any)
 	// Tier keys are the SSOT names, so a rename moves both sides together.
 	wantTiers := map[string]bool{}
-	for _, k := range tierMeta {
+	for _, k := range core.TierJSONKeys {
 		wantTiers[k] = true
 	}
 	with := models["withtokens"].(map[string]any)
@@ -1152,7 +1152,7 @@ func TestStatusJSONCacheKeysConsumer(t *testing.T) {
 	} else {
 		for k := range tiers {
 			if !wantTiers[k] {
-				t.Errorf("tiers key %q not in tierMeta", k)
+				t.Errorf("tiers key %q not in core.TierJSONKeys", k)
 			}
 		}
 		for k := range wantTiers {
