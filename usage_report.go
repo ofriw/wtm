@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 )
@@ -25,9 +26,9 @@ import (
 // the report path can parse every session before it folds any.
 type parsedSession struct {
 	harness  string
-	events   []usageEvent
-	activity []activityEvent
-	price    func(usageEvent) pricedEvent
+	events   []agent.UsageEvent
+	activity []agent.ActivityEvent
+	price    func(agent.UsageEvent) pricedEvent
 	proof    coveredProof // per-event subscription proof for the dedupe election
 }
 
@@ -255,7 +256,11 @@ func parseWorktreeSessions(refs []sessionRef, cat catalog, proofs *proofCache, b
 
 func parseWorktreeSession(ref sessionRef, cat catalog, proofs *proofCache, loss *usageLoss, budget *usageBudget) (parsedSession, bool) {
 	a, ok := agentByName(ref.harness)
-	if !ok || a.parseUsage == nil {
+	if !ok {
+		return parsedSession{}, false
+	}
+	if a.ParseUsage == nil {
+		loss.fail(ref.harness, fmt.Errorf("usage parser not wired for %s", ref.harness))
 		return parsedSession{}, false
 	}
 	parsed, ok := readSession(a, ref, loss, budget)
@@ -264,10 +269,10 @@ func parseWorktreeSession(ref sessionRef, cat catalog, proofs *proofCache, loss 
 	}
 	warn := proofs.sink()
 	// Sanitize before dedupe: a corrupt count must never win a slot or feed the fold.
-	sanitizeEvents(parsed.events, warn)
+	sanitizeEvents(parsed.Events, warn)
 	subs := sessionSubscriptions(ref, proofs)
 	price := usagePricer(a, cat, subs, warn)
-	return parsedSession{harness: ref.harness, events: parsed.events, activity: parsed.activity, price: price, proof: sessionProof(ref, subs)}, true
+	return parsedSession{harness: ref.harness, events: parsed.Events, activity: parsed.Activity, price: price, proof: sessionProof(ref, subs)}, true
 }
 
 // readSession reads one session file and records any loss: a whole-session open
@@ -275,28 +280,28 @@ func parseWorktreeSession(ref sessionRef, cat catalog, proofs *proofCache, loss 
 // tainted after the fold joins every session); a cut final record is a
 // record-level loss that keeps the completed records and taints only the tail.
 // Dropped records are the parse's own disclosure count.
-func readSession(a agent, ref sessionRef, loss *usageLoss, budget *usageBudget) (sessionParse, bool) {
+func readSession(a agent.Agent, ref sessionRef, loss *usageLoss, budget *usageBudget) (agent.SessionParse, bool) {
 	if !budgetAllows(budget, ref.path) {
 		loss.fail(ref.harness, errBudgetSkipped)
-		return sessionParse{}, false
+		return agent.SessionParse{}, false
 	}
 	parsed, err := readUsage(a, ref.path)
 	if err != nil {
 		if errors.Is(err, io.ErrUnexpectedEOF) {
-			loss.recordTailLoss(ref.harness, parsed.dropped, parsed.unsupported, err)
+			loss.recordTailLoss(ref.harness, parsed.Dropped, parsed.Unsupported, err)
 			return parsed, true
 		}
 		loss.fail(ref.harness, err)
-		return sessionParse{}, false
+		return agent.SessionParse{}, false
 	}
-	loss.recordDropped(ref.harness, parsed.dropped, parsed.unsupported)
+	loss.recordDropped(ref.harness, parsed.Dropped, parsed.Unsupported)
 	return parsed, true
 }
 
 // sessionSubscriptions resolves the proof for one session's harness: Claude
 // refines the base proof per worktree repo; Pi uses the base grant.
 func sessionSubscriptions(ref sessionRef, proofs *proofCache) subscriptions {
-	if ref.harness == claudeAgent.name {
+	if ref.harness == agent.ClaudeAgent.Name {
 		return proofs.forRef(ref)
 	}
 	return proofs.base
@@ -306,8 +311,8 @@ func sessionSubscriptions(ref sessionRef, proofs *proofCache) subscriptions {
 // event's own provider and timestamp, so transcript placement cannot decide
 // whether a subscription proves a charge.
 func sessionProof(ref sessionRef, subs subscriptions) coveredProof {
-	return func(e usageEvent) bool {
-		return subs.coverage(ref.harness, e.provider, e.at) != coverageNone
+	return func(e agent.UsageEvent) bool {
+		return subs.coverage(ref.harness, e.Provider, e.At) != coverageNone
 	}
 }
 
@@ -325,7 +330,7 @@ func sessionProof(ref sessionRef, subs subscriptions) coveredProof {
 // disclosed before the duplicate election picks the winning copy unchanged; the
 // winner itself still warns at pricing with the same text, which the per-run
 // dedupe collapses to one line.
-func sanitizeEvents(events []usageEvent, warn warnSink) {
+func sanitizeEvents(events []agent.UsageEvent, warn warnSink) {
 	modelWarned := false
 	tierWarned := false
 	costWarned := map[string]bool{}
@@ -340,31 +345,31 @@ func sanitizeEvents(events []usageEvent, warn warnSink) {
 
 // sanitizeEventModel replaces a corrupt model name with the established
 // "unknown" fallback label, warning once per run before any warning names it.
-func sanitizeEventModel(e *usageEvent, modelWarned bool, warn warnSink) bool {
-	if e.model != unreadableText {
+func sanitizeEventModel(e *agent.UsageEvent, modelWarned bool, warn warnSink) bool {
+	if e.Model != unreadableText {
 		return modelWarned
 	}
 	if !modelWarned {
 		doWarnSink(warn, fmt.Errorf("model figure unreadable; reported as unknown"))
 		modelWarned = true
 	}
-	e.model = unknownValue
+	e.Model = unknownValue
 	return modelWarned
 }
 
 // sanitizeEventTokens rejects corrupt token counts and discloses a corrupt
 // web-search count even when no catalog can price the event.
-func sanitizeEventTokens(e *usageEvent, warn warnSink) {
-	e.tokens = sanitizeTokens(e.tokens, e.model, warn)
-	if cause := invalidCount(e.webSearch); cause != "" {
-		doWarnSink(warn, countCauseError(e.model, "webSearch", cause))
+func sanitizeEventTokens(e *agent.UsageEvent, warn warnSink) {
+	e.Tokens = sanitizeTokens(e.Tokens, e.Model, warn)
+	if cause := invalidCount(e.WebSearch); cause != "" {
+		doWarnSink(warn, countCauseError(e.Model, "webSearch", cause))
 	}
 }
 
 // sanitizeEventTier names a corrupt service_tier once per run; it stays
 // unknown because ratesFor has no match for it.
-func sanitizeEventTier(e *usageEvent, tierWarned bool, warn warnSink) bool {
-	if e.tier == unreadableText && !tierWarned {
+func sanitizeEventTier(e *agent.UsageEvent, tierWarned bool, warn warnSink) bool {
+	if e.Tier == unreadableText && !tierWarned {
 		doWarnSink(warn, fmt.Errorf("service_tier figure unreadable; tier stays unknown"))
 		tierWarned = true
 	}
@@ -373,18 +378,18 @@ func sanitizeEventTier(e *usageEvent, tierWarned bool, warn warnSink) bool {
 
 // sanitizeEventCost warns once per cause about a corrupt self-priced cost
 // without mutating the event, so the duplicate election keeps the winning copy.
-func sanitizeEventCost(e *usageEvent, costWarned map[string]bool, warn warnSink) {
-	if e.cost == nil {
+func sanitizeEventCost(e *agent.UsageEvent, costWarned map[string]bool, warn warnSink) {
+	if e.Cost == nil {
 		return
 	}
-	if cause := invalidCost(*e.cost); cause != "" && !costWarned[cause] {
+	if cause := invalidCost(*e.Cost); cause != "" && !costWarned[cause] {
 		costWarned[cause] = true
 		doWarnSink(warn, fmt.Errorf("cost.total: %s", cause))
 	}
 }
 
 func foldParsedSessions(u *core.WorktreeUsage, sessions []parsedSession, now time.Time, warn warnSink) {
-	lists := make([][]usageEvent, len(sessions))
+	lists := make([][]agent.UsageEvent, len(sessions))
 	proofs := make([]coveredProof, len(sessions))
 	for i, s := range sessions {
 		lists[i] = s.events
@@ -410,11 +415,11 @@ func foldParsedSessions(u *core.WorktreeUsage, sessions []parsedSession, now tim
 // billed copies of a disputed key (one with a metered twin): the metered copy
 // proves the charge, so coverage cannot erase it. The override fires one warning
 // per run disclosing the conflict instead of deleting the figure.
-func meterDisputed(price func(usageEvent) pricedEvent, disputed map[string]bool, warn warnSink) func(usageEvent) pricedEvent {
+func meterDisputed(price func(agent.UsageEvent) pricedEvent, disputed map[string]bool, warn warnSink) func(agent.UsageEvent) pricedEvent {
 	warned := false
-	return func(e usageEvent) pricedEvent {
+	return func(e agent.UsageEvent) pricedEvent {
 		p := price(e)
-		if p.total.Subscription && disputed[e.key] {
+		if p.total.Subscription && disputed[e.Key] {
 			p.total.Billed = p.total.List
 			p.total.Subscription = false
 			for i := range p.tiers {
@@ -508,13 +513,13 @@ func markTailPartial(u *core.WorktreeUsage, tailLost map[string]bool) {
 	}
 }
 
-func readUsage(a agent, path string) (sessionParse, error) {
+func readUsage(a agent.Agent, path string) (agent.SessionParse, error) {
 	f, err := fs.OpenRegularFile(path)
 	if err != nil {
-		return sessionParse{}, err
+		return agent.SessionParse{}, err
 	}
 	defer func() { _ = f.Close() }()
-	return a.parseUsage(bufio.NewReader(f))
+	return a.ParseUsage(bufio.NewReader(f))
 }
 
 // usageBudget caps the session bytes one run reads, so a pathological transcript
@@ -602,10 +607,10 @@ func budgetAllows(b *usageBudget, path string) bool {
 // finishes; a cut final record (io.ErrUnexpectedEOF) keeps the completed
 // records and finishes with the tail loss; any other read failure drops the
 // whole session so a partial result never reads as complete.
-func runSessionDriver(r *bufio.Reader, consume func(line []byte, oversized bool, prefix []byte), finish func() sessionParse) (sessionParse, error) {
+func runSessionDriver(r *bufio.Reader, consume func(line []byte, oversized bool, prefix []byte), finish func() agent.SessionParse) (agent.SessionParse, error) {
 	for {
-		line, oversized, prefix, rerr := sessionRecord(r)
-		err := sessionRecordErr(line, oversized, rerr)
+		line, oversized, prefix, rerr := agent.SessionRecord(r)
+		err := agent.SessionRecordErr(line, oversized, rerr)
 		consume(line, oversized, prefix)
 		if err == io.EOF {
 			return finish(), nil
@@ -619,19 +624,19 @@ func runSessionDriver(r *bufio.Reader, consume func(line []byte, oversized bool,
 			}
 			// One error policy: any other read failure drops the session and
 			// taints the total.
-			return sessionParse{}, err
+			return agent.SessionParse{}, err
 		}
 	}
 }
 
 // agentByName resolves a session owner to its descriptor.
-func agentByName(name string) (agent, bool) {
-	for _, a := range agents() {
-		if a.name == name {
+func agentByName(name string) (agent.Agent, bool) {
+	for _, a := range agent.Agents() {
+		if a.Name == name {
 			return a, true
 		}
 	}
-	return agent{}, false
+	return agent.Agent{}, false
 }
 
 // hasHarness reports whether any part owns a session from the named harness.

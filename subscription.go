@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/fs"
 )
 
@@ -60,7 +61,7 @@ type subscriptions struct {
 // account read, so a Pi-only repository never opens Claude Code's largest file.
 func loadSubscriptions(hasClaude bool) subscriptions {
 	s := subscriptions{piOAuth: map[string]bool{}}
-	if dir := piAgent.configDir(); dir != "" {
+	if dir := agent.PiAgent.ConfigDir(); dir != "" {
 		s.piOAuth, s.piErr = readPiOAuth(filepath.Join(dir, "auth.json"))
 	}
 	if !hasClaude {
@@ -109,7 +110,7 @@ func claudeAccountFile() (path string, ok bool, err error) {
 	if primary, ok, err := claudePrimaryAccountFile(); ok || err != nil {
 		return primary, ok, err
 	}
-	base := claudeAgent.configDirBase()
+	base := agent.ClaudeAgent.ConfigDirBase()
 	if base == "" {
 		return "", false, nil
 	}
@@ -121,7 +122,7 @@ func claudeAccountFile() (path string, ok bool, err error) {
 // any other stat failure makes existence unknowable, so the caller must not fall
 // back to the other path and claim a proof the machine cannot support.
 func claudePrimaryAccountFile() (string, bool, error) {
-	configDir := claudeAgent.configDir()
+	configDir := agent.ClaudeAgent.ConfigDir()
 	if configDir == "" {
 		return "", false, nil
 	}
@@ -373,7 +374,7 @@ func settingsPairMetered(dir, primary, local string) (bool, error) {
 // subscription. Both files are checked because a key helper in either one
 // changes every request's billing.
 func claudeUserMetered() (bool, error) {
-	dir := claudeAgent.configDir()
+	dir := agent.ClaudeAgent.ConfigDir()
 	if dir == "" {
 		return false, nil
 	}
@@ -387,7 +388,7 @@ func claudeUserMetered() (bool, error) {
 // enterprise managed-settings.json is machine-global (managedMetered and the
 // cached subscriptions.managed).
 func claudeProjectMetered(root string) (bool, error) {
-	return settingsPairMetered(root, claudeSettingsFile, claudeLocalSettingsFile)
+	return settingsPairMetered(root, agent.ClaudeSettingsFile, agent.ClaudeLocalSettingsFile)
 }
 
 // claudeParentScopeEnv is the operator kill switch for the ancestor-settings
@@ -411,7 +412,7 @@ func claudeParentsMetered(root string) (bool, error) {
 		return true, fmt.Errorf("claude ancestor settings for %s: %w", root, err)
 	}
 	for dir := filepath.Dir(abs); ; {
-		metered, err := settingsPairMetered(dir, claudeSettingsFile, claudeLocalSettingsFile)
+		metered, err := settingsPairMetered(dir, agent.ClaudeSettingsFile, agent.ClaudeLocalSettingsFile)
 		if err != nil || metered {
 			return metered, err
 		}
@@ -505,11 +506,11 @@ const (
 // usage.
 func (s subscriptions) coverage(harness, provider string, at time.Time) coverage {
 	switch harness {
-	case piAgent.name:
+	case agent.PiAgent.Name:
 		if s.piProven(provider) {
 			return coverageAllowance
 		}
-	case claudeAgent.name:
+	case agent.ClaudeAgent.Name:
 		if s.claudeProven(at) {
 			if s.claudeAllowanceOnly {
 				return coverageAllowance

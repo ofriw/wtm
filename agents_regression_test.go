@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
 )
@@ -114,13 +115,13 @@ func TestUnreadableSessionFailClosed(t *testing.T) {
 	path := mkClaudeSession(t, repo, "unreadable", time.Now())
 	makeUnreadable(t, path)
 
-	if _, err := indexSessions(agents(), sessionErrPolicy{failClosed: true}); err == nil || !strings.Contains(err.Error(), path) {
+	if _, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true}); err == nil || !strings.Contains(err.Error(), path) {
 		t.Fatalf("reclamation index must fail on unreadable transcript %s: %v", path, err)
 	}
 	var idx sessionIndex
 	warned := captureStderr(t, func() {
 		var err error
-		idx, err = indexSessions(agents(), sessionErrPolicy{})
+		idx, err = indexSessions(agent.Agents(), sessionErrPolicy{})
 		if err != nil {
 			t.Fatalf("discovery index must not fail: %v", err)
 		}
@@ -168,12 +169,12 @@ func TestReclaimFailsClosedOnUnreadableSession(t *testing.T) {
 func TestCorruptNativeMCPStatusConsistent(t *testing.T) {
 	sandbox(t)
 	repo := nativeRepo(t)
-	testutil.WriteFile(t, filepath.Join(repo, piNativeMCPFile), "{broken\n", 0o644)
+	testutil.WriteFile(t, filepath.Join(repo, agent.PiNativeMCPFile), "{broken\n", 0o644)
 	for _, args := range [][]string{{"status"}, {"status", "--wide"}, {"status", "--json"}} {
 		out, errOut, rc := runWTM(t, repo, nil, args...)
 		// The warning renders an OS-native path (agents.go filepath.Join); normalize
 		// the haystack so the logical forward-slash constant still matches on Windows.
-		if rc != 0 || !strings.Contains(filepath.ToSlash(errOut), piNativeMCPFile) || !strings.Contains(errOut, "treating as absent") {
+		if rc != 0 || !strings.Contains(filepath.ToSlash(errOut), agent.PiNativeMCPFile) || !strings.Contains(errOut, "treating as absent") {
 			t.Fatalf("%v: rc=%d warning=%s", args, rc, errOut)
 		}
 		assertNativeMCPAbsent(t, args, out)
@@ -282,7 +283,7 @@ func unlistableSessionFixture(t *testing.T) (owner, owned, blocked string) {
 	sandbox(t)
 	owner = t.TempDir()
 	owned = mkClaudeSession(t, owner, "visible", time.Now())
-	blocked = filepath.Join(claudeAgent.configDir(), claudeAgent.sessionSubdir, "blocked")
+	blocked = filepath.Join(agent.ClaudeAgent.ConfigDir(), agent.ClaudeAgent.SessionSubdir, "blocked")
 	testutil.WriteFile(t, filepath.Join(blocked, "inside.jsonl"), claudeTranscript(owner), 0o644)
 	if err := os.Chmod(blocked, 0); err != nil {
 		t.Fatal(err)
@@ -297,7 +298,7 @@ func unlistableSessionFixture(t *testing.T) (owner, owned, blocked string) {
 // Hidden child contents cannot prove inactivity, so reclamation must stop.
 func TestIndexRejectsUnlistableDirectory(t *testing.T) {
 	_, _, blocked := unlistableSessionFixture(t)
-	if _, err := indexSessions(agents(), sessionErrPolicy{failClosed: true}); err == nil || !strings.Contains(err.Error(), blocked) {
+	if _, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true}); err == nil || !strings.Contains(err.Error(), blocked) {
 		t.Fatalf("strict index must identify unreadable child %s: %v", blocked, err)
 	}
 }
@@ -307,7 +308,7 @@ func TestIndexWarnsOnUnlistableDirectory(t *testing.T) {
 	var idx sessionIndex
 	warning := captureStderr(t, func() {
 		var err error
-		idx, err = indexSessions(agents(), sessionErrPolicy{})
+		idx, err = indexSessions(agent.Agents(), sessionErrPolicy{})
 		if err != nil {
 			t.Fatalf("lenient index: %v", err)
 		}
@@ -331,7 +332,7 @@ func TestIndexSkipsDanglingSessionSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	idx, err := indexSessions(agents(), sessionErrPolicy{failClosed: true})
+	idx, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true})
 	if err != nil {
 		t.Fatalf("dangling symlink must not abort indexing: %v", err)
 	}
@@ -347,7 +348,7 @@ func TestIndexSessionsWithoutHome(t *testing.T) {
 	t.Setenv("PI_CODING_AGENT_DIR", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("HOME", "") // os.UserHomeDir fails; harness state is unknowable
-	idx, err := indexSessions(agents(), sessionErrPolicy{failClosed: true})
+	idx, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true})
 	if err != nil {
 		t.Fatalf("indexSessions without HOME: %v", err)
 	}
@@ -360,18 +361,18 @@ func TestIndexSessionsWithoutHome(t *testing.T) {
 // a future harness that omits one fails here instead of panicking at runtime.
 func TestAgentDescriptorsComplete(t *testing.T) {
 	seen := map[string]bool{}
-	for _, a := range agents() {
-		if a.name == "" || a.statusToken == "" || a.configDirEnv == "" || a.sessionSubdir == "" || a.sessionOwner == nil {
-			t.Errorf("agent %q has an empty required field: %+v", a.name, a)
+	for _, a := range agent.Agents() {
+		if a.Name == "" || a.StatusToken == "" || a.ConfigDirEnv == "" || a.SessionSubdir == "" || a.SessionOwner == nil {
+			t.Errorf("agent %q has an empty required field: %+v", a.Name, a)
 		}
-		if seen[a.name] {
-			t.Errorf("duplicate agent name %q", a.name)
+		if seen[a.Name] {
+			t.Errorf("duplicate agent name %q", a.Name)
 		}
-		seen[a.name] = true
+		seen[a.Name] = true
 	}
 }
 
-// TestClaudeOwnerRecordBound pins maxSessionOwnerRecords: an owner within the
+// TestClaudeOwnerRecordBound pins agent.MaxSessionOwnerRecords: an owner within the
 // bound is indexed, one past it is unknown, and unknown history survives purge.
 func TestClaudeOwnerRecordBound(t *testing.T) {
 	sandbox(t)
@@ -379,16 +380,16 @@ func TestClaudeOwnerRecordBound(t *testing.T) {
 	inside := mkClaudeSession(t, owner, "inside", time.Now())
 	dir := filepath.Dir(inside)
 	atBound := filepath.Join(dir, "at-bound.jsonl")
-	testutil.WriteFile(t, atBound, cwdAfterRecords(owner, maxSessionOwnerRecords-1), 0o644)
+	testutil.WriteFile(t, atBound, cwdAfterRecords(owner, agent.MaxSessionOwnerRecords-1), 0o644)
 	pastBound := filepath.Join(dir, "past-bound.jsonl")
-	testutil.WriteFile(t, pastBound, cwdAfterRecords(owner, maxSessionOwnerRecords), 0o644)
+	testutil.WriteFile(t, pastBound, cwdAfterRecords(owner, agent.MaxSessionOwnerRecords), 0o644)
 
 	idx := mustIndexSessions(t)
 	if !idxContains(idx, owner, atBound) {
-		t.Fatalf("owner at record %d must be indexed", maxSessionOwnerRecords-1)
+		t.Fatalf("owner at record %d must be indexed", agent.MaxSessionOwnerRecords-1)
 	}
 	if idxContains(idx, owner, pastBound) {
-		t.Fatalf("owner past record %d must be unknown", maxSessionOwnerRecords)
+		t.Fatalf("owner past record %d must be unknown", agent.MaxSessionOwnerRecords)
 	}
 	n, err := purgeSessions(owner, idx)
 	if err != nil || n != 2 {
@@ -416,7 +417,7 @@ func TestIndexUnreadableSessionRootIsFatal(t *testing.T) {
 	sandbox(t)
 	owner := t.TempDir()
 	mkClaudeSession(t, owner, "visible", time.Now())
-	root := filepath.Join(claudeAgent.configDir(), claudeAgent.sessionSubdir)
+	root := filepath.Join(agent.ClaudeAgent.ConfigDir(), agent.ClaudeAgent.SessionSubdir)
 	if err := os.Chmod(root, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -424,11 +425,11 @@ func TestIndexUnreadableSessionRootIsFatal(t *testing.T) {
 	if _, err := os.ReadDir(root); err == nil {
 		t.Skip("host allows listing mode-000 session root")
 	}
-	if _, err := indexSessions(agents(), sessionErrPolicy{failClosed: true}); err == nil || !strings.Contains(err.Error(), root) {
+	if _, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true}); err == nil || !strings.Contains(err.Error(), root) {
 		t.Fatalf("strict index on unreadable root = %v, want error naming %s", err, root)
 	}
 	warning := captureStderr(t, func() {
-		if _, err := indexSessions(agents(), sessionErrPolicy{}); err != nil {
+		if _, err := indexSessions(agent.Agents(), sessionErrPolicy{}); err != nil {
 			t.Fatalf("display index on unreadable root: %v", err)
 		}
 	})

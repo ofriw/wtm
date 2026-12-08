@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
@@ -36,7 +37,7 @@ func piUsageWorktree(t *testing.T, sessions ...string) core.WorktreeUsage {
 	for i, body := range sessions {
 		path := filepath.Join(dir, fmt.Sprintf("s%d.jsonl", i))
 		testutil.WriteFile(t, path, body, 0o644)
-		refs = append(refs, sessionRef{path: path, harness: piAgent.name})
+		refs = append(refs, sessionRef{path: path, harness: agent.PiAgent.Name})
 	}
 	u, err := buildUsageForTest(dir, sessionIndex{fs.Canonical(dir): refs}, nil, loadSubscriptions(false))
 	if err != nil {
@@ -53,7 +54,7 @@ func piUsageOne(t *testing.T, body string) core.WorktreeUsage {
 
 func writeAuthJSON(t *testing.T, body string) {
 	t.Helper()
-	testutil.WriteFile(t, filepath.Join(piAgent.configDir(), "auth.json"), body, 0o600)
+	testutil.WriteFile(t, filepath.Join(agent.PiAgent.ConfigDir(), "auth.json"), body, 0o600)
 }
 
 // claudeAccountBody renders one oauthAccount record. extraUsage is the raw
@@ -72,7 +73,7 @@ func claudeAccountBody(billingType, since, extraUsage string) string {
 // the covered cost is exact.
 func writeClaudeAccount(t *testing.T, billingType, since string) {
 	t.Helper()
-	writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"),
+	writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"),
 		claudeAccountBody(billingType, since, "false"))
 }
 
@@ -88,7 +89,7 @@ func writeClaudeAccountAt(t *testing.T, path, body string) {
 func claudeWorktreeDir(t *testing.T) (string, sessionIndex) {
 	t.Helper()
 	dir := t.TempDir()
-	return dir, usageIndex(t, dir, "s.jsonl", claudeAgent.name, claudeUsageLine(`{"input_tokens":100000}`))
+	return dir, usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name, claudeUsageLine(`{"input_tokens":100000}`))
 }
 
 // claudeUsageWorktree prices one Claude turn from the fixture catalog and the
@@ -136,14 +137,14 @@ func TestPiProviderCapture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("piUsageEvents: %v", err)
 	}
-	events := parsed.events
+	events := parsed.Events
 	want := []string{"openai-codex", "anthropic", "anthropic"}
 	if len(events) != len(want) {
 		t.Fatalf("events = %d, want %d", len(events), len(want))
 	}
 	for i, p := range want {
-		if events[i].provider != p {
-			t.Errorf("event %d provider = %q, want %q", i, events[i].provider, p)
+		if events[i].Provider != p {
+			t.Errorf("event %d provider = %q, want %q", i, events[i].Provider, p)
 		}
 	}
 }
@@ -388,7 +389,7 @@ func TestSubscriptionClaudeAccountFollowsSelectedFile(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			env := sandbox(t)
 			writeClaudeAccountAt(t, filepath.Join(env.Home, ".claude.json"), tc.homeBody)
-			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"), tc.selectedBody)
+			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), tc.selectedBody)
 			u := claudeUsageWorktree(t)
 			if got := costPairCell(u.Cost()); got != tc.want {
 				t.Fatalf("cost = %q, want %q", got, tc.want)
@@ -401,7 +402,7 @@ func TestSubscriptionClaudeAccountFollowsSelectedFile(t *testing.T) {
 // in the config dir wins over .claude.json beside it, whatever the suffix.
 func TestSubscriptionClaudeConfigJSONPrimary(t *testing.T) {
 	sandbox(t)
-	dir := claudeAgent.configDir()
+	dir := agent.ClaudeAgent.ConfigDir()
 	writeClaudeAccountAt(t, filepath.Join(dir, ".config.json"),
 		claudeAccountBody("stripe_subscription", "2020-01-01T00:00:00Z", "false"))
 	writeClaudeAccountAt(t, filepath.Join(dir, ".claude.json"),
@@ -418,7 +419,7 @@ func TestSubscriptionClaudeConfigJSONPrimary(t *testing.T) {
 func TestSubscriptionClaudeCustomOAuthFile(t *testing.T) {
 	sandbox(t)
 	t.Setenv("CLAUDE_CODE_CUSTOM_OAUTH_URL", "https://oauth.example")
-	dir := claudeAgent.configDir()
+	dir := agent.ClaudeAgent.ConfigDir()
 	writeClaudeAccountAt(t, filepath.Join(dir, ".claude-custom-oauth.json"),
 		claudeAccountBody("stripe_subscription", "2020-01-01T00:00:00Z", "false"))
 	writeClaudeAccountAt(t, filepath.Join(dir, ".claude.json"),
@@ -437,7 +438,7 @@ func TestSubscriptionClaudeOveragePossibleIsEstimated(t *testing.T) {
 	for _, tc := range []struct{ name, extra string }{{"enabled", "true"}, {"absent", ""}} {
 		t.Run(tc.name, func(t *testing.T) {
 			sandbox(t)
-			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"),
+			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"),
 				claudeAccountBody("stripe_subscription", "2020-01-01T00:00:00Z", tc.extra))
 			u := claudeUsageWorktree(t)
 			if got := costPairCell(u.Cost()); got != "~$0.00/$0.10" {
@@ -502,31 +503,31 @@ func TestSubscriptionClaudeUnprovenStaysList(t *testing.T) {
 		}},
 		"key helper": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.json"), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), "settings.json"), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
 		}},
 		"local key helper": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), "settings.local.json"), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
 		}},
 		"settings env key": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}`, 0o600)
 		}},
 		"user settings env key": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.json"), `{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), "settings.json"), `{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}`, 0o600)
 		}},
 		"settings api key descriptor": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR":"3"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR":"3"}}`, 0o600)
 		}},
 		"settings anthropic aws": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_ANTHROPIC_AWS":"1"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_ANTHROPIC_AWS":"1"}}`, 0o600)
 		}},
 		"settings mantle": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_MANTLE":"1"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), "settings.local.json"), `{"env":{"CLAUDE_CODE_USE_MANTLE":"1"}}`, 0o600)
 		}},
 		"unix socket override": {func(t *testing.T) {
 			t.Setenv("ANTHROPIC_UNIX_SOCKET", "/tmp/claude.sock")
@@ -534,7 +535,7 @@ func TestSubscriptionClaudeUnprovenStaysList(t *testing.T) {
 		}},
 		"settings unix socket": {func(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-			testutil.WriteFile(t, filepath.Join(claudeAgent.configDir(), "settings.local.json"), `{"env":{"ANTHROPIC_UNIX_SOCKET":"/tmp/claude.sock"}}`, 0o600)
+			testutil.WriteFile(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), "settings.local.json"), `{"env":{"ANTHROPIC_UNIX_SOCKET":"/tmp/claude.sock"}}`, 0o600)
 		}},
 		"other billing type": {func(t *testing.T) {
 			writeClaudeAccount(t, "invoice", "2020-01-01T00:00:00Z")
@@ -587,7 +588,7 @@ func TestClaudeProviderFlagBooleanSemantics(t *testing.T) {
 					if scope == "process" {
 						t.Setenv(key, tc.value)
 					} else {
-						path := filepath.Join(claudeAgent.configDir(), "settings.local.json")
+						path := filepath.Join(agent.ClaudeAgent.ConfigDir(), "settings.local.json")
 						testutil.WriteFile(t, path, fmt.Sprintf(`{"env":{%q:%q}}`, key, tc.value), 0o600)
 					}
 					want := "$0.00/$0.10"
@@ -612,13 +613,13 @@ func TestSubscriptionClaudeProjectOverrideStaysList(t *testing.T) {
 		path string
 		body string
 	}{
-		"helper settings":       {claudeSettingsFile, `{"apiKeyHelper":"/bin/fetch"}`},
-		"helper local settings": {claudeLocalSettingsFile, `{"apiKeyHelper":"/bin/fetch"}`},
-		"env api key":           {claudeSettingsFile, `{"env":{"ANTHROPIC_API_KEY":"sk-test"}}`},
-		"env key descriptor":    {claudeSettingsFile, `{"env":{"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR":"3"}}`},
-		"env vertex":            {claudeLocalSettingsFile, `{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}`},
-		"env anthropic aws":     {claudeLocalSettingsFile, `{"env":{"CLAUDE_CODE_USE_ANTHROPIC_AWS":"1"}}`},
-		"env mantle":            {claudeLocalSettingsFile, `{"env":{"CLAUDE_CODE_USE_MANTLE":"1"}}`},
+		"helper settings":       {agent.ClaudeSettingsFile, `{"apiKeyHelper":"/bin/fetch"}`},
+		"helper local settings": {agent.ClaudeLocalSettingsFile, `{"apiKeyHelper":"/bin/fetch"}`},
+		"env api key":           {agent.ClaudeSettingsFile, `{"env":{"ANTHROPIC_API_KEY":"sk-test"}}`},
+		"env key descriptor":    {agent.ClaudeSettingsFile, `{"env":{"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR":"3"}}`},
+		"env vertex":            {agent.ClaudeLocalSettingsFile, `{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}`},
+		"env anthropic aws":     {agent.ClaudeLocalSettingsFile, `{"env":{"CLAUDE_CODE_USE_ANTHROPIC_AWS":"1"}}`},
+		"env mantle":            {agent.ClaudeLocalSettingsFile, `{"env":{"CLAUDE_CODE_USE_MANTLE":"1"}}`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -643,7 +644,7 @@ func TestSubscriptionClaudeProjectDisabledFlagStaysCovered(t *testing.T) {
 	sandbox(t)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	dir, idx := claudeWorktreeDir(t)
-	testutil.WriteFile(t, filepath.Join(dir, claudeLocalSettingsFile), `{"env":{"CLAUDE_CODE_USE_VERTEX":"false"}}`, 0o600)
+	testutil.WriteFile(t, filepath.Join(dir, agent.ClaudeLocalSettingsFile), `{"env":{"CLAUDE_CODE_USE_VERTEX":"false"}}`, 0o600)
 	u := buildClaudeUsage(t, dir, idx)
 	if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want $0.00/$0.10 (a disabled switch keeps coverage)", got)
@@ -656,7 +657,7 @@ func TestSubscriptionClaudeCleanProjectStaysCovered(t *testing.T) {
 	sandbox(t)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	dir, idx := claudeWorktreeDir(t)
-	testutil.WriteFile(t, filepath.Join(dir, claudeSettingsFile), `{"env":{"WTM_UNRELATED":"1"}}`, 0o600)
+	testutil.WriteFile(t, filepath.Join(dir, agent.ClaudeSettingsFile), `{"env":{"WTM_UNRELATED":"1"}}`, 0o600)
 	u := buildClaudeUsage(t, dir, idx)
 	if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want $0.00/$0.10", got)
@@ -667,7 +668,7 @@ func TestSubscriptionClaudeCleanProjectStaysCovered(t *testing.T) {
 // in an ancestor directory voids the proof, so the turn stays at list price;
 // WTM_CLAUDE_PARENT_SCOPE=0 disables the ancestor walk and keeps it covered.
 func TestSubscriptionClaudeParentSettingsIgnored(t *testing.T) {
-	for _, file := range []string{claudeSettingsFile, claudeLocalSettingsFile} {
+	for _, file := range []string{agent.ClaudeSettingsFile, agent.ClaudeLocalSettingsFile} {
 		t.Run(file, func(t *testing.T) {
 			seed := func(t *testing.T) (string, sessionIndex) {
 				t.Helper()
@@ -676,7 +677,7 @@ func TestSubscriptionClaudeParentSettingsIgnored(t *testing.T) {
 				parent := t.TempDir()
 				testutil.WriteFile(t, filepath.Join(parent, file), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
 				dir := filepath.Join(parent, "child")
-				return dir, usageIndex(t, dir, "s.jsonl", claudeAgent.name, claudeUsageLine(`{"input_tokens":100000}`))
+				return dir, usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name, claudeUsageLine(`{"input_tokens":100000}`))
 			}
 			t.Run("parent voids", func(t *testing.T) {
 				dir, idx := seed(t)
@@ -710,9 +711,9 @@ func TestSubscriptionClaudeGrandparentSettingsVoidProof(t *testing.T) {
 		sandbox(t)
 		writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 		grand := t.TempDir()
-		testutil.WriteFile(t, filepath.Join(grand, claudeSettingsFile), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
+		testutil.WriteFile(t, filepath.Join(grand, agent.ClaudeSettingsFile), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
 		dir := filepath.Join(grand, "mid", "child")
-		return dir, usageIndex(t, dir, "s.jsonl", claudeAgent.name, claudeUsageLine(`{"input_tokens":100000}`))
+		return dir, usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name, claudeUsageLine(`{"input_tokens":100000}`))
 	}
 	t.Run("grandparent voids", func(t *testing.T) {
 		dir, idx := seed(t)
@@ -787,7 +788,7 @@ func TestSubscriptionClaudeWorktreeSettingsIsolation(t *testing.T) {
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	base := t.TempDir()
 	dirty := filepath.Join(base, "dirty")
-	testutil.WriteFile(t, filepath.Join(dirty, claudeSettingsFile), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
+	testutil.WriteFile(t, filepath.Join(dirty, agent.ClaudeSettingsFile), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
 	subs := loadSubscriptions(true)
 	if !subs.claude {
 		t.Fatal("the account proof must load before scoping")
@@ -796,7 +797,7 @@ func TestSubscriptionClaudeWorktreeSettingsIsolation(t *testing.T) {
 		filepath.Join(base, "clean"): "$0.00/$0.10",
 		dirty:                        "$0.10",
 	} {
-		idx := usageIndex(t, dir, "s.jsonl", claudeAgent.name, claudeUsageLine(`{"input_tokens":100000}`))
+		idx := usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name, claudeUsageLine(`{"input_tokens":100000}`))
 		u, err := buildUsageForTest(dir, idx, testRates(t), subs)
 		if err != nil {
 			t.Fatalf("buildUsageForTest(%s): %v", dir, err)
@@ -863,7 +864,7 @@ func TestSubscriptionListCostAtEveryLevel(t *testing.T) {
 	if j["listCost"] != 41.2 {
 		t.Errorf("worktree listCost = %v, want 41.2", j["listCost"])
 	}
-	harness := j["usage"].(map[string]any)[piAgent.name].(map[string]any)
+	harness := j["usage"].(map[string]any)[agent.PiAgent.Name].(map[string]any)
 	if harness["listCost"] != 41.2 {
 		t.Errorf("harness listCost = %v, want 41.2", harness["listCost"])
 	}
@@ -895,7 +896,7 @@ func TestSubscriptionEqualListShowsNoPair(t *testing.T) {
 func TestSubscriptionPartialCoveredOmitsListCost(t *testing.T) {
 	sandbox(t)
 	u := piUsageOne(t, piProviderLine("openai-codex", 10))
-	markPartial(&u, map[string]bool{piAgent.name: true})
+	markPartial(&u, map[string]bool{agent.PiAgent.Name: true})
 	if got := costPairCell(u.Cost()); got != "unknown" {
 		t.Fatalf("cost = %q, want unknown", got)
 	}
@@ -905,7 +906,7 @@ func TestSubscriptionPartialCoveredOmitsListCost(t *testing.T) {
 		t.Error("a tainted equal total must omit listCost: no side is comparable")
 	}
 	// Harness level: both sides tainted unknown, so listCost is omitted as well.
-	harness, ok := j["usage"].(map[string]any)[piAgent.name].(map[string]any)
+	harness, ok := j["usage"].(map[string]any)[agent.PiAgent.Name].(map[string]any)
 	if !ok {
 		t.Fatalf("harness entry missing: %+v", j["usage"])
 	}
@@ -952,7 +953,7 @@ func TestSubscriptionUnprovenOutputUnchanged(t *testing.T) {
 // flips this to an exact $0.
 func TestSubscriptionClaudeLegacyMissingFieldIsOveragePossible(t *testing.T) {
 	sandbox(t)
-	writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"),
+	writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"),
 		`{"oauthAccount":{"billingType":"stripe_subscription","subscriptionCreatedAt":"2020-01-01T00:00:00Z"}}`)
 	u := claudeUsageWorktree(t)
 	if got := costPairCell(u.Cost()); got != "~$0.00/$0.10" {
@@ -968,10 +969,10 @@ func TestSubscriptionClaudeLegacyMissingFieldIsOveragePossible(t *testing.T) {
 // overage, so the estimate flag must stay absent.
 func TestSubscriptionClaudeZeroTokenStaysExact(t *testing.T) {
 	sandbox(t)
-	writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"),
+	writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"),
 		claudeAccountBody("stripe_subscription", "2020-01-01T00:00:00Z", "true"))
 	dir := t.TempDir()
-	idx := usageIndex(t, dir, "s.jsonl", claudeAgent.name, claudeUsageLine(`{}`))
+	idx := usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name, claudeUsageLine(`{}`))
 	u, err := buildUsageForTest(dir, idx, testRates(t), loadSubscriptions(true))
 	if err != nil {
 		t.Fatal(err)
@@ -1018,26 +1019,26 @@ func TestClaudeAccountFileMatrix(t *testing.T) {
 	}{
 		"selected config dir wins over HOME": {func(t *testing.T, env sandboxEnv) {
 			writeClaudeAccountAt(t, filepath.Join(env.Home, ".claude.json"), sub)
-			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"), metered)
+			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), metered)
 		}, false, "$0.10"},
 		"HOME subscription loses to selected metered": {func(t *testing.T, env sandboxEnv) {
 			writeClaudeAccountAt(t, filepath.Join(env.Home, ".claude.json"), metered)
-			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"), sub)
+			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), sub)
 		}, false, "$0.00/$0.10"},
 		"HOME file decides when config dir unset": {func(t *testing.T, env sandboxEnv) {
 			t.Setenv("CLAUDE_CONFIG_DIR", "")
 			writeClaudeAccountAt(t, filepath.Join(env.Home, ".claude.json"), sub)
 		}, false, "$0.00/$0.10"},
 		"config.json primary wins over selected claude file": {func(t *testing.T, env sandboxEnv) {
-			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".config.json"), sub)
-			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"), metered)
+			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".config.json"), sub)
+			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), metered)
 		}, false, "$0.00/$0.10"},
 		"custom-oauth suffix wins when endpoint set": {func(t *testing.T, env sandboxEnv) {
-			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude-custom-oauth.json"), sub)
-			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"), metered)
+			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude-custom-oauth.json"), sub)
+			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), metered)
 		}, true, "$0.00/$0.10"},
 		"plain file ignored when endpoint set": {func(t *testing.T, env sandboxEnv) {
-			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"), sub)
+			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), sub)
 		}, true, "$0.10"},
 		"missing file stays list": {func(t *testing.T, env sandboxEnv) {}, false, "$0.10"},
 	}
@@ -1061,10 +1062,10 @@ func TestClaudeAccountFileMatrix(t *testing.T) {
 // the number, the estimate flag, and an explicit null listCost.
 func TestSubscriptionOverageUnknownListShape(t *testing.T) {
 	sandbox(t)
-	writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"),
+	writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"),
 		claudeAccountBody("stripe_subscription", "2020-01-01T00:00:00Z", "true"))
 	dir := t.TempDir()
-	idx := usageIndex(t, dir, "s.jsonl", claudeAgent.name, claudeUsageLine(`{"input_tokens":100000}`))
+	idx := usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name, claudeUsageLine(`{"input_tokens":100000}`))
 	u, err := buildUsageForTest(dir, idx, nil, loadSubscriptions(true))
 	if err != nil {
 		t.Fatal(err)
@@ -1096,10 +1097,10 @@ func TestSubscriptionOverageUnknownListShape(t *testing.T) {
 // search can overflow the allowance and bill at list price.
 func TestSubscriptionOverageWebSearchOnlyIsEstimated(t *testing.T) {
 	sandbox(t)
-	writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"),
+	writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"),
 		claudeAccountBody("stripe_subscription", "2020-01-01T00:00:00Z", "true"))
 	dir := t.TempDir()
-	idx := usageIndex(t, dir, "s.jsonl", claudeAgent.name,
+	idx := usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name,
 		claudeUsageLine(`{"server_tool_use":{"web_search_requests":2}}`))
 	u, err := buildUsageForTest(dir, idx, nil, loadSubscriptions(true))
 	if err != nil {
@@ -1142,7 +1143,7 @@ func TestClaudeAccountLargeHistoryProves(t *testing.T) {
 	sandbox(t)
 	history := strings.Repeat("x", 4<<20)
 	body := fmt.Sprintf(`{"projects":{"p":{"history":[%q]}},"oauthAccount":{"billingType":"stripe_subscription","subscriptionCreatedAt":"2020-01-01T00:00:00Z","hasExtraUsageEnabled":false}}`, history)
-	writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"), body)
+	writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), body)
 	subs := loadSubscriptions(true)
 	if !subs.claude {
 		t.Fatal("a large history field must not void the proof")
@@ -1156,7 +1157,7 @@ func TestClaudeAccountLargeHistoryProves(t *testing.T) {
 // read as a corrupt file, because a silent list-price fallback hides its cause.
 func TestClaudeAccountOversizedWarns(t *testing.T) {
 	sandbox(t)
-	path := filepath.Join(claudeAgent.configDir(), ".claude.json")
+	path := filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json")
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
@@ -1184,7 +1185,7 @@ func TestClaudeAccountOversizedWarns(t *testing.T) {
 // object followed by garbage is a corrupt file, not a proof.
 func TestClaudeAccountTrailingDataStaysUnproven(t *testing.T) {
 	sandbox(t)
-	writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"),
+	writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"),
 		claudeAccountBody("stripe_subscription", "2020-01-01T00:00:00Z", "false")+" trailing")
 	if loadSubscriptions(true).claude {
 		t.Fatal("trailing data must not prove the subscription")
@@ -1248,7 +1249,7 @@ func TestForWorktreeReportRefusedSettingsFailsClosed(t *testing.T) {
 	sandbox(t)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	dir, _ := claudeWorktreeDir(t)
-	settings := filepath.Join(dir, claudeSettingsFile)
+	settings := filepath.Join(dir, agent.ClaudeSettingsFile)
 	if err := os.MkdirAll(settings, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -1267,7 +1268,7 @@ func TestForWorktreeReportRefusedSettingsFailsClosed(t *testing.T) {
 // silent, while an unreadable one returns the path and reason.
 func TestReadPiOAuthRefusalIsReported(t *testing.T) {
 	sandbox(t)
-	path := filepath.Join(piAgent.configDir(), "auth.json")
+	path := filepath.Join(agent.PiAgent.ConfigDir(), "auth.json")
 	if _, err := readPiOAuth(path); err != nil {
 		t.Fatalf("missing auth.json = %v, want silence", err)
 	}
@@ -1297,7 +1298,7 @@ func TestStatusWarnsOnRefusedProjectSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(ratesEnv, rates)
-	settings := filepath.Join(wt, claudeSettingsFile)
+	settings := filepath.Join(wt, agent.ClaudeSettingsFile)
 	if err := os.MkdirAll(settings, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -1323,7 +1324,7 @@ func TestUsageReportCarriesWorktreeWarnings(t *testing.T) {
 	sandbox(t)
 	dir, idx := claudeWorktreeDir(t)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-	settings := filepath.Join(dir, claudeSettingsFile)
+	settings := filepath.Join(dir, agent.ClaudeSettingsFile)
 	if err := os.MkdirAll(settings, 0o700); err != nil {
 		t.Fatalf("seed settings directory: %v", err)
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
@@ -38,7 +39,7 @@ func usageIndex(t *testing.T, dir, name, harness, line string) sessionIndex {
 // cell carries the tilde, and the JSON keeps the number and sets the flag.
 func TestBuildUsageClaudeUnclassifiedCacheWriteIsEstimated(t *testing.T) {
 	dir := t.TempDir()
-	idx := usageIndex(t, dir, "s.jsonl", claudeAgent.name,
+	idx := usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name,
 		claudeUsageLine(`{"input_tokens":1000,"cache_creation_input_tokens":100}`))
 	u, err := buildUsageForTest(dir, idx, testRates(t), subscriptions{})
 	if err != nil {
@@ -70,7 +71,7 @@ func TestBuildUsageClaudePricingModifiers(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			idx := usageIndex(t, dir, "s.jsonl", claudeAgent.name, claudeUsageLine(tc.usage))
+			idx := usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name, claudeUsageLine(tc.usage))
 			u, err := buildUsageForTest(dir, idx, testRates(t), subscriptions{})
 			if err != nil {
 				t.Fatal(err)
@@ -95,8 +96,8 @@ func TestBuildUsageCrossHarnessPartialIsUnknown(t *testing.T) {
 	readable := filepath.Join(dir, "c.jsonl")
 	testutil.WriteFile(t, readable, claudeUsageLine(`{"input_tokens":1000000}`)+"\n", 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
-		{path: filepath.Join(dir, "missing.jsonl"), harness: piAgent.name},
-		{path: readable, harness: claudeAgent.name},
+		{path: filepath.Join(dir, "missing.jsonl"), harness: agent.PiAgent.Name},
+		{path: readable, harness: agent.ClaudeAgent.Name},
 	}}
 	u, err := buildUsageForTest(dir, idx, testRates(t), subscriptions{})
 	if err == nil {
@@ -105,7 +106,7 @@ func TestBuildUsageCrossHarnessPartialIsUnknown(t *testing.T) {
 	if got := cellCost(core.Worktree{Path: dir, Usage: &u}, columnContext{}); got != "unknown" {
 		t.Errorf("total cost = %q, want unknown: a partial sum must not look complete", got)
 	}
-	h, ok := u.Harnesses[claudeAgent.name]
+	h, ok := u.Harnesses[agent.ClaudeAgent.Name]
 	if !ok {
 		t.Fatal("the readable harness was dropped")
 	}
@@ -122,7 +123,7 @@ func TestBuildUsageCrossHarnessPartialIsUnknown(t *testing.T) {
 	}
 	var j jsonWorktree
 	applyUsageJSON(&j, &u)
-	jh := j.Usage[claudeAgent.name]
+	jh := j.Usage[agent.ClaudeAgent.Name]
 	if jh.Partial {
 		t.Error("readable harness JSON must omit the partial flag")
 	}
@@ -155,7 +156,7 @@ func TestBuildUsageActivityOrderIndependent(t *testing.T) {
 			b := filepath.Join(dir, "b.jsonl")
 			testutil.WriteFile(t, a, bodyA, 0o644)
 			testutil.WriteFile(t, b, bodyB, 0o644)
-			refs := []sessionRef{{path: a, harness: piAgent.name}, {path: b, harness: piAgent.name}}
+			refs := []sessionRef{{path: a, harness: agent.PiAgent.Name}, {path: b, harness: agent.PiAgent.Name}}
 			if order == "ba" {
 				refs[0], refs[1] = refs[1], refs[0]
 			}
@@ -166,7 +167,7 @@ func TestBuildUsageActivityOrderIndependent(t *testing.T) {
 			if got := seconds(u.Active()); got != 20 {
 				t.Errorf("active = %ds, want 20s regardless of session order", got)
 			}
-			if h := u.Harnesses[piAgent.name]; h == nil || seconds(h.Active()) != 20 {
+			if h := u.Harnesses[agent.PiAgent.Name]; h == nil || seconds(h.Active()) != 20 {
 				t.Errorf("harness active = %v, want 20s", h)
 			}
 			if got := u.Cost().Billed.Amount; math.Abs(got-3) > 1e-9 {
@@ -186,8 +187,8 @@ func TestBuildUsageDedupesPiForkAcrossSessionFiles(t *testing.T) {
 	testutil.WriteFile(t, pathA, piUsageLine(1.5)+"\n", 0o644)
 	testutil.WriteFile(t, pathB, piUsageLine(1.5)+"\n", 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
-		{path: pathA, harness: piAgent.name},
-		{path: pathB, harness: piAgent.name},
+		{path: pathA, harness: agent.PiAgent.Name},
+		{path: pathB, harness: agent.PiAgent.Name},
 	}}
 	// Pi prices itself; no catalog is involved.
 	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
@@ -215,10 +216,10 @@ func TestBuildUsageCorruptDuplicateLosesToValidSibling(t *testing.T) {
 		wantAmount float64
 	}{
 		// The corrupt $1e9 copy must lose to the valid $1.50 sibling.
-		{"cost-overflow", piAgent.name, nil, piLine(1000, 1e9), piLine(1, 1.5), 1.5},
+		{"cost-overflow", agent.PiAgent.Name, nil, piLine(1000, 1e9), piLine(1, 1.5), 1.5},
 		// m1 charges $1/M input and $2/M output: the valid six-token copy costs
 		// 7e-6, while the corrupt copy's 100 output tokens would cost 2e-4.
-		{"token-corrupt", claudeAgent.name, testRates(t), claudeUsageLine(`{"input_tokens":-5,"output_tokens":100}`), claudeUsageLine(`{"input_tokens":5,"output_tokens":1}`), 7e-6},
+		{"token-corrupt", agent.ClaudeAgent.Name, testRates(t), claudeUsageLine(`{"input_tokens":-5,"output_tokens":100}`), claudeUsageLine(`{"input_tokens":5,"output_tokens":1}`), 7e-6},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -250,7 +251,7 @@ func TestBuildUsageCorruptDuplicateLosesToValidSibling(t *testing.T) {
 func TestBuildUsageAllUnreadableIsUnknown(t *testing.T) {
 	dir := t.TempDir()
 	idx := sessionIndex{fs.Canonical(dir): {
-		{path: filepath.Join(dir, "missing.jsonl"), harness: piAgent.name},
+		{path: filepath.Join(dir, "missing.jsonl"), harness: agent.PiAgent.Name},
 	}}
 	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
 	if err == nil {
@@ -276,8 +277,8 @@ func TestBuildUsageDedupesTurnAcrossSessionFiles(t *testing.T) {
 	testutil.WriteFile(t, pathA, claudeUsageLine(`{"input_tokens":100000}`)+"\n", 0o644)
 	testutil.WriteFile(t, pathB, claudeUsageLine(`{"input_tokens":100000}`)+"\n", 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
-		{path: pathA, harness: claudeAgent.name},
-		{path: pathB, harness: claudeAgent.name},
+		{path: pathA, harness: agent.ClaudeAgent.Name},
+		{path: pathB, harness: agent.ClaudeAgent.Name},
 	}}
 	u, err := buildUsageForTest(dir, idx, testRates(t), subscriptions{})
 	if err != nil {
@@ -307,7 +308,7 @@ func TestBuildUsageDedupesProviderVariantTurns(t *testing.T) {
 			b := filepath.Join(dir, "b.jsonl")
 			testutil.WriteFile(t, a, body("p-a"), 0o644)
 			testutil.WriteFile(t, b, body("p-b"), 0o644)
-			refs := []sessionRef{{path: a, harness: piAgent.name}, {path: b, harness: piAgent.name}}
+			refs := []sessionRef{{path: a, harness: agent.PiAgent.Name}, {path: b, harness: agent.PiAgent.Name}}
 			if order == "ba" {
 				refs[0], refs[1] = refs[1], refs[0]
 			}
@@ -327,7 +328,7 @@ func TestBuildUsageDedupesProviderVariantTurns(t *testing.T) {
 // unknown rather than silently mispriced.
 func TestBuildUsageBatchTierWith1hWriteIsUnknown(t *testing.T) {
 	dir := t.TempDir()
-	idx := usageIndex(t, dir, "s.jsonl", claudeAgent.name,
+	idx := usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name,
 		claudeUsageLine(`{"input_tokens":100,"service_tier":"batch","cache_creation":{"ephemeral_1h_input_tokens":50}}`))
 	u, err := buildUsageForTest(dir, idx, testRates(t), subscriptions{})
 	if err != nil {
@@ -345,21 +346,21 @@ func TestBuildUsageBatchTierWith1hWriteIsUnknown(t *testing.T) {
 // a billed turn prices, but activity time folds every event, so the billed mask
 // never changes the active total while the cost drops the repeat.
 func TestBuildUsageActiveTimeSurvivesDedupe(t *testing.T) {
-	a := usageEvent{at: at(0), end: at(10), model: "m", key: "k", cost: fptr(1)}
-	b := usageEvent{at: at(20), end: at(30), model: "m", key: "k", cost: fptr(1)}
-	price := pairPricer(func(e usageEvent) core.Money {
+	a := agent.UsageEvent{At: at(0), End: at(10), Model: "m", Key: "k", Cost: fptr(1)}
+	b := agent.UsageEvent{At: at(20), End: at(30), Model: "m", Key: "k", Cost: fptr(1)}
+	price := pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		if e.cost != nil {
-			m.AddKnown(*e.cost)
+		if e.Cost != nil {
+			m.AddKnown(*e.Cost)
 		} else {
 			m.AddUnknown()
 		}
 		return m
 	})
 	var whole, deduped core.WorktreeUsage
-	addBilledSession(&whole, "pi", []usageEvent{a, b}, nil, nil, price, nowFunc())
-	masks := dedupeKeyedEvents([][]usageEvent{{a, b}}, nil)
-	addBilledSession(&deduped, "pi", []usageEvent{a, b}, nil, masks[0], price, nowFunc())
+	addBilledSession(&whole, "pi", []agent.UsageEvent{a, b}, nil, nil, price, nowFunc())
+	masks := dedupeKeyedEvents([][]agent.UsageEvent{{a, b}}, nil)
+	addBilledSession(&deduped, "pi", []agent.UsageEvent{a, b}, nil, masks[0], price, nowFunc())
 	if whole.Active() != deduped.Active() {
 		t.Fatalf("active = %v after dedupe, want %v (dedupe never changes time)", deduped.Active(), whole.Active())
 	}
@@ -381,7 +382,7 @@ func TestBuildUsageBadTimestampWarnsAndPartials(t *testing.T) {
 	testutil.WriteFile(t, session, piUsageLine(1.5)+"\n"+bad+"\n", 0o644)
 	ws := workspace{
 		wts: []core.Worktree{{Path: dir}},
-		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
+		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: agent.PiAgent.Name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 	if got := strings.Count(errOut, warnPrefix); got != 1 {
@@ -402,11 +403,11 @@ func TestBuildUsageBadTimestampWarnsAndPartials(t *testing.T) {
 func TestBuildUsageOversizedRecordWarnsAndPartials(t *testing.T) {
 	dir := t.TempDir()
 	session := filepath.Join(dir, "s.jsonl")
-	big := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":9}},"pad":"` + strings.Repeat("a", maxSessionHeader) + `"}}`
+	big := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":9}},"pad":"` + strings.Repeat("a", agent.MaxSessionHeader) + `"}}`
 	testutil.WriteFile(t, session, big+"\n"+piUsageLine(1.5)+"\n", 0o644)
 	ws := workspace{
 		wts: []core.Worktree{{Path: dir}},
-		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
+		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: agent.PiAgent.Name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 	if !strings.Contains(errOut, "oversized") {
@@ -416,7 +417,7 @@ func TestBuildUsageOversizedRecordWarnsAndPartials(t *testing.T) {
 	if u == nil || !u.Partial {
 		t.Fatalf("oversized record must taint the total: %+v", u)
 	}
-	if h := u.Harnesses[piAgent.name]; h == nil || len(h.Models) == 0 {
+	if h := u.Harnesses[agent.PiAgent.Name]; h == nil || len(h.Models) == 0 {
 		t.Fatalf("the good record after the loss must still fold: %+v", u)
 	}
 }
@@ -427,11 +428,11 @@ func TestBuildUsageOversizedRecordWarnsAndPartials(t *testing.T) {
 func TestBuildUsageOversizedUnbilledRecordDoesNotTaint(t *testing.T) {
 	dir := t.TempDir()
 	session := filepath.Join(dir, "s.jsonl")
-	big := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"` + strings.Repeat("a", maxSessionHeader) + `"}}`
+	big := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"` + strings.Repeat("a", agent.MaxSessionHeader) + `"}}`
 	testutil.WriteFile(t, session, big+"\n"+piUsageLine(1.5)+"\n", 0o644)
 	ws := workspace{
 		wts: []core.Worktree{{Path: dir}},
-		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
+		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: agent.PiAgent.Name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 	if errOut != "" {
@@ -457,8 +458,8 @@ func TestBuildUsageProvenPiPlusEstimatedClaudeAsksNoOverageLegend(t *testing.T) 
 	testutil.WriteFile(t, piPath, piProviderLine("openai-codex", 1)+"\n", 0o644)
 	testutil.WriteFile(t, claudePath, claudeUsageLine(`{"input_tokens":1000,"cache_creation_input_tokens":100}`)+"\n", 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
-		{path: piPath, harness: piAgent.name},
-		{path: claudePath, harness: claudeAgent.name},
+		{path: piPath, harness: agent.PiAgent.Name},
+		{path: claudePath, harness: agent.ClaudeAgent.Name},
 	}}
 	u, err := buildUsageForTest(dir, idx, testRates(t), loadSubscriptions(true))
 	if err != nil {
@@ -487,7 +488,7 @@ func TestLoadUsagePiOnlyNeedsNoRatesCatalog(t *testing.T) {
 	testutil.WriteFile(t, path, piProviderLine("", 1.5)+"\n", 0o644)
 	ws := workspace{
 		wts: []core.Worktree{{Path: dir}},
-		idx: sessionIndex{fs.Canonical(dir): {{path: path, harness: piAgent.name}}},
+		idx: sessionIndex{fs.Canonical(dir): {{path: path, harness: agent.PiAgent.Name}}},
 	}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 	if strings.Contains(errOut, "claude cost unavailable") {
@@ -664,7 +665,7 @@ func TestMetadataTextMentionsUsageDoesNotDrop(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name  string
-		parse func(*bufio.Reader) (sessionParse, error)
+		parse func(*bufio.Reader) (agent.SessionParse, error)
 	}{
 		{"claude", claudeUsageEvents},
 		{"pi", piUsageEvents},
@@ -674,10 +675,10 @@ func TestMetadataTextMentionsUsageDoesNotDrop(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if parsed.dropped != 0 {
-				t.Errorf("dropped = %d, want 0", parsed.dropped)
+			if parsed.Dropped != 0 {
+				t.Errorf("dropped = %d, want 0", parsed.Dropped)
 			}
-			if len(parsed.events) != 0 || len(parsed.activity) != 0 {
+			if len(parsed.Events) != 0 || len(parsed.Activity) != 0 {
 				t.Errorf("metadata must produce no events or activity")
 			}
 		})
@@ -696,10 +697,10 @@ func TestBuildUsageMessageNotLastStillBills(t *testing.T) {
 		name, harness, line string
 		cost                float64
 	}{
-		{"pi", piAgent.name,
+		{"pi", agent.PiAgent.Name,
 			`{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1.5}}},"meta":{"k":"v"}}`,
 			1.5},
-		{"claude", claudeAgent.name,
+		{"claude", agent.ClaudeAgent.Name,
 			`{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","requestId":"r1","message":{"id":"x","model":"m","usage":{"input_tokens":1000,"output_tokens":500}},"meta":{"k":"v"}}`,
 			20},
 	} {
@@ -725,7 +726,7 @@ func TestBuildUsageMessageNotLastStillBills(t *testing.T) {
 // session stays exact, with no warning and no partial flag.
 func TestBuildUsageGoodSessionStaysExact(t *testing.T) {
 	dir := t.TempDir()
-	idx := usageIndex(t, dir, "s.jsonl", piAgent.name, piUsageLine(1.5))
+	idx := usageIndex(t, dir, "s.jsonl", agent.PiAgent.Name, piUsageLine(1.5))
 	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -752,14 +753,14 @@ func TestBuildUsageCorruptTierLosesToValidTierSibling(t *testing.T) {
 	testutil.WriteFile(t, af, piTierLine(-1)+"\n", 0o644)
 	testutil.WriteFile(t, bf, piTierLine(1)+"\n", 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
-		{path: af, harness: piAgent.name},
-		{path: bf, harness: piAgent.name},
+		{path: af, harness: agent.PiAgent.Name},
+		{path: bf, harness: agent.PiAgent.Name},
 	}}
 	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := u.Harness(piAgent.name).Model("m").Tiers[core.TierInput].List; !got.Known() || got.Amount != 1 {
+	if got := u.Harness(agent.PiAgent.Name).Model("m").Tiers[core.TierInput].List; !got.Known() || got.Amount != 1 {
 		t.Fatalf("input tier = %+v, want the valid copy's $1", got)
 	}
 	if cost := u.Cost(); !cost.Billed.Known() || cost.Billed.Amount != 1 {
@@ -793,7 +794,7 @@ func TestStatusEmptyClaudeModelRendersUnknown(t *testing.T) {
 		t.Fatalf("status --json exit %d: %s", rc, jsonErr)
 	}
 	rows := statusRows(t, jsonOut)
-	m := statusModel(t, rows[0], claudeAgent.name, unknownValue)
+	m := statusModel(t, rows[0], agent.ClaudeAgent.Name, unknownValue)
 	if m["cost"] != nil {
 		t.Errorf("unknown model cost = %v, want null: the reserved label must never price", m["cost"])
 	}
@@ -803,7 +804,7 @@ func TestStatusEmptyClaudeModelRendersUnknown(t *testing.T) {
 	if got := statusTier(t, m, "output")["tokens"]; got != float64(500) {
 		t.Errorf("output tier tokens = %v, want 500", got)
 	}
-	models := subscriptionObject(t, subscriptionObject(t, rows[0]["usage"])[claudeAgent.name])["models"]
+	models := subscriptionObject(t, subscriptionObject(t, rows[0]["usage"])[agent.ClaudeAgent.Name])["models"]
 	if models, ok := models.(map[string]any); ok {
 		if _, blank := models[""]; blank {
 			t.Error("models must not carry an empty-name key")
@@ -822,7 +823,7 @@ func TestPiUsageTailLossKeepsCompletedRecords(t *testing.T) {
 	cut := "\n" + `{"type":"message","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"hel`
 	p := filepath.Join(dir, "s.jsonl")
 	testutil.WriteFile(t, p, good+cut, 0o644)
-	idx := sessionIndex{fs.Canonical(dir): {{path: p, harness: piAgent.name}}}
+	idx := sessionIndex{fs.Canonical(dir): {{path: p, harness: agent.PiAgent.Name}}}
 	u, err := buildUsageForTest(dir, idx, nil, loadSubscriptions(false))
 	if err == nil {
 		t.Fatal("tail loss must still disclose the dropped record")
@@ -830,7 +831,7 @@ func TestPiUsageTailLossKeepsCompletedRecords(t *testing.T) {
 	if !u.Partial {
 		t.Error("tail loss must taint the total partial")
 	}
-	h := u.Harnesses[piAgent.name]
+	h := u.Harnesses[agent.PiAgent.Name]
 	if h == nil {
 		t.Fatal("completed harness lost")
 	}
@@ -849,7 +850,7 @@ func TestPiUsageTailLossKeepsCompletedRecords(t *testing.T) {
 // keeps completed records; a file-open failure keeps today's whole-session drop.
 func TestPiUsageOpenFailureStillDropsSession(t *testing.T) {
 	dir := t.TempDir()
-	idx := sessionIndex{fs.Canonical(dir): {{path: filepath.Join(dir, "missing.jsonl"), harness: piAgent.name}}}
+	idx := sessionIndex{fs.Canonical(dir): {{path: filepath.Join(dir, "missing.jsonl"), harness: agent.PiAgent.Name}}}
 	u, err := buildUsageForTest(dir, idx, nil, loadSubscriptions(false))
 	if err == nil {
 		t.Fatal("open failure must surface an error")

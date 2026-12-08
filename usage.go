@@ -8,11 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"wtm/internal/agent"
 	"wtm/internal/core"
 )
 
 // usage.go — the cost/active-time domain shared by every harness. Parsers turn
-// session records into usageEvent values; addBilledSession folds those into a
+// session records into usage events; addBilledSession folds those into a
 // core.WorktreeUsage. This file owns the folding and the display grammar; the
 // money/span model lives in internal/core, and the session loader that drives
 // addBilledSession (the report path) lives in usage_report.go.
@@ -57,15 +58,6 @@ const notExactMarker = "~"
 
 // markNotExact prefixes a rendered value with the shared "not exact" marker.
 func markNotExact(s string) string { return notExactMarker + s }
-
-// tokenCosts is a harness-reported per-class price (Pi). A nil field means the
-// harness did not price that class, so its tier stays absent, never zero.
-type tokenCosts struct {
-	input      *float64
-	output     *float64
-	cacheRead  *float64
-	cacheWrite *float64
-}
 
 // pricedEvent is one event's price: the total (token classes plus web search)
 // and the per-tier breakdown. Both sides are filled together, so the billed/list
@@ -279,34 +271,6 @@ func decodeObject[T any](f rawFields, key string) (*T, error) {
 	return v, nil
 }
 
-// usageEvent is one parsed cost/time record before catalog pricing. A harness
-// that prices its own records (Pi) sets cost; a token-only harness (Claude)
-// leaves cost nil and fills tokens/tier/webSearch. end is set only for a spawn
-// child, whose running time spans its tool call to its result; a zero end is a
-// point event. key is the billed-turn identity (Claude: message id + request
-// id); a non-empty key dedupes across a worktree's sessions, because a resumed
-// or forked transcript repeats earlier messages.
-type usageEvent struct {
-	at        time.Time
-	end       time.Time
-	key       string
-	model     string
-	provider  string // Pi provider id; empty for Claude (never dual-mode)
-	cost      *float64
-	tokens    core.PromptTokens
-	tierCost  *tokenCosts // harness-reported per-class price; nil for Claude
-	tier      string
-	webSearch int64
-}
-
-// endAt is the event's trailing instant: its span end when set, else its point.
-func (e usageEvent) endAt() time.Time {
-	if e.end.After(e.at) {
-		return e.end
-	}
-	return e.at
-}
-
 // addBilledSession folds one session where billed[i] marks the events that
 // contribute cost. Activity folds every event's causal turns before the cost
 // gate, so dedupe never changes active time and a session that recorded turns
@@ -314,7 +278,7 @@ func (e usageEvent) endAt() time.Time {
 // the billed subset contributes money. A nil mask bills every event, which is
 // the no-dedupe case. A nil activity slice is the test/older-parse fallback: it
 // treats the usage event range as one turn.
-func addBilledSession(u *core.WorktreeUsage, harness string, events []usageEvent, activity []activityEvent, billed []bool, price func(usageEvent) pricedEvent, now time.Time) {
+func addBilledSession(u *core.WorktreeUsage, harness string, events []agent.UsageEvent, activity []agent.ActivityEvent, billed []bool, price func(agent.UsageEvent) pricedEvent, now time.Time) {
 	turns := sessionTurns(activity, events)
 	if len(events) == 0 && len(turns) == 0 {
 		return
@@ -334,7 +298,7 @@ func addBilledSession(u *core.WorktreeUsage, harness string, events []usageEvent
 // turns' uncovered openings to the answering models. Attribution uses the
 // complete turns; only the resulting spans are clamped to the clock, so a turn
 // crossing the clock still credits its answering model.
-func attributeTurns(h *core.HarnessUsage, perModel map[string]*core.ModelUsage, turns []turn, events []usageEvent, now time.Time) {
+func attributeTurns(h *core.HarnessUsage, perModel map[string]*core.ModelUsage, turns []turn, events []agent.UsageEvent, now time.Time) {
 	clipped, covered := clipModels(perModel, turns)
 	prefixes := turnOpenings(turns, events, core.MergeSpans(covered))
 	for name, m := range perModel {
@@ -381,11 +345,11 @@ func clipModels(perModel map[string]*core.ModelUsage, turns []turn) (map[string]
 // raw usage spans and cost. The caller clips those spans to the session's
 // causal turns, so model TIME excludes idle between turns without losing a
 // spawn child's call-to-result attribution.
-func foldSession(events []usageEvent, h *core.HarnessUsage, billed []bool, price func(usageEvent) pricedEvent, barriers map[string][]core.Span) map[string]*core.ModelUsage {
+func foldSession(events []agent.UsageEvent, h *core.HarnessUsage, billed []bool, price func(agent.UsageEvent) pricedEvent, barriers map[string][]core.Span) map[string]*core.ModelUsage {
 	perModel := map[string]*core.ModelUsage{}
 	prev := ""
 	for i, e := range events {
-		prev = foldEvent(perModel, h, e, billed == nil || i >= len(billed) || billed[i], prev, price, barriers[e.model])
+		prev = foldEvent(perModel, h, e, billed == nil || i >= len(billed) || billed[i], prev, price, barriers[e.Model])
 	}
 	return perModel
 }
@@ -396,13 +360,13 @@ func foldSession(events []usageEvent, h *core.HarnessUsage, billed []bool, price
 // clips the raw runs to the session's causal turns, so idle never reaches a
 // model's TIME. An isolated event is a point. A non-billed event still chains
 // spans; only its money is skipped.
-func foldEvent(perModel map[string]*core.ModelUsage, h *core.HarnessUsage, e usageEvent, bill bool, prev string, price func(usageEvent) pricedEvent, barriers []core.Span) string {
-	m := modelFor(perModel, e.model)
+func foldEvent(perModel map[string]*core.ModelUsage, h *core.HarnessUsage, e agent.UsageEvent, bill bool, prev string, price func(agent.UsageEvent) pricedEvent, barriers []core.Span) string {
+	m := modelFor(perModel, e.Model)
 	extendRun(m, e, prev, barriers)
 	if bill {
 		foldBilled(m, h, e, price)
 	}
-	return e.model
+	return e.Model
 }
 
 // modelFor returns (creating if needed) the session accumulator for one model.
@@ -418,23 +382,23 @@ func modelFor(perModel map[string]*core.ModelUsage, name string) *core.ModelUsag
 // extendRun chains consecutive same-model events into one raw run; a different
 // model or an empty run starts a new span. Raw spans may include idle between
 // turns; addBilledSession clips them to the causal turns.
-func extendRun(m *core.ModelUsage, e usageEvent, prev string, barriers []core.Span) {
-	if prev == e.model && len(m.Spans) > 0 && !bridgesForeignTurn(&m.Spans[len(m.Spans)-1], e, barriers) {
+func extendRun(m *core.ModelUsage, e agent.UsageEvent, prev string, barriers []core.Span) {
+	if prev == e.Model && len(m.Spans) > 0 && !bridgesForeignTurn(&m.Spans[len(m.Spans)-1], e, barriers) {
 		last := &m.Spans[len(m.Spans)-1]
-		last.Start = core.MinTime(last.Start, e.at)
-		last.End = core.MaxTime(last.End, e.endAt())
+		last.Start = core.MinTime(last.Start, e.At)
+		last.End = core.MaxTime(last.End, e.EndAt())
 		return
 	}
-	m.Spans = append(m.Spans, core.Span{Start: e.at, End: e.endAt()})
+	m.Spans = append(m.Spans, core.Span{Start: e.At, End: e.EndAt()})
 }
 
 // bridgesForeignTurn reports whether chaining the previous span onto e would
 // bridge a turn answered by another model. Such a barrier lies wholly between
 // the previous span's end and e's start, so the chain would cover the foreign
 // answer's turn.
-func bridgesForeignTurn(last *core.Span, e usageEvent, barriers []core.Span) bool {
+func bridgesForeignTurn(last *core.Span, e agent.UsageEvent, barriers []core.Span) bool {
 	for _, b := range barriers {
-		if !b.Start.Before(last.End) && !b.End.After(e.at) {
+		if !b.Start.Before(last.End) && !b.End.After(e.At) {
 			return true
 		}
 	}
@@ -445,7 +409,7 @@ func bridgesForeignTurn(last *core.Span, e usageEvent, barriers []core.Span) boo
 // turns answered by a different model, so a same-model chain never bridges a
 // foreign answer. Turns with no named answer are not barriers; a session where
 // every answer belongs to one model has none either.
-func answerBarriers(turns []turn, events []usageEvent) map[string][]core.Span {
+func answerBarriers(turns []turn, events []agent.UsageEvent) map[string][]core.Span {
 	byAnswer := map[string][]core.Span{}
 	for _, t := range turns {
 		if t.answer != "" {
@@ -457,7 +421,7 @@ func answerBarriers(turns []turn, events []usageEvent) map[string][]core.Span {
 	}
 	names := make(map[string]bool)
 	for _, e := range events {
-		names[e.model] = true
+		names[e.Model] = true
 	}
 	out := make(map[string][]core.Span)
 	for name := range names {
@@ -481,11 +445,11 @@ func foreignAnswerSpans(name string, byAnswer map[string][]core.Span) []core.Spa
 }
 
 // foldBilled adds one event's priced pair to the model and harness totals.
-func foldBilled(m *core.ModelUsage, h *core.HarnessUsage, e usageEvent, price func(usageEvent) pricedEvent) {
+func foldBilled(m *core.ModelUsage, h *core.HarnessUsage, e agent.UsageEvent, price func(agent.UsageEvent) pricedEvent) {
 	p := price(e)
 	m.Cost.Add(p.total)
 	m.Tiers.Add(p.tiers)
-	m.Tokens = m.Tokens.Plus(e.tokens)
+	m.Tokens = m.Tokens.Plus(e.Tokens)
 	h.Cost.Add(p.total)
 }
 
@@ -522,8 +486,8 @@ func (s dedupeScore) beats(o dedupeScore) bool {
 }
 
 // invalidTierCosts reports whether any harness-reported tier price is rejected.
-func invalidTierCosts(c *tokenCosts) bool {
-	return invalidCostPtr(c.input) || invalidCostPtr(c.output) || invalidCostPtr(c.cacheRead) || invalidCostPtr(c.cacheWrite)
+func invalidTierCosts(c *agent.TokenCosts) bool {
+	return invalidCostPtr(c.Input) || invalidCostPtr(c.Output) || invalidCostPtr(c.CacheRead) || invalidCostPtr(c.CacheWrite)
 }
 
 func invalidCostPtr(v *float64) bool { return v != nil && invalidCost(*v) != "" }
@@ -534,21 +498,21 @@ func invalidCostPtr(v *float64) bool { return v != nil && invalidCost(*v) != "" 
 // validators as the fold, so it cannot outscore its valid sibling and bury real
 // money. No warning fires here: folding stays the single warning and
 // unknown-taint site.
-func scoreOf(e usageEvent) dedupeScore {
-	s := dedupeScore{tokens: e.tokens.Total(), valid: e.tokens.Corrupt == 0}
-	if invalidCount(e.webSearch) == "" {
-		s.web = e.webSearch
+func scoreOf(e agent.UsageEvent) dedupeScore {
+	s := dedupeScore{tokens: e.Tokens.Total(), valid: e.Tokens.Corrupt == 0}
+	if invalidCount(e.WebSearch) == "" {
+		s.web = e.WebSearch
 	} else {
 		s.valid = false
 	}
-	if e.cost != nil {
-		if invalidCost(*e.cost) == "" {
-			s.cost, s.hasCost = *e.cost, true
+	if e.Cost != nil {
+		if invalidCost(*e.Cost) == "" {
+			s.cost, s.hasCost = *e.Cost, true
 		} else {
 			s.valid = false
 		}
 	}
-	if e.tierCost != nil && invalidTierCosts(e.tierCost) {
+	if e.TierCost != nil && invalidTierCosts(e.TierCost) {
 		s.valid = false
 	}
 	return s
@@ -568,12 +532,12 @@ type dedupeBest struct {
 // coveredProof reports whether one event's own provider and timestamp fall under
 // its session's subscription proof. It is per-event, so a metered twin in one
 // session is never hidden by a covered copy of the same turn in another.
-type coveredProof func(usageEvent) bool
+type coveredProof func(agent.UsageEvent) bool
 
 // dedupeMasks derives the per-session billed masks from the precomputed best
 // scores, so the fold can compute masks and the disputed-key verdict from one
 // walk.
-func dedupeMasks(sessions [][]usageEvent, best map[string]dedupeBest) [][]bool {
+func dedupeMasks(sessions [][]agent.UsageEvent, best map[string]dedupeBest) [][]bool {
 	masks := make([][]bool, len(sessions))
 	for si, events := range sessions {
 		masks[si] = electBilledMask(events, best)
@@ -600,23 +564,23 @@ func coveredOf(covered []coveredProof, si int) coveredProof {
 	if si < len(covered) && covered[si] != nil {
 		return covered[si]
 	}
-	return func(usageEvent) bool { return false }
+	return func(agent.UsageEvent) bool { return false }
 }
 
 // bestScores records the overall winning score per billed-turn key and whether
 // any metered (uncovered) copy exists. Coverage is read per event, not per
 // session, so a metered twin in one session is never hidden by a covered copy of
 // the same turn in another.
-func bestScores(sessions [][]usageEvent, covered []coveredProof) map[string]dedupeBest {
+func bestScores(sessions [][]agent.UsageEvent, covered []coveredProof) map[string]dedupeBest {
 	best := map[string]dedupeBest{}
 	for si, events := range sessions {
 		cov := coveredOf(covered, si)
 		for _, e := range events {
-			if e.key == "" {
+			if e.Key == "" {
 				continue
 			}
 			s := scoreOf(e)
-			w, ok := best[e.key]
+			w, ok := best[e.Key]
 			// A tie keeps the first occurrence as the winner.
 			if !ok || s.beats(w.score) {
 				w.score = s
@@ -624,7 +588,7 @@ func bestScores(sessions [][]usageEvent, covered []coveredProof) map[string]dedu
 			if !cov(e) {
 				w.hasUncovered = true
 			}
-			best[e.key] = w
+			best[e.Key] = w
 		}
 	}
 	return best
@@ -634,10 +598,10 @@ func bestScores(sessions [][]usageEvent, covered []coveredProof) map[string]dedu
 // measurement: the first copy at the best score wins, regardless of coverage, so
 // the richest record always prices the turn. The coverage verdict is applied
 // later by the fold (see meterDisputed), not here.
-func electBilledMask(events []usageEvent, best map[string]dedupeBest) []bool {
+func electBilledMask(events []agent.UsageEvent, best map[string]dedupeBest) []bool {
 	mask := make([]bool, len(events))
 	for ei, e := range events {
-		if e.key == "" {
+		if e.Key == "" {
 			mask[ei] = true
 			continue
 		}
@@ -650,8 +614,8 @@ func electBilledMask(events []usageEvent, best map[string]dedupeBest) []bool {
 // overall best score wins and later equal duplicates drop. Coverage never
 // changes which copy is elected; it only decides whether the winning copy's bill
 // is disputed (see meterDisputed).
-func electKeyedCopy(mask []bool, ei int, e usageEvent, best map[string]dedupeBest) {
-	w, ok := best[e.key]
+func electKeyedCopy(mask []bool, ei int, e agent.UsageEvent, best map[string]dedupeBest) {
+	w, ok := best[e.Key]
 	if !ok {
 		return
 	}
@@ -660,7 +624,7 @@ func electKeyedCopy(mask []bool, ei int, e usageEvent, best map[string]dedupeBes
 		return // not a tie: a better copy won, or the slot was already taken
 	}
 	mask[ei] = true
-	delete(best, e.key)
+	delete(best, e.Key)
 }
 
 // durationUnits is the mixed-radix basis for humanDuration, largest first.
@@ -748,16 +712,16 @@ func seconds(d time.Duration) int64 {
 // so a covered event never shows a bare $0.00 beside a metered list per tier.
 // API-key and otherwise metered usage still bills, so a proven $0 never claims
 // the whole invoice.
-func usagePricer(a agent, cat catalog, subs subscriptions, warn warnSink) func(usageEvent) pricedEvent {
-	return func(e usageEvent) pricedEvent {
+func usagePricer(a agent.Agent, cat catalog, subs subscriptions, warn warnSink) func(agent.UsageEvent) pricedEvent {
+	return func(e agent.UsageEvent) pricedEvent {
 		p := listPrice(a, cat, e, warn)
-		switch subs.coverage(a.name, e.provider, e.at) {
+		switch subs.coverage(a.Name, e.Provider, e.At) {
 		case coverageAllowance:
 			coverTiers(&p, core.KnownZero)
 		case coverageOveragePossible:
 			// A nonzero search count is spend evidence even when rejected: an
 			// unknown list price must not yield an exact zero.
-			if (p.total.List.Known() && p.total.List.Amount != 0) || e.tokens.HasUsageEvidence() || e.webSearch != 0 || e.cost != nil {
+			if (p.total.List.Known() && p.total.List.Amount != 0) || e.Tokens.HasUsageEvidence() || e.WebSearch != 0 || e.Cost != nil {
 				coverTiers(&p, core.EstimatedZero)
 			} else {
 				coverTiers(&p, core.KnownZero)
@@ -788,11 +752,11 @@ func coverTiers(p *pricedEvent, zero func() core.Money) {
 // harness-supplied cost wins, a catalog-rated token record is priced from the
 // catalog, and everything else (including a catalog-rated record with no
 // catalog) is unknown.
-func listPrice(a agent, cat catalog, e usageEvent, warn warnSink) pricedEvent {
+func listPrice(a agent.Agent, cat catalog, e agent.UsageEvent, warn warnSink) pricedEvent {
 	switch {
-	case e.cost != nil || e.tierCost != nil:
+	case e.Cost != nil || e.TierCost != nil:
 		return piPrice(e, warn)
-	case a.catalogRated && cat != nil:
+	case a.CatalogRated && cat != nil:
 		return cat.priceWith(e, warn)
 	default:
 		return unpriced()
@@ -804,16 +768,16 @@ func listPrice(a agent, cat catalog, e usageEvent, warn warnSink) pricedEvent {
 // leaves every tier absent rather than inventing a breakdown, and a record with
 // only the split leaves the total unknown. A corrupt figure is unknown: a
 // negative subtracts money and an overflow reads as a real bill.
-func piPrice(e usageEvent, warn warnSink) pricedEvent {
+func piPrice(e agent.UsageEvent, warn warnSink) pricedEvent {
 	var p pricedEvent
-	if e.cost != nil {
-		addReportedCost(&p.total.List, *e.cost, "cost.total", warn)
+	if e.Cost != nil {
+		addReportedCost(&p.total.List, *e.Cost, "cost.total", warn)
 	} else {
 		// A record that reports only its per-class split states no total, so the
 		// total stays unknown instead of borrowing a partial breakdown.
 		p.total.List.AddUnknown()
 	}
-	if c := e.tierCost; c != nil {
+	if c := e.TierCost; c != nil {
 		addReportedTiers(&p.tiers, c, warn)
 	}
 	for i := range p.tiers {
@@ -825,11 +789,11 @@ func piPrice(e usageEvent, warn warnSink) pricedEvent {
 
 // addReportedTiers records a harness-reported per-class price. Each field names
 // itself so a rejected figure discloses the class it voided.
-func addReportedTiers(tiers *core.TokenTiers, c *tokenCosts, warn warnSink) {
-	addKnownClass(&tiers[core.TierInput].List, c.input, "tierCost.input", warn)
-	addKnownClass(&tiers[core.TierOutput].List, c.output, "tierCost.output", warn)
-	addKnownClass(&tiers[core.TierCacheRead].List, c.cacheRead, "tierCost.cacheRead", warn)
-	addKnownClass(&tiers[core.TierCacheWrite].List, c.cacheWrite, "tierCost.cacheWrite", warn)
+func addReportedTiers(tiers *core.TokenTiers, c *agent.TokenCosts, warn warnSink) {
+	addKnownClass(&tiers[core.TierInput].List, c.Input, "tierCost.input", warn)
+	addKnownClass(&tiers[core.TierOutput].List, c.Output, "tierCost.output", warn)
+	addKnownClass(&tiers[core.TierCacheRead].List, c.CacheRead, "tierCost.cacheRead", warn)
+	addKnownClass(&tiers[core.TierCacheWrite].List, c.CacheWrite, "tierCost.cacheWrite", warn)
 }
 
 // addKnownClass records a harness-reported class price. A nil field leaves the

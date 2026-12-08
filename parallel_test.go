@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"wtm/internal/agent"
 	"wtm/internal/fs"
 )
 
@@ -63,7 +64,7 @@ func indexWithWorkers(t *testing.T, workers int) sessionIndex {
 	old := fs.ScanWorkers
 	fs.ScanWorkers = workers
 	defer func() { fs.ScanWorkers = old }()
-	idx, err := indexSessions(agents(), sessionErrPolicy{failClosed: true})
+	idx, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true})
 	if err != nil {
 		t.Fatalf("indexSessions(workers=%d): %v", workers, err)
 	}

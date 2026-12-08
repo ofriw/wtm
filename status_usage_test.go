@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
@@ -25,14 +26,14 @@ func fptr(v float64) *float64 { return &v }
 func fixtureUsage() *core.WorktreeUsage {
 	var u core.WorktreeUsage
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	addSession(&u, "pi", []usageEvent{
-		{at: base, model: "deepseek-flash", cost: fptr(2.90)},
-		{at: base.Add(time.Hour), model: "deepseek-flash"},
-		{at: base.Add(2 * time.Hour), model: "grok-4.3", cost: fptr(1.10)},
-	}, pairPricer(func(e usageEvent) core.Money {
+	addSession(&u, "pi", []agent.UsageEvent{
+		{At: base, Model: "deepseek-flash", Cost: fptr(2.90)},
+		{At: base.Add(time.Hour), Model: "deepseek-flash"},
+		{At: base.Add(2 * time.Hour), Model: "grok-4.3", Cost: fptr(1.10)},
+	}, pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		if e.cost != nil {
-			m.AddKnown(*e.cost)
+		if e.Cost != nil {
+			m.AddKnown(*e.Cost)
 		} else {
 			m.AddKnown(0)
 		}
@@ -45,9 +46,9 @@ func fixtureUsage() *core.WorktreeUsage {
 // aggregate test needs no session file.
 func pricedTokens(tk core.PromptTokens) *core.WorktreeUsage {
 	var u core.WorktreeUsage
-	addSession(&u, "pi", []usageEvent{{at: at(0), model: "m", tokens: tk, cost: fptr(1)}}, pairPricer(func(e usageEvent) core.Money {
+	addSession(&u, "pi", []agent.UsageEvent{{At: at(0), Model: "m", Tokens: tk, Cost: fptr(1)}}, pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		m.AddKnown(*e.cost)
+		m.AddKnown(*e.Cost)
 		return m
 	}))
 	return &u
@@ -100,7 +101,7 @@ func TestStatusJSONUsageContract(t *testing.T) {
 // tilde and the JSON flag have something to mark.
 func estimatedUsage() *core.WorktreeUsage {
 	var u core.WorktreeUsage
-	addSession(&u, "claude", []usageEvent{{at: at(0), model: "claude-sonnet-4-6"}}, pairPricer(func(usageEvent) core.Money {
+	addSession(&u, "claude", []agent.UsageEvent{{At: at(0), Model: "claude-sonnet-4-6"}}, pairPricer(func(agent.UsageEvent) core.Money {
 		var m core.Money
 		m.AddEstimated(1.23, core.CauseCacheWrite)
 		return m
@@ -401,11 +402,11 @@ func TestStatusDetailTokenColumns(t *testing.T) {
 		}
 	}
 	var u core.WorktreeUsage
-	addSession(&u, "pi", []usageEvent{
-		{at: at(0), model: "m", tokens: core.PromptTokens{Input: 5_300_000, Output: 732, CacheWrite5m: 714_800}, cost: fptr(1)},
-	}, pairPricer(func(e usageEvent) core.Money {
+	addSession(&u, "pi", []agent.UsageEvent{
+		{At: at(0), Model: "m", Tokens: core.PromptTokens{Input: 5_300_000, Output: 732, CacheWrite5m: 714_800}, Cost: fptr(1)},
+	}, pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		m.AddKnown(*e.cost)
+		m.AddKnown(*e.Cost)
 		return m
 	}))
 	// in is the total prompt size (5.3M + 714.8k = 6.0M), not the uncached slice.
@@ -590,10 +591,10 @@ func TestCostLegendSplitsTableAndDetail(t *testing.T) {
 // a tainted total carries partial:true, while a whole total omits the key.
 func TestStatusPartialJSONFlag(t *testing.T) {
 	var u core.WorktreeUsage
-	addSession(&u, "pi", []usageEvent{{at: at(0), model: "m", cost: fptr(1)}}, pairPricer(func(e usageEvent) core.Money {
+	addSession(&u, "pi", []agent.UsageEvent{{At: at(0), Model: "m", Cost: fptr(1)}}, pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		if e.cost != nil {
-			m.AddKnown(*e.cost)
+		if e.Cost != nil {
+			m.AddKnown(*e.Cost)
 		}
 		return m
 	}))
@@ -647,8 +648,8 @@ func TestStatusPartialDerivedValuesAreMarked(t *testing.T) {
 {"type":"message","timestamp":"2026-01-01T00:00:10Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 `, 0o644)
 	idx := sessionIndex{fs.Canonical(dir): {
-		{path: filepath.Join(dir, "missing.jsonl"), harness: piAgent.name},
-		{path: good, harness: piAgent.name},
+		{path: filepath.Join(dir, "missing.jsonl"), harness: agent.PiAgent.Name},
+		{path: good, harness: agent.PiAgent.Name},
 	}}
 	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
 	if err == nil {
@@ -679,7 +680,7 @@ func TestStatusPartialDerivedValuesAreMarked(t *testing.T) {
 	if !j.Partial || j.ActiveSeconds == nil || *j.ActiveSeconds != 10 {
 		t.Fatalf("worktree JSON = %+v, want partial with activeSeconds 10", j)
 	}
-	pi := j.Usage[piAgent.name]
+	pi := j.Usage[agent.PiAgent.Name]
 	if !pi.Partial {
 		t.Error("harness partial flag lost")
 	}
@@ -783,7 +784,7 @@ func TestWorktreeCostMoney(t *testing.T) {
 // $0.00, never unknown.
 func TestWorktreeZeroCostIsKnown(t *testing.T) {
 	var u core.WorktreeUsage
-	addSession(&u, "pi", []usageEvent{{at: at(0), model: "m"}}, pairPricer(func(usageEvent) core.Money {
+	addSession(&u, "pi", []agent.UsageEvent{{At: at(0), Model: "m"}}, pairPricer(func(agent.UsageEvent) core.Money {
 		var m core.Money
 		m.AddKnown(0)
 		return m
@@ -801,7 +802,7 @@ func TestWorktreeZeroCostIsKnown(t *testing.T) {
 // events but no price reads "unknown", not "-" and not a number.
 func TestDetailBlockUnknownCost(t *testing.T) {
 	var u core.WorktreeUsage
-	addSession(&u, "claude", []usageEvent{{at: at(0), model: "claude-sonnet-4-6"}}, pairPricer(func(usageEvent) core.Money {
+	addSession(&u, "claude", []agent.UsageEvent{{At: at(0), Model: "claude-sonnet-4-6"}}, pairPricer(func(agent.UsageEvent) core.Money {
 		var m core.Money
 		m.AddUnknown()
 		return m
@@ -821,7 +822,7 @@ func TestDetailBlockUnknownCost(t *testing.T) {
 // "0s", so real activity must not hide behind "-".
 func TestCellActiveZeroSpanIsZeroSeconds(t *testing.T) {
 	var u core.WorktreeUsage
-	addSession(&u, "pi", []usageEvent{{at: at(0), model: "m"}}, pairPricer(func(usageEvent) core.Money {
+	addSession(&u, "pi", []agent.UsageEvent{{At: at(0), Model: "m"}}, pairPricer(func(agent.UsageEvent) core.Money {
 		var m core.Money
 		m.AddKnown(0)
 		return m
@@ -1048,11 +1049,11 @@ func TestStatusPartialZeroSecondsJSONStaysQualified(t *testing.T) {
 // breakdown without parsing the table.
 func TestStatusJSONTiers(t *testing.T) {
 	var u core.WorktreeUsage
-	price := usagePricer(agent{name: "pi"}, nil, subscriptions{}, nil)
-	addSession(&u, "pi", []usageEvent{{
-		at: at(0), model: "m", cost: fptr(0.30),
-		tokens:   core.PromptTokens{Input: 1000, Output: 500, CacheRead: 2000, CacheWrite5m: 100},
-		tierCost: &tokenCosts{input: fptr(0.10), output: fptr(0.15), cacheRead: fptr(0.04), cacheWrite: fptr(0.01)},
+	price := usagePricer(agent.Agent{Name: "pi"}, nil, subscriptions{}, nil)
+	addSession(&u, "pi", []agent.UsageEvent{{
+		At: at(0), Model: "m", Cost: fptr(0.30),
+		Tokens:   core.PromptTokens{Input: 1000, Output: 500, CacheRead: 2000, CacheWrite5m: 100},
+		TierCost: &agent.TokenCosts{Input: fptr(0.10), Output: fptr(0.15), CacheRead: fptr(0.04), CacheWrite: fptr(0.01)},
 	}}, price)
 	w := core.Worktree{Path: "/w", Usage: &u}
 	out := captureStdout(t, func() {
@@ -1091,11 +1092,11 @@ func TestStatusJSONTiers(t *testing.T) {
 // recorded build omits only the rate, so the contract never carries a 100%.
 func TestStatusJSONCacheMetricsOmitted(t *testing.T) {
 	var u core.WorktreeUsage
-	price := usagePricer(agent{name: "pi"}, nil, subscriptions{}, nil)
-	addSession(&u, "pi", []usageEvent{
-		{at: at(0), model: "notokens", cost: fptr(0.10)},
-		{at: at(0), model: "outputonly", cost: fptr(0.10), tokens: core.PromptTokens{Output: 500}},
-		{at: at(0), model: "nobuild", cost: fptr(0.10), tokens: core.PromptTokens{CacheRead: 5000}},
+	price := usagePricer(agent.Agent{Name: "pi"}, nil, subscriptions{}, nil)
+	addSession(&u, "pi", []agent.UsageEvent{
+		{At: at(0), Model: "notokens", Cost: fptr(0.10)},
+		{At: at(0), Model: "outputonly", Cost: fptr(0.10), Tokens: core.PromptTokens{Output: 500}},
+		{At: at(0), Model: "nobuild", Cost: fptr(0.10), Tokens: core.PromptTokens{CacheRead: 5000}},
 	}, price)
 	w := core.Worktree{Path: "/w", Usage: &u}
 	out := captureStdout(t, func() {
@@ -1124,11 +1125,11 @@ func TestStatusJSONCacheMetricsOmitted(t *testing.T) {
 // count but omit the rate, so no consumer ever reads a false 100%.
 func TestStatusJSONCacheKeysConsumer(t *testing.T) {
 	var u core.WorktreeUsage
-	price := usagePricer(agent{name: "pi"}, nil, subscriptions{}, nil)
-	addSession(&u, "pi", []usageEvent{
-		{at: at(0), model: "withtokens", cost: fptr(0.30), tokens: core.PromptTokens{Input: 1000, CacheRead: 2000}},
-		{at: at(0), model: "notokens", cost: fptr(0.10)},
-		{at: at(0), model: "nobuild", cost: fptr(0.10), tokens: core.PromptTokens{CacheRead: 5000}},
+	price := usagePricer(agent.Agent{Name: "pi"}, nil, subscriptions{}, nil)
+	addSession(&u, "pi", []agent.UsageEvent{
+		{At: at(0), Model: "withtokens", Cost: fptr(0.30), Tokens: core.PromptTokens{Input: 1000, CacheRead: 2000}},
+		{At: at(0), Model: "notokens", Cost: fptr(0.10)},
+		{At: at(0), Model: "nobuild", Cost: fptr(0.10), Tokens: core.PromptTokens{CacheRead: 5000}},
 	}, price)
 	w := core.Worktree{Path: "/w", Usage: &u}
 	out := captureStdout(t, func() {
@@ -1212,7 +1213,7 @@ func TestListColumnFollowsTheData(t *testing.T) {
 // billed $0 metered $list, so the LIST column has a value to carry.
 func subscriptionUsage(now time.Time, list float64) *core.WorktreeUsage {
 	var u core.WorktreeUsage
-	addSession(&u, "pi", []usageEvent{{at: now, model: "m"}}, func(usageEvent) pricedEvent {
+	addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "m"}}, func(agent.UsageEvent) pricedEvent {
 		var l, billed core.Money
 		l.AddKnown(list)
 		billed.AddKnown(0)
@@ -1546,7 +1547,7 @@ func TestLoadUsageUsesReportInstant(t *testing.T) {
 `, 0o644)
 	ws := workspace{
 		wts: []core.Worktree{{Path: dir}},
-		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}},
+		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: agent.PiAgent.Name}}},
 	}
 	if err := ws.loadUsage(nil, report); err != nil {
 		t.Fatalf("loadUsage: %v", err)
@@ -1584,7 +1585,7 @@ func TestClaudeCorruptSearchWarnsWhenRatesCannotResolve(t *testing.T) {
 	if rows[0]["cost"] != nil {
 		t.Errorf("cost = %v, want null: two rejected figures cannot price an exact total", rows[0]["cost"])
 	}
-	if model := statusModel(t, rows[0], claudeAgent.name, "claude-sonnet-4-6"); model["cost"] != nil {
+	if model := statusModel(t, rows[0], agent.ClaudeAgent.Name, "claude-sonnet-4-6"); model["cost"] != nil {
 		t.Errorf("model cost = %v, want null", model["cost"])
 	}
 }
@@ -1643,7 +1644,7 @@ func TestSettingsRefusalWarnsOncePerRun(t *testing.T) {
 	mkClaudeSession(t, sub, "nested", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	pinRates(t)
-	if err := os.MkdirAll(filepath.Join(wt, claudeSettingsFile), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(wt, agent.ClaudeSettingsFile), 0o700); err != nil {
 		t.Fatal(err)
 	}
 

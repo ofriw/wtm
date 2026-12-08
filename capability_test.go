@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/testutil"
 )
@@ -94,7 +95,7 @@ func TestMCPCapabilityEquallySupported(t *testing.T) {
 	}
 	t.Run("corrupt counts as absent", func(t *testing.T) {
 		root := t.TempDir()
-		testutil.WriteFile(t, filepath.Join(root, piNativeMCPFile), "{not json", 0o644)
+		testutil.WriteFile(t, filepath.Join(root, agent.PiNativeMCPFile), "{not json", 0o644)
 		in := capInput{root: root, mcp: mcpConfigs(root, nil)}
 		if got := mcpCapability.probe(in); got != core.CapAbsent {
 			t.Errorf("corrupt config: mcp = %v, want absent", got)

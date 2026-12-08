@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"wtm/internal/agent"
 )
 
 // TestDecoderTypeSetGuard pins the record-type sets each harness consumes, so a
@@ -14,7 +15,7 @@ import (
 // of vanishing. It mirrors TestDecoderTagGuard: both sides of the contract are
 // asserted from the same table of inputs.
 func TestDecoderTypeSetGuard(t *testing.T) {
-	roundTrip := func(name string, parse func(*bufio.Reader) (sessionParse, error), line string) sessionParse {
+	roundTrip := func(name string, parse func(*bufio.Reader) (agent.SessionParse, error), line string) agent.SessionParse {
 		t.Helper()
 		p, err := parse(bufio.NewReader(strings.NewReader(line + "\n")))
 		if err != nil {
@@ -43,7 +44,7 @@ func TestDecoderTypeSetGuard(t *testing.T) {
 		{"claude user", `{"type":"user","timestamp":"2026-01-01T00:00:00Z","message":{"content":[{"type":"text","text":"hi"}]}}`, "claude", 0, 0, ""},
 		{"claude unknown", `{"type":"assistant_turn_v2","timestamp":"2026-01-01T00:00:00Z","requestId":"r2","message":{"id":"m2","model":"x","usage":{"input_tokens":50000,"output_tokens":5000}}}`, "claude", 0, 1, "assistant_turn_v2"},
 		{"claude unreadable usage", `{"timestamp":"2026-01-01T00:00:00Z","message":{"id":"x","model":"m","usage":{"input_tokens":1}}}`, "claude", 0, 1, ""},
-		{"claude unknown oversized", `{"type":"future_billing","timestamp":"2026-01-01T00:00:00Z","message":{"id":"x","model":"m","usage":{"input_tokens":1},"pad":"` + strings.Repeat("a", maxSessionHeader) + `"}}`, "claude", 0, 1, ""},
+		{"claude unknown oversized", `{"type":"future_billing","timestamp":"2026-01-01T00:00:00Z","message":{"id":"x","model":"m","usage":{"input_tokens":1},"pad":"` + strings.Repeat("a", agent.MaxSessionHeader) + `"}}`, "claude", 0, 1, ""},
 		{"pi model_change usage", `{"type":"model_change","timestamp":"2026-01-01T00:00:00Z","usage":{"cost":{"total":1}}}`, "pi", 0, 1, "model_change"},
 		{"claude user usage", `{"type":"user","timestamp":"2026-01-01T00:00:00Z","usage":{"input_tokens":1}}`, "claude", 0, 1, "user"},
 		{"claude malformed assistant", `{"type":"assistant","timestamp":"bad"quote","message":{"id":"x","model":"m","usage":{"input_tokens":1}}}`, "claude", 0, 1, ""},
@@ -54,11 +55,11 @@ func TestDecoderTypeSetGuard(t *testing.T) {
 				fn = claudeUsageEvents
 			}
 			p := roundTrip(tc.name, fn, tc.line)
-			if len(p.events) != tc.wantEvents || p.dropped != tc.wantDropped {
-				t.Errorf("events = %d (want %d), dropped = %d (want %d)", len(p.events), tc.wantEvents, p.dropped, tc.wantDropped)
+			if len(p.Events) != tc.wantEvents || p.Dropped != tc.wantDropped {
+				t.Errorf("events = %d (want %d), dropped = %d (want %d)", len(p.Events), tc.wantEvents, p.Dropped, tc.wantDropped)
 			}
-			if tc.wantUnsup != "" && p.unsupported[tc.wantUnsup] != 1 {
-				t.Errorf("unsupported[%s] = %d, want 1", tc.wantUnsup, p.unsupported[tc.wantUnsup])
+			if tc.wantUnsup != "" && p.Unsupported[tc.wantUnsup] != 1 {
+				t.Errorf("unsupported[%s] = %d, want 1", tc.wantUnsup, p.Unsupported[tc.wantUnsup])
 			}
 		})
 	}

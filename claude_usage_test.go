@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/testutil"
 )
@@ -28,19 +29,19 @@ const claudeFixture = `{"type":"queue-operation","operation":"dequeue","cwd":nul
 {"type":"user","timestamp":"2026-01-01T00:00:05Z","message":{"role":"user"}}
 `
 
-func parseClaudeFixture(t *testing.T) []usageEvent {
+func parseClaudeFixture(t *testing.T) []agent.UsageEvent {
 	t.Helper()
 	parsed, err := claudeUsageEvents(bufio.NewReader(strings.NewReader(claudeFixture)))
 	if err != nil {
 		t.Fatalf("claudeUsageEvents: %v", err)
 	}
-	return parsed.events
+	return parsed.Events
 }
 
 // keptBilled returns the events a billed mask marks, so a test can inspect the
 // dedupe outcome the way folding does.
-func keptBilled(events []usageEvent, billed []bool) []usageEvent {
-	var out []usageEvent
+func keptBilled(events []agent.UsageEvent, billed []bool) []agent.UsageEvent {
+	var out []agent.UsageEvent
 	for i, e := range events {
 		if billed[i] {
 			out = append(out, e)
@@ -52,9 +53,9 @@ func keptBilled(events []usageEvent, billed []bool) []usageEvent {
 // dedupeOne runs the worktree-level dedupe the way buildUsageForTest does and returns
 // the surviving billed events, so the tests pin the dedupe contract, not its
 // plumbing.
-func dedupeOne(sessions ...[]usageEvent) []usageEvent {
+func dedupeOne(sessions ...[]agent.UsageEvent) []agent.UsageEvent {
 	billed := dedupeKeyedEvents(sessions, nil)
-	var out []usageEvent
+	var out []agent.UsageEvent
 	for i, s := range sessions {
 		out = append(out, keptBilled(s, billed[i])...)
 	}
@@ -75,17 +76,17 @@ func TestClaudeUsageDedupePrefersLargest(t *testing.T) {
 	// The two records for turn x collapse to the one with output 400 and the
 	// web-search count.
 	first := events[0]
-	if first.tokens.Output != 400 {
-		t.Errorf("output = %d, want 400 (largest stream wins)", first.tokens.Output)
+	if first.Tokens.Output != 400 {
+		t.Errorf("output = %d, want 400 (largest stream wins)", first.Tokens.Output)
 	}
-	if first.tokens.CacheWrite5m != 20 || first.tokens.CacheWrite1h != 0 {
-		t.Errorf("cache classes = %+v, want 5m=20 1h=0", first.tokens)
+	if first.Tokens.CacheWrite5m != 20 || first.Tokens.CacheWrite1h != 0 {
+		t.Errorf("cache classes = %+v, want 5m=20 1h=0", first.Tokens)
 	}
-	if first.webSearch != 2 {
-		t.Errorf("webSearch = %d, want 2", first.webSearch)
+	if first.WebSearch != 2 {
+		t.Errorf("webSearch = %d, want 2", first.WebSearch)
 	}
-	if first.tier != "standard" {
-		t.Errorf("tier = %q, want standard", first.tier)
+	if first.Tier != "standard" {
+		t.Errorf("tier = %q, want standard", first.Tier)
 	}
 }
 
@@ -94,10 +95,10 @@ func TestClaudeUsageDedupePrefersLargest(t *testing.T) {
 // prices once, and the most complete record wins regardless of which file
 // holds it.
 func TestClaudeUsageDedupeAcrossSessions(t *testing.T) {
-	event := func(id string, output int64) usageEvent {
-		return usageEvent{at: at(0), key: id + ":r1", model: "m", tokens: core.PromptTokens{Output: output}}
+	event := func(id string, output int64) agent.UsageEvent {
+		return agent.UsageEvent{At: at(0), Key: id + ":r1", Model: "m", Tokens: core.PromptTokens{Output: output}}
 	}
-	sessions := [][]usageEvent{
+	sessions := [][]agent.UsageEvent{
 		{event("m1", 100), event("m2", 10)},
 		{event("m1", 400)},
 	}
@@ -106,10 +107,10 @@ func TestClaudeUsageDedupeAcrossSessions(t *testing.T) {
 	if len(a) != 1 {
 		t.Fatalf("session a kept %d events, want 1 (m2 only): %+v", len(a), a)
 	}
-	if a[0].key != "m2:r1" {
-		t.Errorf("session a kept %q, want m2 only", a[0].key)
+	if a[0].Key != "m2:r1" {
+		t.Errorf("session a kept %q, want m2 only", a[0].Key)
 	}
-	if len(b) != 1 || b[0].tokens.Output != 400 {
+	if len(b) != 1 || b[0].Tokens.Output != 400 {
 		t.Errorf("session b = %+v, want the largest m1 record alone", b)
 	}
 }
@@ -118,14 +119,14 @@ func TestClaudeUsageDedupeAcrossSessions(t *testing.T) {
 // turn that tie on tokens must keep the larger web-search count, whose catalog
 // price is real money.
 func TestClaudeDedupeWebSearchBreaksTokenTie(t *testing.T) {
-	mk := func(web int64) usageEvent {
-		return usageEvent{at: at(0), key: "m1:r1", model: "m", tokens: core.PromptTokens{Output: 10}, webSearch: web}
+	mk := func(web int64) agent.UsageEvent {
+		return agent.UsageEvent{At: at(0), Key: "m1:r1", Model: "m", Tokens: core.PromptTokens{Output: 10}, WebSearch: web}
 	}
-	sessions := [][]usageEvent{{mk(1)}, {mk(3)}}
+	sessions := [][]agent.UsageEvent{{mk(1)}, {mk(3)}}
 	billed := dedupeKeyedEvents(sessions, nil)
 	kept := keptBilled(sessions[0], billed[0])
 	kept = append(kept, keptBilled(sessions[1], billed[1])...)
-	if len(kept) != 1 || kept[0].webSearch != 3 {
+	if len(kept) != 1 || kept[0].WebSearch != 3 {
 		t.Fatalf("kept = %+v, want the webSearch=3 record alone", kept)
 	}
 }
@@ -141,8 +142,8 @@ func TestClaudeCorruptWebSearchDuplicateLosesToValidSibling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept := dedupeOne(parsed.events)
-	if len(kept) != 1 || kept[0].webSearch != 1 {
+	kept := dedupeOne(parsed.Events)
+	if len(kept) != 1 || kept[0].WebSearch != 1 {
 		t.Fatalf("kept = %+v, want the webSearch=1 record alone", kept)
 	}
 }
@@ -156,13 +157,13 @@ func TestClaudeKeylessRecordsSurviveDedupe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events := parsed.events
+	events := parsed.Events
 	if len(events) != 2 {
 		t.Fatalf("got %d events, want 2", len(events))
 	}
 	for i, e := range events {
-		if e.key != "" {
-			t.Errorf("events[%d].key = %q, want empty", i, e.key)
+		if e.Key != "" {
+			t.Errorf("events[%d].Key = %q, want empty", i, e.Key)
 		}
 	}
 	if kept := dedupeOne(events); len(kept) != 2 {
@@ -189,7 +190,7 @@ func TestClaudeUsageReadErrorKeepsCompletedRecords(t *testing.T) {
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("err = %v, want io.ErrUnexpectedEOF", err)
 	}
-	if len(parsed.events) != 1 {
+	if len(parsed.Events) != 1 {
 		t.Fatalf("completed record lost: got %+v", parsed)
 	}
 }
@@ -204,7 +205,7 @@ func TestClaudeUsageTruncatedFinalRecordKeepsCompleted(t *testing.T) {
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("err = %v, want io.ErrUnexpectedEOF", err)
 	}
-	if len(parsed.events) != 1 {
+	if len(parsed.Events) != 1 {
 		t.Fatalf("completed record lost: got %+v", parsed)
 	}
 }
@@ -212,8 +213,8 @@ func TestClaudeUsageTruncatedFinalRecordKeepsCompleted(t *testing.T) {
 func TestClaudeUsageUnclassifiedCacheWrite(t *testing.T) {
 	events := dedupeOne(parseClaudeFixture(t))
 	second := events[1]
-	if second.tokens.UnclassifiedCacheWrite != 50 {
-		t.Fatalf("unclassifiedCacheWrite = %d, want 50", second.tokens.UnclassifiedCacheWrite)
+	if second.Tokens.UnclassifiedCacheWrite != 50 {
+		t.Fatalf("unclassifiedCacheWrite = %d, want 50", second.Tokens.UnclassifiedCacheWrite)
 	}
 }
 
@@ -224,7 +225,7 @@ func TestClaudeUsageSkipsUntimestamped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, dropped := parsed.events, parsed.dropped
+	events, dropped := parsed.Events, parsed.Dropped
 	if len(events) != 0 {
 		t.Fatalf("untimestamped record produced %d events, want 0", len(events))
 	}
@@ -237,21 +238,21 @@ func TestClaudeUsageSkipsUntimestamped(t *testing.T) {
 // contract: an oversized billed record with a nested type is counted once, and
 // the next good record still prices.
 func TestClaudeUsageOversizedRecordIsDropped(t *testing.T) {
-	big := `{"data":{"type":"progress"},"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{"id":"big","model":"m","usage":{"input_tokens":999999},"pad":"` + strings.Repeat("a", maxSessionHeader) + `"}}`
+	big := `{"data":{"type":"progress"},"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{"id":"big","model":"m","usage":{"input_tokens":999999},"pad":"` + strings.Repeat("a", agent.MaxSessionHeader) + `"}}`
 	good := `{"type":"assistant","timestamp":"2026-01-01T00:00:01Z","requestId":"good","message":{"id":"good","model":"m","usage":{"input_tokens":100,"output_tokens":10}}}`
 	parsed, err := claudeUsageEvents(bufio.NewReader(strings.NewReader(big + "\n" + good + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, dropped := parsed.events, parsed.dropped
+	events, dropped := parsed.Events, parsed.Dropped
 	if dropped != 1 {
 		t.Errorf("dropped = %d, want 1", dropped)
 	}
 	if len(events) != 1 {
 		t.Fatalf("got %d events, want only the good record: %+v", len(events), events)
 	}
-	if events[0].tokens.Input != 100 || events[0].tokens.Output != 10 {
-		t.Errorf("good record tokens = %+v, want input=100 output=10", events[0].tokens)
+	if events[0].Tokens.Input != 100 || events[0].Tokens.Output != 10 {
+		t.Errorf("good record tokens = %+v, want input=100 output=10", events[0].Tokens)
 	}
 }
 
@@ -265,7 +266,7 @@ func TestClaudeUsageSkipsNonAssistant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, dropped := parsed.events, parsed.dropped
+	events, dropped := parsed.Events, parsed.Dropped
 	if len(events) != 0 {
 		t.Fatalf("non-assistant record produced %d events, want 0", len(events))
 	}
@@ -294,7 +295,7 @@ func TestClaudeUsageSkipsCorruptLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, dropped := parsed.events, parsed.dropped
+	events, dropped := parsed.Events, parsed.Dropped
 	if len(events) != 3 {
 		t.Fatalf("got %d candidate events, want 3: %+v", len(events), events)
 	}
@@ -303,11 +304,11 @@ func TestClaudeUsageSkipsCorruptLines(t *testing.T) {
 	}
 	deduped := dedupeOne(events)
 	first := deduped[0]
-	if first.tokens.Output != 400 || first.webSearch != 2 || first.tier != "standard" {
+	if first.Tokens.Output != 400 || first.WebSearch != 2 || first.Tier != "standard" {
 		t.Errorf("good turn corrupted: %+v, want output=400 webSearch=2 tier=standard", first)
 	}
-	if second := deduped[1]; second.tokens.UnclassifiedCacheWrite != 50 {
-		t.Errorf("unclassifiedCacheWrite = %d, want 50", second.tokens.UnclassifiedCacheWrite)
+	if second := deduped[1]; second.Tokens.UnclassifiedCacheWrite != 50 {
+		t.Errorf("unclassifiedCacheWrite = %d, want 50", second.Tokens.UnclassifiedCacheWrite)
 	}
 }
 
@@ -328,7 +329,7 @@ func TestClaudeActivityCausalTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	blocks := sessionBlocks(parsed.activity)
+	blocks := sessionBlocks(parsed.Activity)
 	if got := core.UnionDuration(blocks); got != 70*time.Second {
 		t.Fatalf("active = %v, want 70s", got)
 	}
@@ -340,7 +341,7 @@ func TestClaudeActivityCausalTurns(t *testing.T) {
 // TestClaudeOversizedNonBilledRecordsDoNotDrop pins the precise-loss fix: a
 // huge progress or user record cannot bill, even with a nested assistant type.
 func TestClaudeOversizedNonBilledRecordsDoNotDrop(t *testing.T) {
-	pad := strings.Repeat("a", maxSessionHeader)
+	pad := strings.Repeat("a", agent.MaxSessionHeader)
 	progress := `{"data":{"type":"assistant"},"type":"progress","timestamp":"2026-01-01T00:00:00Z","pad":"` + pad + `"}`
 	user := `{"type":"user","timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":"` + pad + `"}}`
 	good := `{"type":"assistant","timestamp":"2026-01-01T00:00:02Z","requestId":"r1","message":{"id":"m1","model":"m","usage":{"input_tokens":1}}}`
@@ -348,11 +349,11 @@ func TestClaudeOversizedNonBilledRecordsDoNotDrop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.dropped != 0 {
-		t.Fatalf("dropped = %d, want 0 for non-billed oversized records", parsed.dropped)
+	if parsed.Dropped != 0 {
+		t.Fatalf("dropped = %d, want 0 for non-billed oversized records", parsed.Dropped)
 	}
-	if len(parsed.events) != 1 {
-		t.Fatalf("events = %d, want the good record", len(parsed.events))
+	if len(parsed.Events) != 1 {
+		t.Fatalf("events = %d, want the good record", len(parsed.Events))
 	}
 }
 
@@ -375,7 +376,7 @@ func claudeCatalogStatus(t *testing.T, rates, usage string) (map[string]any, str
 	if rc != 0 {
 		t.Fatalf("status exit %d: %s", rc, stderr)
 	}
-	return statusModel(t, statusRows(t, stdout)[0], claudeAgent.name, "m"), stderr
+	return statusModel(t, statusRows(t, stdout)[0], agent.ClaudeAgent.Name, "m"), stderr
 }
 
 // TestClaudeUnreadableFigureKeepsSiblings pins the unreadable-figure scoping for Claude: a count this
@@ -470,8 +471,8 @@ func TestClaudeRealAssistantShapePrices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.events) != 1 {
-		t.Fatalf("events = %d, want 1: %+v", len(parsed.events), parsed.events)
+	if len(parsed.Events) != 1 {
+		t.Fatalf("events = %d, want 1: %+v", len(parsed.Events), parsed.Events)
 	}
-	assertCost(t, testRates(t).priceWith(parsed.events[0], nil), 0.0175, true)
+	assertCost(t, testRates(t).priceWith(parsed.Events[0], nil), 0.0175, true)
 }

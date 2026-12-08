@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 
+	"wtm/internal/agent"
 	"wtm/internal/core"
 )
 
@@ -115,6 +116,8 @@ func dispatch(cmd string, g *globals, rest []string) error {
 
 func run(args []string) int {
 	g := &globals{color: colorAuto, progress: progressAuto}
+	agent.PiAgent.ParseUsage = piUsageEvents
+	agent.ClaudeAgent.ParseUsage = claudeUsageEvents
 	fs := flag.NewFlagSet("wtm", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	g.register(fs)

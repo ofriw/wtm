@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
 )
@@ -16,12 +17,12 @@ import (
 
 func TestPiAgentDir(t *testing.T) {
 	sb := sandbox(t)
-	if got := piAgent.configDir(); got != sb.AgentDir {
-		t.Fatalf("piAgent.configDir() = %q, want %q", got, sb.AgentDir)
+	if got := agent.PiAgent.ConfigDir(); got != sb.AgentDir {
+		t.Fatalf("agent.PiAgent.ConfigDir() = %q, want %q", got, sb.AgentDir)
 	}
 	t.Setenv("PI_CODING_AGENT_DIR", "")
-	if got, want := piAgent.configDir(), filepath.Join(sb.Home, ".pi", "agent"); got != want {
-		t.Fatalf("default piAgent.configDir() = %q, want %q", got, want)
+	if got, want := agent.PiAgent.ConfigDir(), filepath.Join(sb.Home, ".pi", "agent"); got != want {
+		t.Fatalf("default agent.PiAgent.ConfigDir() = %q, want %q", got, want)
 	}
 }
 
@@ -42,7 +43,7 @@ func TestSessionCWD(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := filepath.Join(dir, fmt.Sprintf("s%d.jsonl", i))
 			testutil.WriteFile(t, p, tc.content, 0o644)
-			if got, err := piAgent.readSessionOwner(p); err != nil || got != tc.want {
+			if got, err := agent.PiAgent.ReadSessionOwner(p); err != nil || got != tc.want {
 				t.Fatalf("session owner = %q, error %v, want %q", got, err, tc.want)
 			}
 		})
@@ -50,14 +51,14 @@ func TestSessionCWD(t *testing.T) {
 
 	t.Run("oversize header returns empty", func(t *testing.T) {
 		p := filepath.Join(dir, "big.jsonl")
-		testutil.WriteFile(t, p, "{\"cwd\":\""+strings.Repeat("a", maxSessionHeader)+"\"}\n", 0o644)
-		if got, err := piAgent.readSessionOwner(p); err != nil || got != "" {
+		testutil.WriteFile(t, p, "{\"cwd\":\""+strings.Repeat("a", agent.MaxSessionHeader)+"\"}\n", 0o644)
+		if got, err := agent.PiAgent.ReadSessionOwner(p); err != nil || got != "" {
 			t.Fatalf("oversize must return empty, got %d chars, error %v", len(got), err)
 		}
 	})
 
 	t.Run("nonexistent path reports error", func(t *testing.T) {
-		if got, err := piAgent.readSessionOwner(filepath.Join(dir, "nope")); !os.IsNotExist(err) || got != "" {
+		if got, err := agent.PiAgent.ReadSessionOwner(filepath.Join(dir, "nope")); !os.IsNotExist(err) || got != "" {
 			t.Fatalf("nonexistent must report missing path, got %q, error %v", got, err)
 		}
 	})
@@ -66,7 +67,7 @@ func TestSessionCWD(t *testing.T) {
 // mustIndexSessions builds the session index once for a test, failing on error.
 func mustIndexSessions(t *testing.T) sessionIndex {
 	t.Helper()
-	idx, err := indexSessions(agents(), sessionErrPolicy{failClosed: true})
+	idx, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true})
 	if err != nil {
 		t.Fatalf("indexSessions: %v", err)
 	}
@@ -109,7 +110,7 @@ func TestIndexPiSessions(t *testing.T) {
 	})
 
 	t.Run("recursive walk ignores non-jsonl entries", func(t *testing.T) {
-		base := filepath.Join(piAgent.configDir(), "sessions")
+		base := filepath.Join(agent.PiAgent.ConfigDir(), "sessions")
 		header := "{\"cwd\":" + fmt.Sprintf("%q", wt) + "}\n"
 		testutil.WriteFile(t, filepath.Join(base, "loose.jsonl"), header, 0o644)
 		testutil.WriteFile(t, filepath.Join(base, "sdir", "notes.txt"), header, 0o644)
@@ -295,7 +296,7 @@ func TestCopyPiHarnessPI(t *testing.T) {
 // frame would erase.
 func TestCorruptMCPConfigWarnsThroughRenderer(t *testing.T) {
 	root := t.TempDir()
-	testutil.WriteFile(t, filepath.Join(root, projectMCPFile), "{not json", 0o644)
+	testutil.WriteFile(t, filepath.Join(root, agent.ProjectMCPFile), "{not json", 0o644)
 	events := make(chan progressEvent, 8)
 	p := &progress{ctx: t.Context(), events: events}
 	mcpConfigs(root, p)

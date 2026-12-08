@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
@@ -27,29 +28,29 @@ const piFixture = `{"type":"session","version":3,"id":"s","timestamp":"2026-01-0
 {"type":"compaction","id":"x","timestamp":"2026-01-01T00:00:07Z","summary":"handoff"}
 `
 
-func parsePi(t *testing.T, lines ...string) []usageEvent {
+func parsePi(t *testing.T, lines ...string) []agent.UsageEvent {
 	t.Helper()
 	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n")))
 	if err != nil {
 		t.Fatalf("piUsageEvents: %v", err)
 	}
-	return parsed.events
+	return parsed.Events
 }
 
-func parsePiFixture(t *testing.T) []usageEvent { return parsePi(t, piFixture) }
+func parsePiFixture(t *testing.T) []agent.UsageEvent { return parsePi(t, piFixture) }
 
-func assertPiEvent(t *testing.T, e usageEvent, model string, cost *float64) {
+func assertPiEvent(t *testing.T, e agent.UsageEvent, model string, cost *float64) {
 	t.Helper()
-	if e.model != model {
-		t.Errorf("model = %q, want %q", e.model, model)
+	if e.Model != model {
+		t.Errorf("model = %q, want %q", e.Model, model)
 	}
 	switch {
-	case cost == nil && e.cost != nil:
-		t.Errorf("cost = %v, want nil", *e.cost)
-	case cost != nil && e.cost == nil:
+	case cost == nil && e.Cost != nil:
+		t.Errorf("cost = %v, want nil", *e.Cost)
+	case cost != nil && e.Cost == nil:
 		t.Errorf("cost = nil, want %v", *cost)
-	case cost != nil && *e.cost != *cost:
-		t.Errorf("cost = %v, want %v", *e.cost, *cost)
+	case cost != nil && *e.Cost != *cost:
+		t.Errorf("cost = %v, want %v", *e.Cost, *cost)
 	}
 }
 
@@ -67,10 +68,10 @@ func TestPiUsageReadErrorKeepsCompletedRecords(t *testing.T) {
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("err = %v, want io.ErrUnexpectedEOF", err)
 	}
-	if len(parsed.events) != 1 {
+	if len(parsed.Events) != 1 {
 		t.Fatalf("completed record lost: got %+v", parsed)
 	}
-	assertPiEvent(t, parsed.events[0], "m", fptr(1))
+	assertPiEvent(t, parsed.Events[0], "m", fptr(1))
 }
 
 // TestPiUsageTruncatedFinalRecordKeepsCompleted pins the tail-loss contract for
@@ -83,10 +84,10 @@ func TestPiUsageTruncatedFinalRecordKeepsCompleted(t *testing.T) {
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("err = %v, want io.ErrUnexpectedEOF", err)
 	}
-	if len(parsed.events) != 1 {
+	if len(parsed.Events) != 1 {
 		t.Fatalf("completed record lost: got %+v", parsed)
 	}
-	assertPiEvent(t, parsed.events[0], "m", fptr(1))
+	assertPiEvent(t, parsed.Events[0], "m", fptr(1))
 }
 
 func TestPiUsageEvents(t *testing.T) {
@@ -126,7 +127,7 @@ func TestPiSpawnCountsOnce(t *testing.T) {
 	}
 	assertPiEvent(t, events[0], "m-child", fptr(0.25))
 	// The two shapes describe one child: stats wins, never the sum.
-	if got, want := events[0].tokens, (core.PromptTokens{Input: 100, Output: 50, CacheRead: 20, CacheWrite5m: 10}); got != want {
+	if got, want := events[0].Tokens, (core.PromptTokens{Input: 100, Output: 50, CacheRead: 20, CacheWrite5m: 10}); got != want {
 		t.Errorf("tokens = %+v, want %+v", got, want)
 	}
 }
@@ -139,7 +140,7 @@ func TestPiSpawnModernStatsTokens(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("got %d events, want 1: %+v", len(events), events)
 	}
-	if got, want := events[0].tokens, (core.PromptTokens{Input: 1000, Output: 200, CacheRead: 300, CacheWrite5m: 40}); got != want {
+	if got, want := events[0].Tokens, (core.PromptTokens{Input: 1000, Output: 200, CacheRead: 300, CacheWrite5m: 40}); got != want {
 		t.Errorf("tokens = %+v, want %+v", got, want)
 	}
 }
@@ -155,7 +156,7 @@ func TestPiSpawnStatsCostOnlyFallsBackToUsageTokens(t *testing.T) {
 	}
 	// stats wins the cost; usage supplies the missing token classes.
 	assertPiEvent(t, events[0], "m-child", fptr(0.4))
-	if got, want := events[0].tokens, (core.PromptTokens{Input: 7, Output: 3, CacheRead: 5, CacheWrite5m: 2}); got != want {
+	if got, want := events[0].Tokens, (core.PromptTokens{Input: 7, Output: 3, CacheRead: 5, CacheWrite5m: 2}); got != want {
 		t.Errorf("tokens = %+v, want %+v", got, want)
 	}
 }
@@ -172,11 +173,11 @@ func TestPiSpawnLegacyResultsSchema(t *testing.T) {
 	}
 	spawn := events[1]
 	assertPiEvent(t, spawn, "m-child", fptr(0.7))
-	if got, want := spawn.tokens, (core.PromptTokens{Input: 100, Output: 50, CacheRead: 20, CacheWrite5m: 10}); got != want {
+	if got, want := spawn.Tokens, (core.PromptTokens{Input: 100, Output: 50, CacheRead: 20, CacheWrite5m: 10}); got != want {
 		t.Errorf("tokens = %+v, want %+v", got, want)
 	}
-	if !spawn.at.Equal(at(5)) || !spawn.end.Equal(at(35)) {
-		t.Errorf("spawn span = %v..%v, want 00:00:05..00:00:35", spawn.at, spawn.end)
+	if !spawn.At.Equal(at(5)) || !spawn.End.Equal(at(35)) {
+		t.Errorf("spawn span = %v..%v, want 00:00:05..00:00:35", spawn.At, spawn.End)
 	}
 }
 
@@ -192,8 +193,8 @@ func TestPiSpawnLegacyChildProvesNothing(t *testing.T) {
 		t.Fatalf("got %d events, want 1: %+v", len(events), events)
 	}
 	assertPiEvent(t, events[0], "m-child", fptr(0.7))
-	if events[0].provider != "" {
-		t.Errorf("provider = %q, want empty (legacy child must not inherit the parent's)", events[0].provider)
+	if events[0].Provider != "" {
+		t.Errorf("provider = %q, want empty (legacy child must not inherit the parent's)", events[0].Provider)
 	}
 }
 
@@ -207,10 +208,10 @@ func TestPiSpawnLegacyBatch(t *testing.T) {
 	}
 	assertPiEvent(t, events[0], "m-a", fptr(0.1))
 	assertPiEvent(t, events[1], "m-b", fptr(0.2))
-	if got, want := events[0].tokens, (core.PromptTokens{Input: 100, Output: 10}); got != want {
+	if got, want := events[0].Tokens, (core.PromptTokens{Input: 100, Output: 10}); got != want {
 		t.Errorf("m-a tokens = %+v, want %+v", got, want)
 	}
-	if got, want := events[1].tokens, (core.PromptTokens{Input: 200, Output: 20}); got != want {
+	if got, want := events[1].Tokens, (core.PromptTokens{Input: 200, Output: 20}); got != want {
 		t.Errorf("m-b tokens = %+v, want %+v", got, want)
 	}
 }
@@ -222,10 +223,10 @@ func TestPiSpawnTokensFoldIntoWorktree(t *testing.T) {
 	events := parsePi(t,
 		`{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"toolResult","toolName":"spawn","details":{"mode":"spawn","results":[{"usage":{"model":"m-a","cost":0.1,"input":100,"output":10,"cacheRead":50,"cacheWrite":5}},{"usage":{"model":"m-b","cost":0.2,"input":200,"output":20}}]}}}`)
 	var u core.WorktreeUsage
-	addSession(&u, "pi", events, pairPricer(func(e usageEvent) core.Money {
+	addSession(&u, "pi", events, pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		if e.cost != nil {
-			m.AddKnown(*e.cost)
+		if e.Cost != nil {
+			m.AddKnown(*e.Cost)
 		}
 		return m
 	}))
@@ -250,8 +251,8 @@ func TestPiSpawnLegacyIdenticalChildrenKeepBoth(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("got %d events, want 2: %+v", len(events), events)
 	}
-	if events[0].key == events[1].key {
-		t.Errorf("identical children share key %q; dedupe would drop one", events[0].key)
+	if events[0].Key == events[1].Key {
+		t.Errorf("identical children share key %q; dedupe would drop one", events[0].Key)
 	}
 }
 
@@ -259,23 +260,23 @@ func TestPiSpawnLegacyIdenticalChildrenKeepBoth(t *testing.T) {
 // re-attributed to another running provider still dedupes, while a spawn
 // batch index keeps two equal children distinct.
 func TestPiEventKeyIgnoresProvider(t *testing.T) {
-	a := usageEvent{at: at(5), model: "m", provider: "p-a", cost: fptr(0.5)}
-	b := usageEvent{at: at(5), model: "m", provider: "p-b", cost: fptr(0.5)}
+	a := agent.UsageEvent{At: at(5), Model: "m", Provider: "p-a", Cost: fptr(0.5)}
+	b := agent.UsageEvent{At: at(5), Model: "m", Provider: "p-b", Cost: fptr(0.5)}
 	// Content fallback (no ids): the same record re-attributed to another
 	// running provider still dedupes.
-	a.key, b.key = piEventKey(a, ""), piEventKey(b, "")
-	if a.key != b.key {
-		t.Fatalf("same content keys differ: %q vs %q", a.key, b.key)
+	a.Key, b.Key = piEventKey(a, ""), piEventKey(b, "")
+	if a.Key != b.Key {
+		t.Fatalf("same content keys differ: %q vs %q", a.Key, b.Key)
 	}
 	// An explicit id is the identity, and it is provider-independent too.
-	a.key, b.key = piEventKey(a, "e1"), piEventKey(b, "e1")
-	if a.key != b.key {
-		t.Fatalf("same id keys differ: %q vs %q", a.key, b.key)
+	a.Key, b.Key = piEventKey(a, "e1"), piEventKey(b, "e1")
+	if a.Key != b.Key {
+		t.Fatalf("same id keys differ: %q vs %q", a.Key, b.Key)
 	}
 	if piEventKeyN(a, "e1", "spawn:0") == piEventKeyN(a, "e1", "spawn:1") {
 		t.Errorf("spawn batch index must keep equal children distinct")
 	}
-	lists := [][]usageEvent{{a}, {b}}
+	lists := [][]agent.UsageEvent{{a}, {b}}
 	masks := dedupeKeyedEvents(lists, nil)
 	if n := len(keptBilled(lists[0], masks[0])) + len(keptBilled(lists[1], masks[1])); n != 1 {
 		t.Errorf("forked repeat kept %d events, want 1", n)
@@ -296,8 +297,8 @@ func TestPiTopLevelUsageRecords(t *testing.T) {
 		t.Fatalf("got %d events, want 3: %+v", len(events), events)
 	}
 	assertPiEvent(t, events[0], "m-warm", fptr(0.3))
-	if events[0].provider != "p-warm" {
-		t.Errorf("top-level usage provider = %q, want p-warm", events[0].provider)
+	if events[0].Provider != "p-warm" {
+		t.Errorf("top-level usage provider = %q, want p-warm", events[0].Provider)
 	}
 	assertPiEvent(t, events[1], "m-warm", fptr(0.2))
 	assertPiEvent(t, events[2], "m-warm", fptr(0.1))
@@ -313,10 +314,10 @@ func TestPiRecordIdentityUsesID(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("got %d events, want 2: %+v", len(events), events)
 	}
-	if events[0].key == events[1].key {
-		t.Errorf("distinct ids share key %q; dedupe would drop one", events[0].key)
+	if events[0].Key == events[1].Key {
+		t.Errorf("distinct ids share key %q; dedupe would drop one", events[0].Key)
 	}
-	lists := [][]usageEvent{{events[0]}, {events[0]}}
+	lists := [][]agent.UsageEvent{{events[0]}, {events[0]}}
 	masks := dedupeKeyedEvents(lists, nil)
 	if n := len(keptBilled(lists[0], masks[0])) + len(keptBilled(lists[1], masks[1])); n != 1 {
 		t.Errorf("forked record kept %d events, want 1", n)
@@ -332,8 +333,8 @@ func TestPiMissingCostAndZeroCostDiffer(t *testing.T) {
 	if len(zero) != 1 || len(missing) != 1 {
 		t.Fatalf("want one event each, got %d and %d", len(zero), len(missing))
 	}
-	if zero[0].key == missing[0].key {
-		t.Errorf("missing cost and known zero share key %q; dedupe would hide the unknown", zero[0].key)
+	if zero[0].Key == missing[0].Key {
+		t.Errorf("missing cost and known zero share key %q; dedupe would hide the unknown", zero[0].Key)
 	}
 }
 
@@ -350,8 +351,8 @@ func TestPiIdlessCostRevisionBillsOnce(t *testing.T) {
 	if len(kept) != 1 {
 		t.Fatalf("kept %d events, want 1 (revised copy bills once)", len(kept))
 	}
-	if kept[0].cost == nil || *kept[0].cost != 0.02 {
-		t.Fatalf("winner cost = %v, want 0.02", kept[0].cost)
+	if kept[0].Cost == nil || *kept[0].Cost != 0.02 {
+		t.Fatalf("winner cost = %v, want 0.02", kept[0].Cost)
 	}
 }
 
@@ -365,8 +366,8 @@ func TestPiSpawnLegacyResultWithoutCost(t *testing.T) {
 		t.Fatalf("got %d events, want 2: %+v", len(events), events)
 	}
 	assertPiEvent(t, events[1], "m-parent", nil)
-	if events[1].tokens.Total() != 0 {
-		t.Errorf("cost-only legacy child tokens = %+v, want none", events[1].tokens)
+	if events[1].Tokens.Total() != 0 {
+		t.Errorf("cost-only legacy child tokens = %+v, want none", events[1].Tokens)
 	}
 }
 
@@ -381,8 +382,8 @@ func TestPiSpawnRoutedProvider(t *testing.T) {
 		t.Fatalf("got %d events, want 1: %+v", len(events), events)
 	}
 	assertPiEvent(t, events[0], "m-child", fptr(0.6))
-	if events[0].provider != "vercel-ai-gateway" {
-		t.Errorf("provider = %q, want the routed child's vercel-ai-gateway", events[0].provider)
+	if events[0].Provider != "vercel-ai-gateway" {
+		t.Errorf("provider = %q, want the routed child's vercel-ai-gateway", events[0].Provider)
 	}
 }
 
@@ -395,8 +396,8 @@ func TestPiSpawnInheritedProvider(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("got %d events, want 1: %+v", len(events), events)
 	}
-	if events[0].provider != "openai-codex" {
-		t.Errorf("provider = %q, want the parent's openai-codex", events[0].provider)
+	if events[0].Provider != "openai-codex" {
+		t.Errorf("provider = %q, want the parent's openai-codex", events[0].Provider)
 	}
 }
 
@@ -457,8 +458,8 @@ func TestPiSpawnRunningTime(t *testing.T) {
 	}
 	spawn := events[1]
 	assertPiEvent(t, spawn, "m-parent", fptr(0))
-	if !spawn.at.Equal(at(5)) || !spawn.end.Equal(at(35)) {
-		t.Errorf("spawn span = %v..%v, want 00:00:05..00:00:35", spawn.at, spawn.end)
+	if !spawn.At.Equal(at(5)) || !spawn.End.Equal(at(35)) {
+		t.Errorf("spawn span = %v..%v, want 00:00:05..00:00:35", spawn.At, spawn.End)
 	}
 }
 
@@ -473,8 +474,8 @@ func TestPiSpawnErrorKeepsReportedCost(t *testing.T) {
 	}
 	spawn := events[1]
 	assertPiEvent(t, spawn, "m-child", fptr(0.4))
-	if !spawn.at.Equal(at(5)) || !spawn.end.Equal(at(20)) {
-		t.Errorf("spawn span = %v..%v, want 00:00:05..00:00:20", spawn.at, spawn.end)
+	if !spawn.At.Equal(at(5)) || !spawn.End.Equal(at(20)) {
+		t.Errorf("spawn span = %v..%v, want 00:00:05..00:00:20", spawn.At, spawn.End)
 	}
 }
 
@@ -490,16 +491,16 @@ func TestPiSpawnCallWithoutUsageStillSpans(t *testing.T) {
 		t.Fatalf("got %d events, want 1: %+v", len(events), events)
 	}
 	spawn := events[0]
-	if !spawn.at.Equal(at(5)) || !spawn.end.Equal(at(35)) {
-		t.Errorf("spawn span = %v..%v, want 00:00:05..00:00:35", spawn.at, spawn.end)
+	if !spawn.At.Equal(at(5)) || !spawn.End.Equal(at(35)) {
+		t.Errorf("spawn span = %v..%v, want 00:00:05..00:00:35", spawn.At, spawn.End)
 	}
 }
 
 func TestPiUsageTimestamps(t *testing.T) {
 	events := parsePiFixture(t)
 	want := time.Date(2026, 1, 1, 0, 0, 1, 0, time.UTC)
-	if !events[0].at.Equal(want) {
-		t.Errorf("first event at = %v, want %v", events[0].at, want)
+	if !events[0].At.Equal(want) {
+		t.Errorf("first event at = %v, want %v", events[0].At, want)
 	}
 	// A record without a usable timestamp contributes nothing and is counted.
 	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(
@@ -507,7 +508,7 @@ func TestPiUsageTimestamps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, dropped := parsed.events, parsed.dropped
+	events, dropped := parsed.Events, parsed.Dropped
 	if len(events) != 0 {
 		t.Fatalf("bad timestamp produced %d events, want 0", len(events))
 	}
@@ -535,7 +536,7 @@ func TestPiUsageSkipsCorruptLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, dropped := parsed.events, parsed.dropped
+	events, dropped := parsed.Events, parsed.Dropped
 	if len(events) != 5 {
 		t.Fatalf("got %d events, want 5: %+v", len(events), events)
 	}
@@ -552,12 +553,12 @@ func TestPiUsageSkipsCorruptLines(t *testing.T) {
 // TestPiUsageOversizedRecordIsDropped pins the bounded-memory loss contract: a
 // reordered oversized record is counted once, and the next good record prices.
 func TestPiUsageOversizedRecordIsDropped(t *testing.T) {
-	big := `{"type":"message","pad":"` + strings.Repeat("a", maxSessionHeader) + `","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":9}}}}`
+	big := `{"type":"message","pad":"` + strings.Repeat("a", agent.MaxSessionHeader) + `","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":9}}}}`
 	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(big + "\n" + piUsageLine(1.5) + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, dropped := parsed.events, parsed.dropped
+	events, dropped := parsed.Events, parsed.Dropped
 	if dropped != 1 {
 		t.Errorf("dropped = %d, want 1", dropped)
 	}
@@ -582,8 +583,8 @@ func TestPiProviderToolResultDoesNotUpdate(t *testing.T) {
 	}
 	// The toolResult at events[1] must not have updated the running provider.
 	// The next assistant message at events[2] must still carry "anthropic".
-	if events[2].provider != "anthropic" {
-		t.Errorf("events[2].provider = %q, want anthropic (toolResult provider must not leak)", events[2].provider)
+	if events[2].Provider != "anthropic" {
+		t.Errorf("events[2].Provider = %q, want anthropic (toolResult provider must not leak)", events[2].Provider)
 	}
 }
 
@@ -603,21 +604,21 @@ func TestPiCacheMissBillsOnce(t *testing.T) {
 // record (partial vs complete stream) share the id, so exactly one bills and
 // the larger cost wins.
 func TestPiSameIDCostRevisionBillsOnce(t *testing.T) {
-	a := usageEvent{at: at(1), model: "m", cost: fptr(0.01)}
-	b := usageEvent{at: at(1), model: "m", cost: fptr(0.02)}
-	a.key = piEventKeyN(a, "e1", "")
-	b.key = piEventKeyN(b, "e1", "")
-	if a.key != b.key {
-		t.Fatalf("same id keys differ: %q vs %q", a.key, b.key)
+	a := agent.UsageEvent{At: at(1), Model: "m", Cost: fptr(0.01)}
+	b := agent.UsageEvent{At: at(1), Model: "m", Cost: fptr(0.02)}
+	a.Key = piEventKeyN(a, "e1", "")
+	b.Key = piEventKeyN(b, "e1", "")
+	if a.Key != b.Key {
+		t.Fatalf("same id keys differ: %q vs %q", a.Key, b.Key)
 	}
-	lists := [][]usageEvent{{a}, {b}}
+	lists := [][]agent.UsageEvent{{a}, {b}}
 	masks := dedupeKeyedEvents(lists, nil)
 	kept := append(keptBilled(lists[0], masks[0]), keptBilled(lists[1], masks[1])...)
 	if len(kept) != 1 {
 		t.Fatalf("kept %d events, want 1", len(kept))
 	}
-	if kept[0].cost == nil || *kept[0].cost != 0.02 {
-		t.Fatalf("winner cost = %v, want 0.02", kept[0].cost)
+	if kept[0].Cost == nil || *kept[0].Cost != 0.02 {
+		t.Fatalf("winner cost = %v, want 0.02", kept[0].Cost)
 	}
 }
 
@@ -625,21 +626,21 @@ func TestPiSameIDCostRevisionBillsOnce(t *testing.T) {
 // nil-cost copy and a known-zero copy share the id, so exactly one bills and
 // the known zero wins over the unknown.
 func TestPiSameIDNilVsZeroBillsOnce(t *testing.T) {
-	a := usageEvent{at: at(1), model: "m"}
-	b := usageEvent{at: at(1), model: "m", cost: fptr(0)}
-	a.key = piEventKeyN(a, "e1", "")
-	b.key = piEventKeyN(b, "e1", "")
-	if a.key != b.key {
-		t.Fatalf("same id keys differ: %q vs %q", a.key, b.key)
+	a := agent.UsageEvent{At: at(1), Model: "m"}
+	b := agent.UsageEvent{At: at(1), Model: "m", Cost: fptr(0)}
+	a.Key = piEventKeyN(a, "e1", "")
+	b.Key = piEventKeyN(b, "e1", "")
+	if a.Key != b.Key {
+		t.Fatalf("same id keys differ: %q vs %q", a.Key, b.Key)
 	}
-	lists := [][]usageEvent{{a}, {b}}
+	lists := [][]agent.UsageEvent{{a}, {b}}
 	masks := dedupeKeyedEvents(lists, nil)
 	kept := append(keptBilled(lists[0], masks[0]), keptBilled(lists[1], masks[1])...)
 	if len(kept) != 1 {
 		t.Fatalf("kept %d events, want 1", len(kept))
 	}
-	if kept[0].cost == nil || *kept[0].cost != 0 {
-		t.Fatalf("winner cost = %v, want the known 0", kept[0].cost)
+	if kept[0].Cost == nil || *kept[0].Cost != 0 {
+		t.Fatalf("winner cost = %v, want the known 0", kept[0].Cost)
 	}
 }
 
@@ -647,14 +648,14 @@ func TestPiSameIDNilVsZeroBillsOnce(t *testing.T) {
 // two unrelated sessions can collide on the short random id, but not on the
 // exact timestamp, so both turns must bill.
 func TestPiSameIDDifferentTimestampBillsTwice(t *testing.T) {
-	a := usageEvent{at: at(1), model: "m", cost: fptr(0.5)}
-	b := usageEvent{at: at(2), model: "m", cost: fptr(0.5)}
-	a.key = piEventKeyN(a, "e1", "")
-	b.key = piEventKeyN(b, "e1", "")
-	if a.key == b.key {
-		t.Fatalf("same id but different time share key %q; one turn would drop", a.key)
+	a := agent.UsageEvent{At: at(1), Model: "m", Cost: fptr(0.5)}
+	b := agent.UsageEvent{At: at(2), Model: "m", Cost: fptr(0.5)}
+	a.Key = piEventKeyN(a, "e1", "")
+	b.Key = piEventKeyN(b, "e1", "")
+	if a.Key == b.Key {
+		t.Fatalf("same id but different time share key %q; one turn would drop", a.Key)
 	}
-	lists := [][]usageEvent{{a}, {b}}
+	lists := [][]agent.UsageEvent{{a}, {b}}
 	masks := dedupeKeyedEvents(lists, nil)
 	kept := append(keptBilled(lists[0], masks[0]), keptBilled(lists[1], masks[1])...)
 	if len(kept) != 2 {
@@ -672,8 +673,8 @@ func TestPiIdlessSameTimestampCollisionBillsOnce(t *testing.T) {
 	if len(a) != 1 || len(b) != 1 {
 		t.Fatalf("want one event each, got %d and %d", len(a), len(b))
 	}
-	if a[0].key != b[0].key {
-		t.Fatalf("equal id-less records keys differ: %q vs %q", a[0].key, b[0].key)
+	if a[0].Key != b[0].Key {
+		t.Fatalf("equal id-less records keys differ: %q vs %q", a[0].Key, b[0].Key)
 	}
 	kept := dedupeOne(a, b)
 	if len(kept) != 1 {
@@ -698,8 +699,8 @@ func TestPiSpawnCopyPairingBillsOnce(t *testing.T) {
 			testutil.WriteFile(t, paired, call+"\n"+result+"\n", 0o644)
 			testutil.WriteFile(t, unpaired, result+"\n", 0o644)
 			idx := sessionIndex{fs.Canonical(dir): {
-				{path: paired, harness: piAgent.name},
-				{path: unpaired, harness: piAgent.name},
+				{path: paired, harness: agent.PiAgent.Name},
+				{path: unpaired, harness: agent.PiAgent.Name},
 			}}
 			u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
 			if err != nil {
@@ -733,16 +734,16 @@ func TestPiSpawnWithoutIDCrossSessionBillsOnce(t *testing.T) {
 		t.Fatalf("kept %d children, want 2 (each child bills once)", len(kept))
 	}
 	var u core.WorktreeUsage
-	price := pairPricer(func(e usageEvent) core.Money {
+	price := pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		if e.cost != nil {
-			m.AddKnown(*e.cost)
+		if e.Cost != nil {
+			m.AddKnown(*e.Cost)
 		} else {
 			m.AddUnknown()
 		}
 		return m
 	})
-	billed := dedupeKeyedEvents([][]usageEvent{a, b}, nil)
+	billed := dedupeKeyedEvents([][]agent.UsageEvent{a, b}, nil)
 	addBilledSession(&u, "pi", a, nil, billed[0], price, nowFunc())
 	addBilledSession(&u, "pi", b, nil, billed[1], price, nowFunc())
 	if got := costPairCell(u.Cost()); got != "$0.30" {
@@ -764,29 +765,29 @@ func TestPiUsageTokensAndTierCost(t *testing.T) {
 		t.Fatalf("got %d events, want 1: %+v", len(events), events)
 	}
 	e := events[0]
-	if e.tokens.Input != 100 || e.tokens.Output != 50 || e.tokens.CacheRead != 200 || e.tokens.CacheWrite5m != 30 {
-		t.Errorf("tokens = %+v, want input=100 output=50 cacheRead=200 cacheWrite5m=30", e.tokens)
+	if e.Tokens.Input != 100 || e.Tokens.Output != 50 || e.Tokens.CacheRead != 200 || e.Tokens.CacheWrite5m != 30 {
+		t.Errorf("tokens = %+v, want input=100 output=50 cacheRead=200 cacheWrite5m=30", e.Tokens)
 	}
 	assertPiEvent(t, e, "m", fptr(0.34))
-	if e.tierCost == nil {
-		t.Fatal("tierCost = nil, want the record's per-class prices")
+	if e.TierCost == nil {
+		t.Fatal("TierCost = nil, want the record's per-class prices")
 	}
 	for _, tc := range []struct {
 		name string
 		got  *float64
 		want float64
 	}{
-		{"input", e.tierCost.input, 0.1},
-		{"output", e.tierCost.output, 0.2},
-		{"cacheRead", e.tierCost.cacheRead, 0.03},
-		{"cacheWrite", e.tierCost.cacheWrite, 0.01},
+		{"input", e.TierCost.Input, 0.1},
+		{"output", e.TierCost.Output, 0.2},
+		{"cacheRead", e.TierCost.CacheRead, 0.03},
+		{"cacheWrite", e.TierCost.CacheWrite, 0.01},
 	} {
 		if tc.got == nil {
-			t.Errorf("tierCost.%s = nil, want %v", tc.name, tc.want)
+			t.Errorf("TierCost.%s = nil, want %v", tc.name, tc.want)
 			continue
 		}
 		if *tc.got != tc.want {
-			t.Errorf("tierCost.%s = %v, want %v", tc.name, *tc.got, tc.want)
+			t.Errorf("TierCost.%s = %v, want %v", tc.name, *tc.got, tc.want)
 		}
 	}
 
@@ -796,11 +797,11 @@ func TestPiUsageTokensAndTierCost(t *testing.T) {
 	if len(legacy) != 1 {
 		t.Fatalf("got %d legacy events, want 1", len(legacy))
 	}
-	if legacy[0].tierCost != nil {
-		t.Errorf("legacy tierCost = %+v, want nil (only total priced)", legacy[0].tierCost)
+	if legacy[0].TierCost != nil {
+		t.Errorf("legacy TierCost = %+v, want nil (only total priced)", legacy[0].TierCost)
 	}
-	if legacy[0].tokens.Total() != 0 {
-		t.Errorf("legacy tokens.total() = %d, want 0", legacy[0].tokens.Total())
+	if legacy[0].Tokens.Total() != 0 {
+		t.Errorf("legacy tokens.total() = %d, want 0", legacy[0].Tokens.Total())
 	}
 }
 
@@ -809,7 +810,7 @@ func TestPiUsageTokensAndTierCost(t *testing.T) {
 // tool result is unknowable (the 8 KiB prefix cannot prove the >4 MiB body has
 // no usage), so it fails closed and drops.
 func TestPiOversizedNonBilledRecordsDoNotDrop(t *testing.T) {
-	pad := strings.Repeat("a", maxSessionHeader)
+	pad := strings.Repeat("a", agent.MaxSessionHeader)
 	user := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":[{"type":"text","text":"` + pad + `"}]}}`
 	result := `{"type":"message","timestamp":"2026-01-01T00:00:01Z","message":{"role":"toolResult","toolName":"bash","content":[{"type":"text","text":"` + pad + `"}]}}`
 	good := `{"type":"message","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}`
@@ -817,11 +818,11 @@ func TestPiOversizedNonBilledRecordsDoNotDrop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.dropped != 1 {
-		t.Fatalf("dropped = %d, want 1 (non-spawn toolResult fails closed)", parsed.dropped)
+	if parsed.Dropped != 1 {
+		t.Fatalf("dropped = %d, want 1 (non-spawn toolResult fails closed)", parsed.Dropped)
 	}
-	if len(parsed.events) != 1 {
-		t.Fatalf("events = %d, want the good record", len(parsed.events))
+	if len(parsed.Events) != 1 {
+		t.Fatalf("events = %d, want the good record", len(parsed.Events))
 	}
 }
 
@@ -830,7 +831,7 @@ func TestPiOversizedNonBilledRecordsDoNotDrop(t *testing.T) {
 // cannot prove a >4 MiB record has no usage, so assistant and toolResult (even
 // with a visible non-spawn toolName) bill, and an unreadable prefix bills.
 func TestOversizedPiMessageBillable(t *testing.T) {
-	pad := strings.Repeat("a", maxSessionPrefix)
+	pad := strings.Repeat("a", agent.MaxSessionPrefix)
 	for _, tc := range []struct {
 		name   string
 		prefix string
@@ -891,33 +892,33 @@ func TestOversizedPiMessageBillable(t *testing.T) {
 // non-spawn oversized toolResult still drops because the 8 KiB prefix cannot
 // prove the >4 MiB body has no usage; the good record still prices.
 func TestPiOversizedToolResultTextDoesNotDrop(t *testing.T) {
-	pad := strings.Repeat(`\"stats\":1,\"usage\":{},\"details\":{`, maxSessionHeader/16)
+	pad := strings.Repeat(`\"stats\":1,\"usage\":{},\"details\":{`, agent.MaxSessionHeader/16)
 	result := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"toolResult","toolName":"bash","content":[{"type":"text","text":"` + pad + `"}]}}`
 	good := `{"type":"message","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}`
-	if len(result) <= maxSessionHeader {
+	if len(result) <= agent.MaxSessionHeader {
 		t.Fatalf("record = %d bytes, want oversized", len(result))
 	}
 	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(result + "\n" + good + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.dropped != 1 {
-		t.Fatalf("dropped = %d, want 1: non-spawn toolResult fails closed", parsed.dropped)
+	if parsed.Dropped != 1 {
+		t.Fatalf("dropped = %d, want 1: non-spawn toolResult fails closed", parsed.Dropped)
 	}
-	if len(parsed.events) != 1 {
-		t.Fatalf("events = %d, want the good record", len(parsed.events))
+	if len(parsed.Events) != 1 {
+		t.Fatalf("events = %d, want the good record", len(parsed.Events))
 	}
-	assertPiEvent(t, parsed.events[0], "m", fptr(1))
+	assertPiEvent(t, parsed.Events[0], "m", fptr(1))
 }
 
 // TestPiOversizedToolResultWithoutToolNameIsDropped pins that a tool result
 // without a complete non-spawn name bills.
 func TestPiOversizedToolResultWithoutToolNameIsDropped(t *testing.T) {
-	pad := strings.Repeat("a", maxSessionHeader)
+	pad := strings.Repeat("a", agent.MaxSessionHeader)
 	result := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"toolResult","content":[{"type":"text","text":"` + pad + `"}]}}`
 	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(result + "\n")))
-	if err != nil || parsed.dropped != 1 {
-		t.Fatalf("dropped = %d, err = %v, want 1", parsed.dropped, err)
+	if err != nil || parsed.Dropped != 1 {
+		t.Fatalf("dropped = %d, err = %v, want 1", parsed.Dropped, err)
 	}
 }
 
@@ -925,20 +926,20 @@ func TestPiOversizedToolResultWithoutToolNameIsDropped(t *testing.T) {
 // tool result whose visible head carries real usage is dropped and counted, so
 // the total reads partial instead of silently losing a priced record.
 func TestPiOversizedToolResultUsageIsDropped(t *testing.T) {
-	pad := strings.Repeat("a", maxSessionHeader)
+	pad := strings.Repeat("a", agent.MaxSessionHeader)
 	result := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"toolResult","toolName":"bash","usage":{"cost":{"total":0.5}},"content":[{"type":"text","text":"` + pad + `"}]}}`
-	if len(result) <= maxSessionHeader {
+	if len(result) <= agent.MaxSessionHeader {
 		t.Fatalf("record = %d bytes, want oversized", len(result))
 	}
 	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(result + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.dropped != 1 {
-		t.Fatalf("dropped = %d, want 1: real usage must taint the total", parsed.dropped)
+	if parsed.Dropped != 1 {
+		t.Fatalf("dropped = %d, want 1: real usage must taint the total", parsed.Dropped)
 	}
-	if len(parsed.events) != 0 {
-		t.Fatalf("events = %d, want none", len(parsed.events))
+	if len(parsed.Events) != 0 {
+		t.Fatalf("events = %d, want none", len(parsed.Events))
 	}
 }
 
@@ -1003,16 +1004,16 @@ func TestPiFailOpenCornersStayClosed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(parsed.events) != tc.wantEvents {
-				t.Errorf("events = %d, want %d", len(parsed.events), tc.wantEvents)
+			if len(parsed.Events) != tc.wantEvents {
+				t.Errorf("events = %d, want %d", len(parsed.Events), tc.wantEvents)
 			}
-			if parsed.dropped != tc.wantDropped {
-				t.Errorf("dropped = %d, want %d", parsed.dropped, tc.wantDropped)
+			if parsed.Dropped != tc.wantDropped {
+				t.Errorf("dropped = %d, want %d", parsed.Dropped, tc.wantDropped)
 			}
-			if tc.wantUnsup != "" && parsed.unsupported[tc.wantUnsup] != 1 {
-				t.Errorf("unsupported[%s] = %d, want 1", tc.wantUnsup, parsed.unsupported[tc.wantUnsup])
+			if tc.wantUnsup != "" && parsed.Unsupported[tc.wantUnsup] != 1 {
+				t.Errorf("unsupported[%s] = %d, want 1", tc.wantUnsup, parsed.Unsupported[tc.wantUnsup])
 			}
-			if tc.wantEvents == 1 && parsed.events[0].cost == nil {
+			if tc.wantEvents == 1 && parsed.Events[0].Cost == nil {
 				t.Error("a billed event must carry a cost")
 			}
 		})
@@ -1035,19 +1036,19 @@ func TestPiEscapedUsageKeyAlternateSpellingBills(t *testing.T) {
 // usage block placed AFTER the long field: the 8 KiB prefix cannot see it, so
 // the non-spawn toolResult must still drop and taint rather than read free.
 func TestPiOversizedToolResultUsageAfterPadTaints(t *testing.T) {
-	pad := strings.Repeat("a", maxSessionHeader)
+	pad := strings.Repeat("a", agent.MaxSessionHeader)
 	result := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"toolResult","toolName":"bash","content":[{"type":"text","text":"` + pad + `"}],"usage":{"cost":{"total":1}}}}`
-	if len(result) <= maxSessionHeader {
+	if len(result) <= agent.MaxSessionHeader {
 		t.Fatalf("record = %d bytes, want oversized", len(result))
 	}
 	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(result + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.dropped != 1 {
-		t.Fatalf("dropped = %d, want 1: usage after the pad must still taint", parsed.dropped)
+	if parsed.Dropped != 1 {
+		t.Fatalf("dropped = %d, want 1: usage after the pad must still taint", parsed.Dropped)
 	}
-	if len(parsed.events) != 0 {
-		t.Fatalf("events = %d, want none", len(parsed.events))
+	if len(parsed.Events) != 0 {
+		t.Fatalf("events = %d, want none", len(parsed.Events))
 	}
 }

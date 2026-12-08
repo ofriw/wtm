@@ -1,6 +1,16 @@
 package main
 
-import "wtm/internal/core"
+import (
+	"wtm/internal/agent"
+	"wtm/internal/core"
+)
+
+// init wires the session parsers into the descriptors exactly as production
+// run() does; in-process tests need the same wiring before any usage read.
+func init() {
+	agent.PiAgent.ParseUsage = piUsageEvents
+	agent.ClaudeAgent.ParseUsage = claudeUsageEvents
+}
 
 // buildUsageForTest is the test convenience form: it runs the production report
 // entry with the conservative LastUsed session set, so the suite exercises the
@@ -18,6 +28,6 @@ func buildUsageForTest(wtPath string, idx sessionIndex, cat catalog, subs subscr
 // copy prices the turn. Coverage is a separate per-key verdict the fold applies
 // (see disputedKeys and meterDisputed). The caller keeps its event slices; only
 // the returned masks describe the change.
-func dedupeKeyedEvents(sessions [][]usageEvent, covered []coveredProof) [][]bool {
+func dedupeKeyedEvents(sessions [][]agent.UsageEvent, covered []coveredProof) [][]bool {
 	return dedupeMasks(sessions, bestScores(sessions, covered))
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 )
@@ -106,8 +107,8 @@ func (ws *workspace) loadUsage(p *progress, now time.Time) error {
 	// One deepest-owner partition for the run: the harness checks and every
 	// worker fold read it instead of re-scanning the session index per call.
 	parts := partitionSessions(ws.wts, ws.idx)
-	hasClaude := parts.hasHarness(claudeAgent.name)
-	hasPi := parts.hasHarness(piAgent.name)
+	hasClaude := parts.hasHarness(agent.ClaudeAgent.Name)
+	hasPi := parts.hasHarness(agent.PiAgent.Name)
 	subs := loadSubscriptions(hasClaude)
 	// An unread account keeps list price; silence would overstate the bill.
 	if subs.claudeErr != nil {

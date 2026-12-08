@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"wtm/internal/agent"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
 
@@ -85,7 +86,7 @@ func TestReadClaudeAccountRejectsFIFO(t *testing.T) {
 // TestValidMCPConfigRejectsFIFO pins the unconditional repo vector: a committed
 // .mcp.json symlink/FIFO must be refused with a warning, never opened.
 func TestValidMCPConfigRejectsFIFO(t *testing.T) {
-	path := filepath.Join(t.TempDir(), projectMCPFile)
+	path := filepath.Join(t.TempDir(), agent.ProjectMCPFile)
 	mkfifo(t, path)
 	events := make(chan progressEvent, 1)
 	p := &progress{ctx: context.Background(), events: events}
@@ -101,7 +102,7 @@ func TestValidMCPConfigRejectsFIFO(t *testing.T) {
 	}
 	select {
 	case ev := <-events:
-		if ev.kind != evNotice || !strings.Contains(ev.text, projectMCPFile) || !strings.Contains(ev.text, "not a regular file") {
+		if ev.kind != evNotice || !strings.Contains(ev.text, agent.ProjectMCPFile) || !strings.Contains(ev.text, "not a regular file") {
 			t.Fatalf("warning = %+v, want the path and the refusal reason", ev)
 		}
 	case <-time.After(time.Second):

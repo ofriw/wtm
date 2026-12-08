@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
@@ -36,7 +37,7 @@ func TestScanWorktreesWarningOrder(t *testing.T) {
 	want := make([]string, worktrees)
 	for i := range in.raw {
 		dir := t.TempDir()
-		testutil.WriteFile(t, filepath.Join(dir, projectMCPFile), "{broken\n", 0o644)
+		testutil.WriteFile(t, filepath.Join(dir, agent.ProjectMCPFile), "{broken\n", 0o644)
 		in.raw[i] = git.Worktree{Path: dir}
 		want[i] = fs.Canonical(dir)
 	}
@@ -57,7 +58,7 @@ func TestScanWorktreesWarningOrder(t *testing.T) {
 			t.Fatalf("run %d: %d notices, want %d", run, len(notices), worktrees)
 		}
 		for i, text := range notices {
-			if !strings.Contains(text, filepath.Join(want[i], projectMCPFile)) {
+			if !strings.Contains(text, filepath.Join(want[i], agent.ProjectMCPFile)) {
 				t.Fatalf("run %d: notice %d = %q, want warning for %s", run, i, text, want[i])
 			}
 		}

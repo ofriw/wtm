@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 )
@@ -188,22 +189,22 @@ func derefText(p *string) string {
 // piUsageEvents parses one Pi session into cost events and causal turn
 // activity. Malformed lines are skipped, matching the session index's tolerant
 // owner scan; the count still lets the caller warn about the loss.
-func piUsageEvents(r *bufio.Reader) (sessionParse, error) {
+func piUsageEvents(r *bufio.Reader) (agent.SessionParse, error) {
 	s := piParseState{spawnAt: map[string]time.Time{}, unsupported: map[string]int{}}
 	return runSessionDriver(r, s.consume, s.result)
 }
 
-func (s *piParseState) result() sessionParse {
+func (s *piParseState) result() agent.SessionParse {
 	sortActivity(s.activity)
-	return sessionParse{events: s.events, activity: s.activity, dropped: s.dropped, unsupported: s.unsupported}
+	return agent.SessionParse{Events: s.events, Activity: s.activity, Dropped: s.dropped, Unsupported: s.unsupported}
 }
 
 // piParseState is the running state of one session parse: the events collected,
 // the causal turn markers, the count of unread records, the spawn-call start
 // map, and the running model/provider attribution.
 type piParseState struct {
-	events      []usageEvent
-	activity    []activityEvent
+	events      []agent.UsageEvent
+	activity    []agent.ActivityEvent
 	dropped     int
 	unsupported map[string]int
 	spawnAt     map[string]time.Time
@@ -320,43 +321,43 @@ func oversizedPiMessageBillable(prefix []byte) bool {
 
 // piActivityFromRecord maps a fully decoded record to its turn state. Only
 // message and usage-bearing agent records move the turn.
-func piActivityFromRecord(rec *piUsageRecord, at time.Time) (activityEvent, bool) {
+func piActivityFromRecord(rec *piUsageRecord, at time.Time) (agent.ActivityEvent, bool) {
 	switch rec.Type {
 	case "message":
 		if rec.Message == nil {
-			return activityEvent{}, false
+			return agent.ActivityEvent{}, false
 		}
 		return piActivityFromMessage(rec.Message.Role, rec.Message.StopReason, piMessageModel(rec.Message), at)
 	case "usage", "compaction", "branch_summary":
-		return activityEvent{at: at, kind: activityWork}, true
+		return agent.ActivityEvent{At: at, Kind: agent.ActivityWork}, true
 	}
-	return activityEvent{}, false
+	return agent.ActivityEvent{}, false
 }
 
 // piActivityFromMessage maps a message record to its turn state. An assistant's
 // model is its answer, which may own the turn's opening; a tool result names no
 // answer because it belongs to the parent's record, not to the child's.
-func piActivityFromMessage(role, stop, model string, at time.Time) (activityEvent, bool) {
+func piActivityFromMessage(role, stop, model string, at time.Time) (agent.ActivityEvent, bool) {
 	switch role {
 	case "user":
-		return activityEvent{at: at, kind: activityHuman}, true
+		return agent.ActivityEvent{At: at, Kind: agent.ActivityHuman}, true
 	case "assistant":
-		return activityEvent{at: at, kind: piStopKind(stop), answer: model}, true
+		return agent.ActivityEvent{At: at, Kind: piStopKind(stop), Answer: model}, true
 	case "toolResult":
-		return activityEvent{at: at, kind: activityWork}, true
+		return agent.ActivityEvent{At: at, Kind: agent.ActivityWork}, true
 	}
-	return activityEvent{}, false
+	return agent.ActivityEvent{}, false
 }
 
 // piStopKind maps Pi's stop reason to the turn state. A tool call keeps the
 // turn open; stop/error/aborted closes it. A missing reason (older record)
 // stays open, and EOF closes at the last work record.
-func piStopKind(stop string) activityKind {
+func piStopKind(stop string) agent.ActivityKind {
 	switch stop {
 	case "stop", "error", "aborted":
-		return activityEnd
+		return agent.ActivityEnd
 	default:
-		return activityWork
+		return agent.ActivityWork
 	}
 }
 
@@ -376,7 +377,7 @@ func piBillsTime(t string) bool {
 // summary call. Only a model change moves the running attribution without
 // billing. An unhandled type returns untouched; consumePiRecord already decided
 // whether it carried usage and tainted the total.
-func appendPiRecord(events *[]usageEvent, rec *piUsageRecord, current, provider string, spawnAt map[string]time.Time, dropped *int) (string, string) {
+func appendPiRecord(events *[]agent.UsageEvent, rec *piUsageRecord, current, provider string, spawnAt map[string]time.Time, dropped *int) (string, string) {
 	if !piBillsTime(rec.Type) {
 		if rec.Type == "model_change" {
 			return applyPiModelChange(rec, current, provider)
@@ -400,7 +401,7 @@ func applyPiModelChange(rec *piUsageRecord, current, provider string) (string, s
 // appendPiBilledRecord places a billed record on the timeline, then dispatches
 // it by type. A record with no usable timestamp cannot be placed on the
 // activity or cost timeline, so it drops; the count discloses that loss.
-func appendPiBilledRecord(events *[]usageEvent, rec *piUsageRecord, current, provider string, spawnAt map[string]time.Time, dropped *int) (string, string) {
+func appendPiBilledRecord(events *[]agent.UsageEvent, rec *piUsageRecord, current, provider string, spawnAt map[string]time.Time, dropped *int) (string, string) {
 	at, ok := fs.TranscriptTimestamp(rec.Timestamp)
 	if !ok {
 		*dropped++
@@ -422,7 +423,7 @@ func appendPiBilledRecord(events *[]usageEvent, rec *piUsageRecord, current, pro
 // Only assistant messages carry the session's current provider; a toolResult
 // with a provider field belongs to a child and must not update the running
 // provider the parent inherits next.
-func appendPiMessageRecord(events *[]usageEvent, rec *piUsageRecord, at time.Time, current, provider string, spawnAt map[string]time.Time) (string, string) {
+func appendPiMessageRecord(events *[]agent.UsageEvent, rec *piUsageRecord, at time.Time, current, provider string, spawnAt map[string]time.Time) (string, string) {
 	if rec.Message != nil && rec.Message.Provider != "" && rec.Message.Role == "assistant" {
 		provider = rec.Message.Provider
 	}
@@ -433,7 +434,7 @@ func appendPiMessageRecord(events *[]usageEvent, rec *piUsageRecord, at time.Tim
 // appendPiUsageRecord bills a top-level usage record (cache warming). It names
 // its own model and provider, and also seeds the running attribution for later
 // records that name neither. Pi bills it, so dropping it understates the total.
-func appendPiUsageRecord(events *[]usageEvent, rec *piUsageRecord, at time.Time, current, provider string) (string, string) {
+func appendPiUsageRecord(events *[]agent.UsageEvent, rec *piUsageRecord, at time.Time, current, provider string) (string, string) {
 	if rec.Provider != "" {
 		provider = rec.Provider
 	}
@@ -446,7 +447,7 @@ func appendPiUsageRecord(events *[]usageEvent, rec *piUsageRecord, at time.Time,
 
 // addPiSummaryEvent bills a compaction or branch_summary call, which reports
 // usage but names no model, on the session's running attribution.
-func addPiSummaryEvent(events *[]usageEvent, rec *piUsageRecord, at time.Time, current, provider string) {
+func addPiSummaryEvent(events *[]agent.UsageEvent, rec *piUsageRecord, at time.Time, current, provider string) {
 	addPiEvent(events, at, rec.ID, current, provider, rec.Usage)
 }
 
@@ -467,7 +468,7 @@ func recordSpawnCalls(msg *piMessage, at time.Time, spawnAt map[string]time.Time
 // at the record level (a top-level usage key) even when its message body is
 // absent or its per-message usage is nil; billing must not vanish silently, so
 // record-level usage is the fallback.
-func appendPiMessage(events *[]usageEvent, msg *piMessage, id string, at time.Time, current, provider string, spawnAt map[string]time.Time, recordUsage *piUsage) string {
+func appendPiMessage(events *[]agent.UsageEvent, msg *piMessage, id string, at time.Time, current, provider string, spawnAt map[string]time.Time, recordUsage *piUsage) string {
 	if msg == nil {
 		addPiEvent(events, at, id, current, provider, recordUsage)
 		return current
@@ -484,7 +485,7 @@ func appendPiMessage(events *[]usageEvent, msg *piMessage, id string, at time.Ti
 // appendPiAssistantMessage bills an assistant message and moves the running
 // model to it. A usage record can omit its model; attribute it to the session's
 // current model instead of losing the attribution to "unknown".
-func appendPiAssistantMessage(events *[]usageEvent, msg *piMessage, id string, at time.Time, current, provider string, recordUsage *piUsage) string {
+func appendPiAssistantMessage(events *[]agent.UsageEvent, msg *piMessage, id string, at time.Time, current, provider string, recordUsage *piUsage) string {
 	model := piMessageModel(msg)
 	if model == "" {
 		model = current
@@ -503,7 +504,7 @@ func appendPiAssistantMessage(events *[]usageEvent, msg *piMessage, id string, a
 // appendPiToolResult bills a non-spawn tool result. A spawn result is the child
 // agent's only record. Pi may express its cost in the tool-result usage or in
 // details.stats; the two hold the same number, so read one, never both.
-func appendPiToolResult(events *[]usageEvent, msg *piMessage, id string, at time.Time, current, provider string, spawnAt map[string]time.Time, recordUsage *piUsage) {
+func appendPiToolResult(events *[]agent.UsageEvent, msg *piMessage, id string, at time.Time, current, provider string, spawnAt map[string]time.Time, recordUsage *piUsage) {
 	if msg.ToolName == "spawn" {
 		appendPiSpawn(events, at, id, current, provider, msg, spawnAt)
 		return
@@ -541,7 +542,7 @@ type piSpawnChild struct {
 // match piModernSpawnChild: a failed costless spawn is a known zero, while a
 // costless non-error child stays unknown. A batch that mixed models prices each
 // child on its own model.
-func appendPiSpawn(events *[]usageEvent, at time.Time, id string, current, provider string, msg *piMessage, spawnAt map[string]time.Time) {
+func appendPiSpawn(events *[]agent.UsageEvent, at time.Time, id string, current, provider string, msg *piMessage, spawnAt map[string]time.Time) {
 	// Pair every child with its tool call so its running time counts. A missing
 	// call (older session) or a result before the call degrades to a point event.
 	start, paired := spawnAt[msg.ToolCallID]
@@ -551,17 +552,17 @@ func appendPiSpawn(events *[]usageEvent, at time.Time, id string, current, provi
 		// Build the identity from the result time before the activity span
 		// replaces it. A copied result that lacks the call must still match
 		// the paired copy's key and bill once.
-		e.key = piEventKeyN(e, id, fmt.Sprintf("spawn:%d", i))
+		e.Key = piEventKeyN(e, id, fmt.Sprintf("spawn:%d", i))
 		if paired {
-			e.at, e.end = start, at
+			e.At, e.End = start, at
 		}
 		*events = append(*events, e)
 	}
 }
 
 // piSpawnEvent is one child's event before the optional call span is applied.
-func piSpawnEvent(child piSpawnChild, at time.Time) usageEvent {
-	return usageEvent{at: at, model: child.model, provider: child.provider, cost: child.cost, tokens: child.tokens, end: at}
+func piSpawnEvent(child piSpawnChild, at time.Time) agent.UsageEvent {
+	return agent.UsageEvent{At: at, Model: child.model, Provider: child.provider, Cost: child.cost, Tokens: child.tokens, End: at}
 }
 
 // piSpawnChildren returns every child a spawn result reports. Older Pi writes N
@@ -691,7 +692,7 @@ func piSpawnUsageTokens(u *piSpawnUsage) core.PromptTokens {
 
 // addPiEvent records one Pi usage; a missing cost.total is a priced-unknown
 // event that still counts toward active time.
-func addPiEvent(events *[]usageEvent, at time.Time, id string, model, provider string, u *piUsage) {
+func addPiEvent(events *[]agent.UsageEvent, at time.Time, id string, model, provider string, u *piUsage) {
 	if u == nil {
 		return
 	}
@@ -702,8 +703,8 @@ func addPiEvent(events *[]usageEvent, at time.Time, id string, model, provider s
 	if u.Cost != nil {
 		cost = u.Cost.Total
 	}
-	e := usageEvent{at: at, model: model, provider: provider, cost: cost, tokens: piTokens(u), tierCost: piTierCost(u.Cost)}
-	e.key = piEventKey(e, id)
+	e := agent.UsageEvent{At: at, Model: model, Provider: provider, Cost: cost, Tokens: piTokens(u), TierCost: piTierCost(u.Cost)}
+	e.Key = piEventKey(e, id)
 	*events = append(*events, e)
 }
 
@@ -724,11 +725,11 @@ func piTokens(u *piUsage) core.PromptTokens {
 
 // piTierCost reads Pi's per-class price when present. Older records price only
 // the total, so they yield nil and leave every tier absent.
-func piTierCost(c *piCost) *tokenCosts {
+func piTierCost(c *piCost) *agent.TokenCosts {
 	if c == nil || (c.Input == nil && c.Output == nil && c.CacheRead == nil && c.CacheWrite == nil) {
 		return nil
 	}
-	return &tokenCosts{input: c.Input, output: c.Output, cacheRead: c.CacheRead, cacheWrite: c.CacheWrite}
+	return &agent.TokenCosts{Input: c.Input, Output: c.Output, CacheRead: c.CacheRead, CacheWrite: c.CacheWrite}
 }
 
 // piEventKey is the identity of a Pi event: the entry id bound to the record
@@ -741,7 +742,7 @@ func piTierCost(c *piCost) *tokenCosts {
 // known zero distinct from a missing cost. Provider is not part of either identity: the
 // same record can attribute a different running provider when re-parsed, and
 // that must still dedupe.
-func piEventKey(e usageEvent, id string) string { return piEventKeyN(e, id, "") }
+func piEventKey(e agent.UsageEvent, id string) string { return piEventKeyN(e, id, "") }
 
 // piEventKeyN is piEventKey with a per-event tag. A spawn batch passes the
 // child index so two children with equal time, model and cost stay distinct.
@@ -755,12 +756,12 @@ func piEventKey(e usageEvent, id string) string { return piEventKeyN(e, id, "") 
 // fallback key; the spawn index is the only discriminator for equal children.
 // TestPiIdlessSameTimestampCollisionBillsOnce pins the id-less collision;
 // TestPiSameIDDifferentTimestampBillsTwice pins the time binding.
-func piEventKeyN(e usageEvent, id, tag string) string {
+func piEventKeyN(e agent.UsageEvent, id, tag string) string {
 	var key string
 	if id != "" {
-		key = fmt.Sprintf("%s|%d", id, e.at.UnixNano())
+		key = fmt.Sprintf("%s|%d", id, e.At.UnixNano())
 	} else {
-		key = fmt.Sprintf("%d|%d|%s", e.at.UnixNano(), e.end.UnixNano(), e.model) + "|" + piCostTag(e)
+		key = fmt.Sprintf("%d|%d|%s", e.At.UnixNano(), e.End.UnixNano(), e.Model) + "|" + piCostTag(e)
 	}
 	if tag != "" {
 		return key + "|" + tag
@@ -772,8 +773,8 @@ func piEventKeyN(e usageEvent, id, tag string) string {
 // key: a revised copy shares the identity and the copy that carries its cost
 // wins at dedupe (see dedupeScore). Presence still separates a known zero from a missing cost: nil is unknown,
 // not $0.
-func piCostTag(e usageEvent) string {
-	if e.cost == nil {
+func piCostTag(e agent.UsageEvent) string {
+	if e.Cost == nil {
 		return "?"
 	}
 	return "1"

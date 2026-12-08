@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
@@ -105,7 +106,7 @@ func writeTurnSession(t *testing.T, dir, name, cwd, start, end string, cost floa
 	t.Helper()
 	path := filepath.Join(dir, name)
 	testutil.WriteFile(t, path, piTurnBody(cwd, start, end, cost), 0o644)
-	return sessionRef{path: path, harness: piAgent.name}
+	return sessionRef{path: path, harness: agent.PiAgent.Name}
 }
 
 func TestSessionLastUsedCountsDescendant(t *testing.T) {

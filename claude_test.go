@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
@@ -16,12 +17,12 @@ import (
 
 func TestClaudeConfigDir(t *testing.T) {
 	sb := sandbox(t)
-	if got := claudeAgent.configDir(); got != sb.ClaudeDir {
-		t.Fatalf("claudeAgent.configDir() = %q, want %q", got, sb.ClaudeDir)
+	if got := agent.ClaudeAgent.ConfigDir(); got != sb.ClaudeDir {
+		t.Fatalf("agent.ClaudeAgent.ConfigDir() = %q, want %q", got, sb.ClaudeDir)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	if got, want := claudeAgent.configDir(), filepath.Join(sb.Home, ".claude"); got != want {
-		t.Fatalf("default claudeAgent.configDir() = %q, want %q", got, want)
+	if got, want := agent.ClaudeAgent.ConfigDir(), filepath.Join(sb.Home, ".claude"); got != want {
+		t.Fatalf("default agent.ClaudeAgent.ConfigDir() = %q, want %q", got, want)
 	}
 }
 
@@ -76,7 +77,7 @@ func TestIndexAndPurgeClaudeSessions(t *testing.T) {
 	wt := t.TempDir()
 	other := t.TempDir()
 	p1 := mkClaudeSession(t, wt, "s1", time.Now())
-	sub := filepath.Join(claudeAgent.configDir(), "projects", "wt-nested", "s2", "subagents", "agent-1.jsonl")
+	sub := filepath.Join(agent.ClaudeAgent.ConfigDir(), "projects", "wt-nested", "s2", "subagents", "agent-1.jsonl")
 	testutil.WriteFile(t, sub, claudeTranscript(wt), 0o644)
 	keep := mkClaudeSession(t, other, "s3", time.Now())
 
@@ -115,7 +116,7 @@ func TestIndexAndPurgeClaudeSessions(t *testing.T) {
 func TestPurgeSessionsSharedGroup(t *testing.T) {
 	sandbox(t)
 	a, b := t.TempDir(), t.TempDir()
-	group := filepath.Join(claudeAgent.configDir(), "projects", "collision")
+	group := filepath.Join(agent.ClaudeAgent.ConfigDir(), "projects", "collision")
 	fa, fb := filepath.Join(group, "a.jsonl"), filepath.Join(group, "b.jsonl")
 	testutil.WriteFile(t, fa, claudeTranscript(a), 0o644)
 	testutil.WriteFile(t, fb, claudeTranscript(b), 0o644)
@@ -139,7 +140,7 @@ func TestPurgeSessionsSharedGroup(t *testing.T) {
 // TestBuildWorktreeClaude pins the claude capability to the project or local
 // settings file.
 func TestBuildWorktreeClaude(t *testing.T) {
-	for _, rel := range []string{"", claudeSettingsFile, claudeLocalSettingsFile} {
+	for _, rel := range []string{"", agent.ClaudeSettingsFile, agent.ClaudeLocalSettingsFile} {
 		t.Run(rel, func(t *testing.T) {
 			root := t.TempDir()
 			if rel != "" {
@@ -159,7 +160,7 @@ func TestBuildWorktreeClaude(t *testing.T) {
 	// corrupt one counts as wired (contrast the MCP configs, which must parse).
 	t.Run("corrupt settings still wired", func(t *testing.T) {
 		root := t.TempDir()
-		testutil.WriteFile(t, filepath.Join(root, claudeSettingsFile), "{not json", 0o644)
+		testutil.WriteFile(t, filepath.Join(root, agent.ClaudeSettingsFile), "{not json", 0o644)
 		w := buildWorktree(git.Worktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
 		if w.Caps["claude"] != core.CapPresent {
 			t.Fatalf("corrupt settings: claude = %v, want present", w.Caps["claude"])

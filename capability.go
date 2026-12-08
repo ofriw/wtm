@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 )
@@ -34,8 +35,8 @@ type capability struct {
 // wide column and JSON key with no edits here.
 func capabilities() []capability {
 	caps := []capability{chunkhoundCapability, mcpCapability}
-	for _, a := range agents() {
-		caps = append(caps, a.capability())
+	for _, a := range agent.Agents() {
+		caps = append(caps, capabilityOf(a))
 	}
 	return caps
 }
