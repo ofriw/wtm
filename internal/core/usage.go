@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// EstimateCause names the documented assumption behind an estimated amount. It
+// is a bit set, so a fold that mixes both assumptions keeps both reasons and
+// the legend can print exactly the ones the rendered cells carry.
 type EstimateCause uint8
 
 const (
@@ -471,7 +474,8 @@ func (u *WorktreeUsage) MergedModels() map[string]*ModelUsage {
 }
 
 // Tokens sums every model's folded token counts across harnesses: the
-// worktree-level total the summary ratios divide.
+// worktree-level total the summary ratios divide. Dedupe already decided which
+// events fold, so this only adds what those folds recorded.
 func (u *WorktreeUsage) Tokens() PromptTokens {
 	var t PromptTokens
 	for _, h := range u.Harnesses {
@@ -493,6 +497,9 @@ func (u *WorktreeUsage) SortedModelNames(models map[string]*ModelUsage) []string
 	return names
 }
 
+// sortModels orders model names by billed cost: known before unknown, then
+// descending amount, then name. Billed is the reader-facing amount, so its
+// order decides the rows; one comparator serves every model listing.
 func sortModels(names []string, cost func(string) CostPair) {
 	sort.Slice(names, func(i, j int) bool {
 		a, b := cost(names[i]).Billed, cost(names[j]).Billed
