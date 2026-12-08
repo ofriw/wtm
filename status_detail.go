@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"wtm/internal/core"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -34,13 +35,13 @@ type detailFit struct {
 // row) and the model rows' caveats (unless the fit dropped COST). The fit
 // mirrors the renderer exactly — the token group drops whole and frees width —
 // so a column the block actually renders is never judged dropped here.
-func fitDetailBlock(cur worktree, now time.Time, budget int) detailFit {
+func fitDetailBlock(cur core.Worktree, now time.Time, budget int) detailFit {
 	var f detailFit
 	summary := detailSummaryRows(cur, now)
 	f.hidden = summaryHiddenGroups(summary, budget)
 	f.sum = dropHiddenSummaryRows(summary, f.hidden)
 	if !groupHidden(f.hidden, detailCostLabel) {
-		f.reasons = f.reasons.merge(cur.cost().reasons())
+		f.reasons = f.reasons.merge(costReasons(cur.Cost()))
 	}
 	if cur.Usage == nil {
 		return f
@@ -82,8 +83,8 @@ func groupHidden(groups [][]string, label string) bool {
 // surviving token cell. A total loss renders only "unknown", so it needs no
 // dangling "~" legend. All decisions come from the single fit — hidden summary
 // groups and the fitted widths — so nothing is re-derived.
-func detailPartial(cur worktree, f detailFit) bool {
-	if cur.Usage == nil || !cur.Usage.partial {
+func detailPartial(cur core.Worktree, f detailFit) bool {
+	if cur.Usage == nil || !cur.Usage.Partial {
 		return false
 	}
 	if detailSummaryPartial(cur, f.hidden) {
@@ -94,20 +95,20 @@ func detailPartial(cur worktree, f detailFit) bool {
 
 // detailSummaryPartial reports a partial marker in the summary: the ACTIVE value
 // or a ratio row that survives the width fit (via the stored hidden groups).
-func detailSummaryPartial(cur worktree, hidden [][]string) bool {
+func detailSummaryPartial(cur core.Worktree, hidden [][]string) bool {
 	if _, marked := activeCellValue(cur); marked {
 		return true
 	}
-	return cur.Usage.tokens().ratiosDefined() && !groupHidden(hidden, detailRatioMeta[0].label)
+	return cur.Usage.Tokens().RatiosDefined() && !groupHidden(hidden, detailRatioMeta[0].label)
 }
 
 // detailModelPartial reports a partial model row whose TIME or token cell
 // survives, from the fitted widths.
-func detailModelPartial(u *worktreeUsage, cols []worktreeColumn, widths []int) bool {
+func detailModelPartial(u *core.WorktreeUsage, cols []worktreeColumn, widths []int) bool {
 	timeKept := keptAt(cols, widths, colTime.header)
 	tokensKept := tokenGroupKept(cols)
-	for _, m := range u.mergedModels() {
-		if m.partial && ((timeKept && m.active() > 0) || (tokensKept && m.tokensKnown())) {
+	for _, m := range u.MergedModels() {
+		if m.Partial && ((timeKept && m.Active() > 0) || (tokensKept && m.TokensKnown())) {
 			return true
 		}
 	}
@@ -118,14 +119,14 @@ func detailModelPartial(u *worktreeUsage, cols []worktreeColumn, widths []int) b
 // model total counts: per-tier costs are no longer rendered, and a tier's
 // assumption propagates into the total, so the total's own reasons already
 // cover every estimate the visible rows rest on.
-func modelsEstimated(u *worktreeUsage) estimateReasons {
+func modelsEstimated(u *core.WorktreeUsage) estimateReasons {
 	var r estimateReasons
 	if u == nil {
 		return r
 	}
-	for _, h := range u.harnesses {
-		for _, m := range h.models {
-			r = r.merge(m.cost.reasons())
+	for _, h := range u.Harnesses {
+		for _, m := range h.Models {
+			r = r.merge(costReasons(m.Cost))
 		}
 	}
 	return r
@@ -149,19 +150,19 @@ func detailColumns() []worktreeColumn {
 
 // detailSchema is the breakdown's printed schema and its matching rows. Schema
 // and rows are built together, so a cell can never land on the wrong column.
-func detailSchema(u *worktreeUsage) ([]worktreeColumn, [][]string) {
+func detailSchema(u *core.WorktreeUsage) ([]worktreeColumn, [][]string) {
 	showList := detailShowsList(u)
 	return withListColumn(detailColumns(), showList), detailRows(u, showList)
 }
 
 // detailShowsList reports whether any model row carries a list price, so the
 // breakdown grows its LIST column only when it has a value to show.
-func detailShowsList(u *worktreeUsage) bool {
+func detailShowsList(u *core.WorktreeUsage) bool {
 	if u == nil {
 		return false
 	}
-	for _, m := range u.mergedModels() {
-		if m.cost.showsList() {
+	for _, m := range u.MergedModels() {
+		if pairShowsList(m.Cost) {
 			return true
 		}
 	}
@@ -171,7 +172,7 @@ func detailShowsList(u *worktreeUsage) bool {
 // printStatusDetail renders the current worktree's usage under the table. The
 // block is omitted when no harness in the repo has events; when the current
 // worktree alone is empty, the block says so instead of showing empty rows.
-func printStatusDetail(wts []worktree, current string, now time.Time, colorMode string, budget int, seen map[string]bool) {
+func printStatusDetail(wts []core.Worktree, current string, now time.Time, colorMode string, budget int, seen map[string]bool) {
 	if !repoHasUsage(wts) {
 		return
 	}
@@ -297,15 +298,15 @@ const detailCostLabel = "cost"
 // measures and, when the worktree recorded output, its input:output ratios. The
 // identity value keeps the full path: identifying the current worktree is the
 // block's purpose, and the table above carries the elided form.
-func detailSummaryRows(cur worktree, now time.Time) [][]string {
+func detailSummaryRows(cur core.Worktree, now time.Time) [][]string {
 	rows := [][]string{
-		{"current worktree", displayPath(cur.Path)},
+		{"current worktree", core.DisplayPath(cur.Path)},
 		{"age", detailAge(cur, now)},
 		{"active time", detailActive(cur)},
 		{detailCostLabel, detailCost(cur)},
 	}
 	if cur.Usage != nil {
-		rows = append(rows, tokenRatioRows(cur.Usage.tokens(), cur.Usage.partial)...)
+		rows = append(rows, tokenRatioRows(cur.Usage.Tokens(), cur.Usage.Partial)...)
 	}
 	return rows
 }
@@ -318,19 +319,19 @@ func detailSummaryRows(cur worktree, now time.Time) [][]string {
 var detailRatioMeta = []struct {
 	label   string
 	jsonKey string
-	num     func(promptTokens) int64
+	num     func(core.PromptTokens) int64
 	set     func(*jsonInputOutputRatio, float64)
 }{
-	{"total in:out", "total", promptTokens.context, func(r *jsonInputOutputRatio, v float64) { r.Total = v }},
-	{"cached in:out", "cached", func(t promptTokens) int64 { return t.cacheRead }, func(r *jsonInputOutputRatio, v float64) { r.Cached = v }},
-	{"uncached in:out", "uncached", promptTokens.miss, func(r *jsonInputOutputRatio, v float64) { r.Uncached = v }},
+	{"total in:out", "total", core.PromptTokens.Context, func(r *jsonInputOutputRatio, v float64) { r.Total = v }},
+	{"cached in:out", "cached", func(t core.PromptTokens) int64 { return t.CacheRead }, func(r *jsonInputOutputRatio, v float64) { r.Cached = v }},
+	{"uncached in:out", "uncached", core.PromptTokens.Miss, func(r *jsonInputOutputRatio, v float64) { r.Uncached = v }},
 }
 
 // tokenRatioRows renders the summary's ratio group. A whole total with no output
 // shows nothing: a ratio without a denominator is undefined. A partial total
 // shows unknown rows instead, because lost records may hold the output.
-func tokenRatioRows(t promptTokens, partial bool) [][]string {
-	if !t.ratiosDefined() {
+func tokenRatioRows(t core.PromptTokens, partial bool) [][]string {
+	if !t.RatiosDefined() {
 		if !partial {
 			return nil
 		}
@@ -344,22 +345,22 @@ func tokenRatioRows(t promptTokens, partial bool) [][]string {
 	}
 	rows := make([][]string, 0, len(detailRatioMeta))
 	for _, d := range detailRatioMeta {
-		v, _ := t.outputRatio(d.num(t))
+		v, _ := t.OutputRatio(d.num(t))
 		rows = append(rows, []string{d.label, partialValue(formatRatio(v), partial)})
 	}
 	return rows
 }
 
-func repoHasUsage(wts []worktree) bool {
+func repoHasUsage(wts []core.Worktree) bool {
 	for _, w := range wts {
-		if w.Usage != nil && w.Usage.hasEvents() {
+		if w.Usage != nil && w.Usage.HasEvents() {
 			return true
 		}
 	}
 	return false
 }
 
-func findWorktree(wts []worktree, path string) *worktree {
+func findWorktree(wts []core.Worktree, path string) *core.Worktree {
 	for i := range wts {
 		if wts[i].Path == path {
 			return &wts[i]
@@ -430,19 +431,19 @@ func summaryValueElided(rows [][]string, label string, fitted int) bool {
 	return false
 }
 
-func detailAge(w worktree, now time.Time) string { return cellAge(w, columnContext{now: now}) }
+func detailAge(w core.Worktree, now time.Time) string { return cellAge(w, columnContext{now: now}) }
 
-func detailActive(w worktree) string { return cellActive(w, columnContext{}) }
+func detailActive(w core.Worktree) string { return cellActive(w, columnContext{}) }
 
 // detailCost is the summary block's cost value: the billed/list pair, because a
 // headerless key/value line has no column header to align, so one compact value
 // reads better than two rows. The breakdown renders the same pair as its COST
 // and LIST columns; both derive from costPair.
-func detailCost(w worktree) string {
+func detailCost(w core.Worktree) string {
 	if w.Usage == nil {
 		return dashValue
 	}
-	return w.Usage.cost().cell()
+	return costPairCell(w.Usage.Cost())
 }
 
 // detailMetric is one column of the token group: the glyph that tags it, the
@@ -452,7 +453,7 @@ func detailCost(w worktree) string {
 type detailMetric struct {
 	glyph string
 	label string
-	cell  func(*modelUsage) string
+	cell  func(*core.ModelUsage) string
 }
 
 // detailTokenMeta is the token group in display order. "in" is the TOTAL prompt
@@ -466,9 +467,9 @@ type detailMetric struct {
 // miss/hit% use the universally covered MULTIPLICATION SIGN and BLACK CIRCLE.
 var detailTokenMeta = []detailMetric{
 	{"↑", "in", totalInputCell},
-	{"↓", "out", tierCount(tierOutput)},
-	{"↩", "hit", tierCount(tierCacheRead)},
-	{"↪", "write", tierCount(tierCacheWrite)},
+	{"↓", "out", tierCount(core.TierOutput)},
+	{"↩", "hit", tierCount(core.TierCacheRead)},
+	{"↪", "write", tierCount(core.TierCacheWrite)},
 	{"×", "miss", missCount},
 	{"●", "hit%", hitRateCell},
 }
@@ -481,7 +482,7 @@ const tokenLegendTitle = "tokens:"
 // tokenLegend spells out the token group's arithmetic, one clause per entry so
 // each definition reads on its own. A legend, not just headers, because "in" is
 // the total while "hit" and "miss" are its parts: the header alone cannot say how
-// the total is counted. hit% caps at 99.9% (see maxHitRate); the legend keeps
+// the total is counted. hit% caps at 99.9% (see core.MaxHitRate); the legend keeps
 // the short arithmetic and the cap lives here so the row width stays stable.
 var tokenLegend = []legendEntry{
 	{"in", "uncached input + cache read + cache write (total input)"},
@@ -491,13 +492,13 @@ var tokenLegend = []legendEntry{
 
 // detailHasTokens reports whether any model recorded tokens, so the token legend
 // prints only when it explains a visible number, never beside a column of dashes.
-func detailHasTokens(u *worktreeUsage) bool {
+func detailHasTokens(u *core.WorktreeUsage) bool {
 	if u == nil {
 		return false
 	}
-	for _, h := range u.harnesses {
-		for _, m := range h.models {
-			if m.tokensKnown() {
+	for _, h := range u.Harnesses {
+		for _, m := range h.Models {
+			if m.TokensKnown() {
 				return true
 			}
 		}
@@ -566,18 +567,18 @@ func wrapWords(text string, width int) []string {
 }
 
 // tierCount adapts one token tier to a detailMetric cell.
-func tierCount(t tier) func(*modelUsage) string {
-	return func(m *modelUsage) string { return tokenCount(m, t) }
+func tierCount(t core.Tier) func(*core.ModelUsage) string {
+	return func(m *core.ModelUsage) string { return tokenCount(m, t) }
 }
 
 // detailRows flattens the current worktree into one row per model, ordered by
 // billed cost. Each row carries the model's time, its billed cost, the list
 // price when the schema shows one, and one cell per token-group column, so the
 // breakdown stays beside the model without harness grouping or sub-rows.
-func detailRows(u *worktreeUsage, showList bool) [][]string {
-	models := u.mergedModels()
+func detailRows(u *core.WorktreeUsage, showList bool) [][]string {
+	models := u.MergedModels()
 	var rows [][]string
-	for _, name := range u.sortedModelNames(models) {
+	for _, name := range u.SortedModelNames(models) {
 		rows = append(rows, detailRow(name, models[name], showList))
 	}
 	return rows
@@ -588,13 +589,13 @@ func detailRows(u *worktreeUsage, showList bool) [][]string {
 // sequences and newlines are stripped so a corrupt transcript model label can
 // never inject styling, move the cursor, or split the row; the JSON report
 // keeps the raw model identity (see status_json.go).
-func detailRow(name string, m *modelUsage, showList bool) []string {
+func detailRow(name string, m *core.ModelUsage, showList bool) []string {
 	name = ansi.Strip(name)
 	name = stripControlChars(name)
 	name = strings.Join(strings.Fields(name), " ")
-	row := []string{name, modelTimeCell(m), m.cost.billed.cell()}
+	row := []string{name, modelTimeCell(m), moneyCell(m.Cost.Billed)}
 	if showList {
-		row = append(row, listCell(m.cost))
+		row = append(row, listCell(m.Cost))
 	}
 	for _, d := range detailTokenMeta {
 		row = append(row, d.cell(m))
@@ -616,9 +617,9 @@ func stripControlChars(s string) string {
 
 // modelTimeCell owns the partial-time grammar: a partial total with no readable
 // span is unknown, otherwise a marked duration.
-func modelTimeCell(m *modelUsage) string {
-	active := m.active()
-	if !m.partial {
+func modelTimeCell(m *core.ModelUsage) string {
+	active := m.Active()
+	if !m.Partial {
 		return humanDuration(active)
 	}
 	if active == 0 {
@@ -646,52 +647,52 @@ func partialTokenCell(value int64, present, partial bool) string {
 
 // tokenCount renders one tier's count: the compact form when the tier recorded
 // tokens, "-" when none, and "unknown" when the count was rejected.
-func tokenCount(m *modelUsage, t tier) string {
-	if m.tokens.corrupt.has(t) {
+func tokenCount(m *core.ModelUsage, t core.Tier) string {
+	if m.Tokens.Corrupt.Has(t) {
 		return unknownValue
 	}
-	n := m.tokens.tier(t)
-	return partialTokenCell(n, n > 0, m.partial)
+	n := m.Tokens.Tier(t)
+	return partialTokenCell(n, n > 0, m.Partial)
 }
 
 // totalInputCell renders the model's total prompt tokens (uncached input, cache
 // reads and cache writes): the base every cache share is taken from. "-" when the
 // model recorded no prompt tokens, "unknown" when a prompt class is corrupt.
-func totalInputCell(m *modelUsage) string {
-	if m.tokens.corruptPrompt() {
+func totalInputCell(m *core.ModelUsage) string {
+	if m.Tokens.CorruptPrompt() {
 		return unknownValue
 	}
-	context := m.tokens.context()
-	return partialTokenCell(context, context != 0, m.partial)
+	context := m.Tokens.Context()
+	return partialTokenCell(context, context != 0, m.Partial)
 }
 
 // missCount renders the miss subtotal: "-" when the model recorded no prompt
 // tokens, else the compact count. A zero beside a nonzero hit is an honest sign
 // that the build left the recorded window (see hitRateCell); a corrupt prompt
 // class reads unknown rather than a zero placeholder.
-func missCount(m *modelUsage) string {
-	if m.tokens.corruptPrompt() {
+func missCount(m *core.ModelUsage) string {
+	if m.Tokens.CorruptPrompt() {
 		return unknownValue
 	}
-	context := m.tokens.context()
-	return partialTokenCell(m.tokens.miss(), context != 0, m.partial)
+	context := m.Tokens.Context()
+	return partialTokenCell(m.Tokens.Miss(), context != 0, m.Partial)
 }
 
 // hitRateCell renders one model's cache-hit share: the percent, "unknown" when
 // hits have no recorded build or a prompt class is corrupt, and "-" when the
 // model recorded no prompt tokens at all.
-func hitRateCell(m *modelUsage) string {
-	if m.tokens.corruptPrompt() {
+func hitRateCell(m *core.ModelUsage) string {
+	if m.Tokens.CorruptPrompt() {
 		return unknownValue
 	}
-	rate, ok := m.tokens.hitRate()
+	rate, ok := m.Tokens.HitRate()
 	if ok {
-		return partialValue(formatPercent(rate), m.partial)
+		return partialValue(formatPercent(rate), m.Partial)
 	}
-	if m.partial {
+	if m.Partial {
 		return unknownValue
 	}
-	if m.tokens.context() == 0 {
+	if m.Tokens.Context() == 0 {
 		return dashValue
 	}
 	return unknownValue

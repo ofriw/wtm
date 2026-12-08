@@ -179,6 +179,48 @@ func TestStatusProgressInterruptRestoresCursor(t *testing.T) {
 	}
 }
 
+// TestStatusProgressInterruptPreemptsDiscoveryFailure pins the discovery-failure
+// precedence at the CLI edge: an abort preempts a failing raw-scan worker, so
+// an interrupted run reports the abort, never the scan error. The stub git
+// stalls then fails only `worktree list`, leaving every other repo read healthy,
+// so the race is exactly raw scan vs interrupt.
+func TestStatusProgressInterruptPreemptsDiscoveryFailure(t *testing.T) {
+	repo := interruptFixture(t)
+	stubDir := t.TempDir()
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatalf("lookup git: %v", err)
+	}
+	stub := filepath.Join(stubDir, "git")
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"worktree\" ] && [ \"$2\" = \"list\" ]; then\n  sleep 15\n  echo 'fatal: broken worktree metadata' >&2\n  exit 128\nfi\nexec %s \"$@\"\n", realGit)
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatalf("write stub git: %v", err)
+	}
+	pathEnv := "PATH=" + stubDir + string(os.PathListSeparator) + os.Getenv("PATH")
+
+	s := startStatusTTY(t, repo, 160, []string{pathEnv}, []string{"--root", repo, "--progress", "always"})
+	if err := s.errS.waitContains("indexing sessions", 15*time.Second, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.cmd.Process.Signal(syscall.SIGINT); err != nil {
+		t.Fatalf("signal child: %v", err)
+	}
+	waitCursorRestored(t, s.errS)
+	waitErr := awaitStatus(t, s.cmd, s.waitCh, s.out, s.errS)
+	s.wg.Wait()
+
+	rawErr := s.errS.raw()
+	if rc := exitCode(t, "wtm status", waitErr); rc == 0 {
+		t.Fatalf("interrupted status exited 0; raw stderr:\n%q", rawErr)
+	}
+	if !strings.Contains(rawErr, "wtm: interrupted") {
+		t.Fatalf("interrupted status did not disclose the abort; raw stderr:\n%q", rawErr)
+	}
+	if strings.Contains(rawErr, "broken worktree metadata") {
+		t.Fatalf("interrupted status surfaced the failing worker's error; raw stderr:\n%q", rawErr)
+	}
+}
+
 // interruptFixture seeds a Claude worktree so status reaches the price catalog,
 // which the test stalls on the network.
 func interruptFixture(t *testing.T) string {

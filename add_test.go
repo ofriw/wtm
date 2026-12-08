@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
@@ -45,7 +46,7 @@ func addResultOf(t *testing.T, g *globals, args ...string) addResult {
 // addTarget is the derived sibling directory for a branch: the project prefix
 // is the main worktree's directory name (testutil.InitRepo names it "repo").
 func addTarget(repo, branch string) string {
-	return fs.Canonical(filepath.Join(filepath.Dir(repo), "repo-"+slugify(branch)))
+	return fs.Canonical(filepath.Join(filepath.Dir(repo), "repo-"+core.Slugify(branch)))
 }
 
 // TestIndexSeedSkipsWithoutChunkHound pins ChunkHound's optionality: a binary
@@ -147,30 +148,6 @@ func TestAddNormalizesBranch(t *testing.T) {
 				t.Fatalf("branch %q not created", tc.branch)
 			}
 		})
-	}
-}
-
-// TestNormalizeBranch pins the branch contract: taxonomy slashes survive,
-// messy separators collapse, and invalid ref shapes are rejected.
-func TestNormalizeBranch(t *testing.T) {
-	valid := map[string]string{
-		"feature/login-fix":   "feature/login-fix",
-		"Feature Login Fix":   "feature-login-fix",
-		"fix__double":         "fix-double",
-		"release/1.2.0":       "release/1.2.0",
-		"feature/@scope/auth": "feature/@scope/auth",
-	}
-	for in, want := range valid {
-		got, err := normalizeBranch(in)
-		if err != nil || got != want {
-			t.Fatalf("normalizeBranch(%q) = (%q,%v), want %q", in, got, err, want)
-		}
-	}
-	invalid := []string{"", "@", "feature/", "feature//x", "feature/a.lock", "..", "feature@{x}", "feat@{upstream}", strings.Repeat("a", maxBranchLen+1)}
-	for _, in := range invalid {
-		if got, err := normalizeBranch(in); err == nil {
-			t.Fatalf("normalizeBranch(%q) = %q, want error", in, got)
-		}
 	}
 }
 
@@ -779,27 +756,6 @@ func TestAddAttachKeepsStoredSpelling(t *testing.T) {
 	}
 }
 
-// TestMatchLocalBranch pins exact-first, then a unique case fold; several case variants are ambiguous.
-func TestMatchLocalBranch(t *testing.T) {
-	refs := map[string]bool{"Feature/X": true, "main": true}
-	if got, err := matchLocalBranch(refs, "Feature/X"); err != nil || got.name != "Feature/X" || !got.exists {
-		t.Fatalf("exact = (%+v,%v), want Feature/X", got, err)
-	}
-	if got, err := matchLocalBranch(refs, "feature/x"); err != nil || got.name != "Feature/X" || !got.exists {
-		t.Fatalf("case-fold = (%+v,%v), want Feature/X", got, err)
-	}
-	if got, err := matchLocalBranch(refs, "fix/x"); err != nil || got.name != "fix/x" || got.exists {
-		t.Fatalf("missing = (%+v,%v), want an absent fix/x", got, err)
-	}
-	twoVariants := map[string]bool{"Feature/X": true, "feature/x": true}
-	if _, err := matchLocalBranch(twoVariants, "FEATURE/X"); !errors.Is(err, errAmbiguousBranch) || !isUsage(err) {
-		t.Fatalf("ambiguous case variants = %v, want the typed usage error", err)
-	}
-	if got, err := matchLocalBranch(twoVariants, "Feature/X"); err != nil || got.name != "Feature/X" {
-		t.Fatalf("exact spelling must beat ambiguity: (%+v,%v)", got, err)
-	}
-}
-
 // TestAddTempRefusesExistingBranch pins that --temp never adopts a branch: a
 // pre-existing tmp/ branch would otherwise fall under gc's reclaim rules.
 func TestAddTempRefusesExistingBranch(t *testing.T) {
@@ -889,54 +845,6 @@ func statusLine(out, path string) string {
 		}
 	}
 	return ""
-}
-
-// TestResolveLocalBranch pins raw exact, raw case-fold, normalization, and the
-// address-mode tmp/ alias. --temp uses only its tmp/ identity.
-func TestResolveLocalBranch(t *testing.T) {
-	refs := map[string]bool{"Feature/X": true, "Feature/under_score": true, "Feature/C++": true}
-	cases := []struct {
-		raw, want string
-		mode      branchLookupMode
-		exists    bool
-	}{
-		{"Feature/X", "Feature/X", branchForAdd, true},
-		{"feature/x", "Feature/X", branchForAdd, true},
-		{"feature/under_score", "Feature/under_score", branchForAdd, true},
-		{"feature/c++", "Feature/C++", branchForAdd, true},
-		{"Feature Login", "feature-login", branchForAdd, false},
-		{"x", "tmp/x", branchForTempAdd, false},
-		{"TMP/X", "tmp/x", branchForTempAdd, false},
-	}
-	for _, tc := range cases {
-		got, err := resolveLocalBranch(refs, tc.raw, tc.mode)
-		if err != nil || got.name != tc.want || got.exists != tc.exists {
-			t.Fatalf("resolveLocalBranch(%q,%v) = (%+v,%v), want %q exists=%v", tc.raw, tc.mode, got, err, tc.want, tc.exists)
-		}
-	}
-
-	addressRefs := map[string]bool{"Feature/under_score": true, "review-x": true, "tmp/keep": true}
-	for _, tc := range []struct {
-		raw, want string
-		exists    bool
-	}{
-		{"feature/under_score", "Feature/under_score", true},
-		{"Review X", "review-x", true},
-		{"keep", "tmp/keep", true},
-		{"missing", "missing", false},
-	} {
-		got, err := resolveLocalBranch(addressRefs, tc.raw, branchForAddress)
-		if err != nil || got.name != tc.want || got.exists != tc.exists {
-			t.Fatalf("resolveLocalBranch(%q,address) = (%+v,%v), want %q exists=%v", tc.raw, got, err, tc.want, tc.exists)
-		}
-	}
-
-	if _, err := resolveLocalBranch(nil, "", branchForAdd); err == nil {
-		t.Fatal("empty branch must be rejected")
-	}
-	if _, err := resolveLocalBranch(nil, "feature/@{x}", branchForAdd); err == nil {
-		t.Fatal("invalid ref must be rejected")
-	}
 }
 
 // TestAddMissingBranchUsage pins that the branch is required.
@@ -1237,23 +1145,6 @@ func TestAddSkipsWorktreeWithoutGitLink(t *testing.T) {
 	}
 }
 
-// TestTempBranchPrefix pins the tmp/ namespace and its idempotence: an
-// already-temp name must not double-prefix.
-func TestTempBranchPrefix(t *testing.T) {
-	cases := map[string]string{
-		"x":         "tmp/x",
-		"tmp/x":     "tmp/x",
-		"Tmp/X":     "tmp/x",
-		"tmp/tmp/x": "tmp/tmp/x",
-	}
-	for in, want := range cases {
-		got, err := tempBranch(in)
-		if err != nil || got != want {
-			t.Fatalf("tempBranch(%q) = (%q,%v), want %q", in, got, err, want)
-		}
-	}
-}
-
 func TestAddTempBranchIdempotent(t *testing.T) {
 	sandbox(t)
 	repo := addTestRepo(t)
@@ -1322,5 +1213,16 @@ func TestAddTempFailedSeedLeavesNoRecord(t *testing.T) {
 	}
 	if _, ok := mustReadTempStore(t)[target]; ok {
 		t.Fatalf("failed seed must not record a temp for %s", target)
+	}
+}
+
+// TestResolveLocalBranchAmbiguousIsUsage pins the exit-code-2 contract: an
+// ambiguous request returns the typed error that maps to a usage error, so the
+// CLI exits 2. Core asserts the typed error; root asserts the usage mapping.
+func TestResolveLocalBranchAmbiguousIsUsage(t *testing.T) {
+	refs := map[string]bool{"Feature/X": true, "feature/x": true}
+	_, err := core.ResolveLocalBranch(refs, "FEATURE/X", core.BranchForAdd)
+	if !errors.Is(err, core.ErrAmbiguousBranch) || !isUsage(err) {
+		t.Fatalf("ambiguous resolve = %v, want ErrAmbiguousBranch that isUsage", err)
 	}
 }

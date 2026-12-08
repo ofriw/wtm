@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
@@ -311,8 +312,8 @@ func runWTM(t *testing.T, dir string, env []string, args ...string) (string, str
 // addSession folds one fully billed session. Production folds through
 // addBilledSession with dedupe masks; tests that need no dedupe use this
 // shorthand, so the shipped code carries no test-only wrapper.
-func (u *worktreeUsage) addSession(harness string, events []usageEvent, price func(usageEvent) pricedEvent) {
-	u.addBilledSession(harness, events, nil, nil, price, nowFunc())
+func addSession(u *core.WorktreeUsage, harness string, events []usageEvent, price func(usageEvent) pricedEvent) {
+	addBilledSession(u, harness, events, nil, nil, price, nowFunc())
 }
 
 // statusModel digs one harness model row out of a `status --json` worktree row,

@@ -5,12 +5,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
 )
 
-func idleTempCheckout(t *testing.T) (string, worktree, string) {
+func idleTempCheckout(t *testing.T) (string, core.Worktree, string) {
 	t.Helper()
 	repo, _, w := identityCheckout(t)
 	path := w.Path
@@ -19,7 +20,7 @@ func idleTempCheckout(t *testing.T) (string, worktree, string) {
 	commitIdleBaseline(t, path)
 	backdateGitActivity(t, path, tempTestTime)
 	w = discovered(t, repo, path)
-	if !w.unused(tempNow, time.Hour) {
+	if !w.Unused(tempNow, time.Hour) {
 		t.Fatal("fixture is not idle")
 	}
 	return repo, w, session
@@ -34,7 +35,7 @@ func commitIdleBaseline(t *testing.T, path string) {
 	testutil.MustGit(t, path, "commit", "-qm", "old", "--date="+tempTestTime.Format(time.RFC3339))
 }
 
-func activateTemp(t *testing.T, w worktree, activity string) {
+func activateTemp(t *testing.T, w core.Worktree, activity string) {
 	t.Helper()
 	switch activity {
 	case "edit":
@@ -60,13 +61,13 @@ func cleanupSessionIndex(t *testing.T, repo string) sessionIndex {
 	return idx
 }
 
-func runIdleCleanup(t *testing.T, repo string, w worktree, idx sessionIndex) (gcResult, string) {
+func runIdleCleanup(t *testing.T, repo string, w core.Worktree, idx sessionIndex) (gcResult, string) {
 	t.Helper()
 	var res gcResult
 	warnings := captureStderr(t, func() {
 		err := withProgress(&globals{json: true}, progressOptions{}, func(p *progress) error {
 			var err error
-			res, err = gcCleanup(repo, []worktree{w}, remotePlan{keep: true}, false, idx, gcMode{deleteTemp: true, idleOnly: true}, tempNow, p)
+			res, err = gcCleanup(repo, []core.Worktree{w}, remotePlan{keep: true}, false, idx, gcMode{deleteTemp: true, idleOnly: true}, tempNow, p)
 			return err
 		})
 		if err != nil {

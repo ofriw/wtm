@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
 )
@@ -77,7 +78,7 @@ func TestPartitionSessionsDeepestOwner(t *testing.T) {
 		deep:   {{path: "deep"}},
 		other:  {{path: "other"}},
 	}
-	wts := []worktree{{Path: root}, {Path: nested}}
+	wts := []core.Worktree{{Path: root}, {Path: nested}}
 	parts := partitionSessions(wts, idx)
 	if got, want := refPaths(parts[root]), []string{"root", "sub"}; !slices.Equal(got, want) {
 		t.Errorf("partition[%s] = %v, want %v", root, got, want)
@@ -149,19 +150,19 @@ func TestBuildUsageForCountsDescendantSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := exact.active().Minutes(), 12.0; got != want {
+	if got, want := exact.Active().Minutes(), 12.0; got != want {
 		t.Fatalf("exact active = %v, want %v", got, want)
 	}
-	if got, want := exact.cost().billed.amount, 2.0; got != want {
+	if got, want := exact.Cost().Billed.Amount, 2.0; got != want {
 		t.Fatalf("exact cost = %v, want %v", got, want)
 	}
 
-	parts := partitionSessions([]worktree{{Path: root}, {Path: sub}}, idx)
+	parts := partitionSessions([]core.Worktree{{Path: root}, {Path: sub}}, idx)
 	nested, _, err := buildUsageSessionsReport(root, parts[fs.Canonical(root)], nil, subscriptions{}, nowFunc(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := nested.active().Minutes(), 5.0; got != want {
+	if got, want := nested.Active().Minutes(), 5.0; got != want {
 		t.Fatalf("nested-worktree active = %v, want %v (no double count)", got, want)
 	}
 }

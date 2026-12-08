@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
@@ -27,7 +28,7 @@ func backdateGitActivity(t *testing.T, path string, when time.Time) {
 	setMtime(t, filepath.Join(path, ".git"), when)
 }
 
-func stageWorktreeActivity(t *testing.T, w worktree, kind string) string {
+func stageWorktreeActivity(t *testing.T, w core.Worktree, kind string) string {
 	t.Helper()
 	path := filepath.Join(w.Path, "tracked.txt")
 	if kind == "new" {
@@ -42,7 +43,7 @@ func stageWorktreeActivity(t *testing.T, w worktree, kind string) string {
 	return path
 }
 
-func pinStagedActivity(t *testing.T, w worktree, kind, source string) {
+func pinStagedActivity(t *testing.T, w core.Worktree, kind, source string) {
 	t.Helper()
 	path := stageWorktreeActivity(t, w, kind)
 	recent := tempNow.Add(-30 * time.Minute)
@@ -67,7 +68,7 @@ func assertStagedSurvives(t *testing.T, kind, source string) {
 	if len(res.Skipped) != 1 || !fs.Exists(w.Path) || !fs.Exists(session) || !git.RefExists(repo, "refs/heads/"+w.Branch) {
 		t.Fatalf("staged activity lost resources: %+v", res)
 	}
-	if discovered(t, repo, w.Path).unused(tempNow, time.Hour) {
+	if discovered(t, repo, w.Path).Unused(tempNow, time.Hour) {
 		t.Fatal("status missed staged activity")
 	}
 }
@@ -83,10 +84,10 @@ func TestGCProtectsStagedActivity(t *testing.T) {
 	}
 }
 
-func inspectIdleRepeatedly(t *testing.T, repo string, w worktree) {
+func inspectIdleRepeatedly(t *testing.T, repo string, w core.Worktree) {
 	t.Helper()
 	for i := 0; i < 3; i++ {
-		if !discovered(t, repo, w.Path).unused(tempNow, time.Hour) {
+		if !discovered(t, repo, w.Path).Unused(tempNow, time.Hour) {
 			t.Fatal("status restarted idle window")
 		}
 		if _, err := verifyTempIdle(mustReadTempStore(t), w, tempNow); err != nil {

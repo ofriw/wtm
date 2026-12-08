@@ -517,11 +517,11 @@ func addNativeExpiredTemp(t *testing.T, repo string) string {
 	backdateGitActivity(t, linked, lastUsed)
 	mkSession(t, linked, "promotion", lastUsed)
 	w := discovered(t, repo, linked)
-	if !w.Temp || !w.unused(time.Now(), 7*24*time.Hour) {
+	if !w.Temp || !w.Unused(time.Now(), 7*24*time.Hour) {
 		t.Fatalf("promotion fixture is not expired under temp TTL: %+v", w)
 	}
 	w.Temp = false
-	if w.unused(time.Now(), 7*24*time.Hour) {
+	if w.Unused(time.Now(), 7*24*time.Hour) {
 		t.Fatalf("promotion fixture is expired under permanent TTL: %+v", w)
 	}
 	return linked

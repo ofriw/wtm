@@ -1,9 +1,11 @@
 package main
 
+import "wtm/internal/core"
+
 // buildUsageForTest is the test convenience form: it runs the production report
 // entry with the conservative LastUsed session set, so the suite exercises the
 // same fold as status without building the worktree inventory.
-func buildUsageForTest(wtPath string, idx sessionIndex, cat catalog, subs subscriptions) (worktreeUsage, error) {
+func buildUsageForTest(wtPath string, idx sessionIndex, cat catalog, subs subscriptions) (core.WorktreeUsage, error) {
 	u, _, err := buildUsageSessionsReport(wtPath, sessionsUnder(wtPath, idx), cat, subs, nowFunc(), nil)
 	return u, err
 }

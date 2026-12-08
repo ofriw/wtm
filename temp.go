@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 )
@@ -71,29 +72,15 @@ func parseTTLDays(s, days string) (time.Duration, error) {
 	return time.Duration(n) * 24 * time.Hour, nil
 }
 
-// tempExpired reports whether a temp worktree has been idle longer than ttl.
-// Anchoring on the newer of creation and last use makes any edit, commit or
-// agent session push the deadline forward.
-func tempDeadline(createdAt, lastUsed time.Time, ttl time.Duration) time.Time {
-	if lastUsed.After(createdAt) {
-		createdAt = lastUsed
-	}
-	return createdAt.Add(ttl)
-}
-
 // Preserve supported fractional TTLs in all machine-readable deadlines.
 func formatTempDeadline(deadline time.Time) string {
 	return deadline.UTC().Format(time.RFC3339Nano)
 }
 
-func tempExpired(createdAt, lastUsed time.Time, ttl time.Duration, now time.Time) bool {
-	return now.After(tempDeadline(createdAt, lastUsed, ttl))
-}
-
 // remainingWindowLabel renders a temp deadline for display: "expired" once it
 // has passed, else a compact duration. It is the single source of truth for the
 // status TEMP cell and the gc picker's window column. The strict After matches
-// tempExpired (the candidate predicate), so STATUS and TEMP never disagree.
+// core.TempExpired (the candidate predicate), so STATUS and TEMP never disagree.
 func remainingWindowLabel(expiresAt, now time.Time) string {
 	if now.After(expiresAt) {
 		return "expired"
@@ -268,7 +255,7 @@ func verifyTempBranch(path, expected string) error {
 	return nil
 }
 
-func verifyTempSnapshot(store tempStore, w worktree) error {
+func verifyTempSnapshot(store tempStore, w core.Worktree) error {
 	rec, ok := store[w.Path]
 	if !ok {
 		return fmt.Errorf("%w: %s", errTempPromoted, w.Path)
@@ -288,7 +275,7 @@ var (
 // Idle GC refreshes activity under the lock; explicit removals bypass idleness.
 // Unverified sessions block only when newer than the candidate's known newest
 // activity — only such a file could be its hidden recent use. Older ones warn.
-func verifyTempIdle(store tempStore, w worktree, now time.Time) (stale []string, err error) {
+func verifyTempIdle(store tempStore, w core.Worktree, now time.Time) (stale []string, err error) {
 	// The record exists: verifyTempRemoval checked the snapshot before this runs.
 	rec := store[w.Path]
 	ttl, err := parseTTL(rec.TTL)
@@ -299,7 +286,7 @@ func verifyTempIdle(store tempStore, w worktree, now time.Time) (stale []string,
 	if err != nil {
 		return nil, fmt.Errorf("refresh worktree activity: %w", err)
 	}
-	if !tempExpired(rec.CreatedAt, last, ttl, now) {
+	if !core.TempExpired(rec.CreatedAt, last, ttl, now) {
 		return nil, errTempActive
 	}
 	return splitUnverifiedSessions(unverified, last)
@@ -309,10 +296,10 @@ func verifyTempIdle(store tempStore, w worktree, now time.Time) (stale []string,
 // activity could be the candidate's hidden recent use and blocks removal;
 // older ones cannot change the verdict and are returned for the caller to
 // disclose. temp.go owns the store, not the terminal, so no warnings here.
-func splitUnverifiedSessions(unverified []unverifiedSession, knownNewest time.Time) ([]string, error) {
+func splitUnverifiedSessions(unverified []core.UnverifiedSession, knownNewest time.Time) ([]string, error) {
 	var stale []string
 	for _, u := range unverified {
-		if u.blocksRemoval(knownNewest) {
+		if u.BlocksRemoval(knownNewest) {
 			return nil, fmt.Errorf("%w: %s", errTempUnverified, u.Path)
 		}
 		stale = append(stale, u.Path)
@@ -326,7 +313,7 @@ func splitUnverifiedSessions(unverified []unverifiedSession, knownNewest time.Ti
 // idle verification + checkout removal sequence.  Verification refreshes
 // external state (Git activity, agent sessions) and removal runs a blocking
 // git command; callers should not expect the lock to be short-lived.
-func removeTempWorktreeIf(w worktree, idleOnly bool, now time.Time) (removed bool, stale []string, err error) {
+func removeTempWorktreeIf(w core.Worktree, idleOnly bool, now time.Time) (removed bool, stale []string, err error) {
 	err = withLockedTempStore(func(store tempStore, registry string) error {
 		stale, err = verifyTempRemoval(store, w, idleOnly, now)
 		if err != nil {
@@ -341,7 +328,7 @@ func removeTempWorktreeIf(w worktree, idleOnly bool, now time.Time) (removed boo
 	return removed, stale, err
 }
 
-func verifyTempRemoval(store tempStore, w worktree, idleOnly bool, now time.Time) ([]string, error) {
+func verifyTempRemoval(store tempStore, w core.Worktree, idleOnly bool, now time.Time) ([]string, error) {
 	if err := verifyTempSnapshot(store, w); err != nil {
 		return nil, err
 	}

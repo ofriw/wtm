@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
 )
@@ -28,7 +29,7 @@ func piProviderLine(provider string, total float64) string {
 
 // piUsageWorktree folds one synthetic Pi session per given JSONL body through
 // buildUsageForTest with the run's real credential proof.
-func piUsageWorktree(t *testing.T, sessions ...string) worktreeUsage {
+func piUsageWorktree(t *testing.T, sessions ...string) core.WorktreeUsage {
 	t.Helper()
 	dir := t.TempDir()
 	refs := make([]sessionRef, 0, len(sessions))
@@ -45,7 +46,7 @@ func piUsageWorktree(t *testing.T, sessions ...string) worktreeUsage {
 }
 
 // piUsageOne is the single-session case of piUsageWorktree.
-func piUsageOne(t *testing.T, body string) worktreeUsage {
+func piUsageOne(t *testing.T, body string) core.WorktreeUsage {
 	t.Helper()
 	return piUsageWorktree(t, body+"\n")
 }
@@ -92,14 +93,14 @@ func claudeWorktreeDir(t *testing.T) (string, sessionIndex) {
 
 // claudeUsageWorktree prices one Claude turn from the fixture catalog and the
 // run's real credential proof.
-func claudeUsageWorktree(t *testing.T) worktreeUsage {
+func claudeUsageWorktree(t *testing.T) core.WorktreeUsage {
 	t.Helper()
 	dir, idx := claudeWorktreeDir(t)
 	return buildClaudeUsage(t, dir, idx)
 }
 
 // buildClaudeUsage folds a seeded Claude worktree through the run's proof.
-func buildClaudeUsage(t *testing.T, dir string, idx sessionIndex) worktreeUsage {
+func buildClaudeUsage(t *testing.T, dir string, idx sessionIndex) core.WorktreeUsage {
 	t.Helper()
 	u, err := buildUsageForTest(dir, idx, testRates(t), loadSubscriptions(true))
 	if err != nil {
@@ -110,11 +111,11 @@ func buildClaudeUsage(t *testing.T, dir string, idx sessionIndex) worktreeUsage 
 
 // worktreeJSON renders one usage through the machine contract and returns the
 // raw object, so tests can assert both values and key presence.
-func worktreeJSON(t *testing.T, u *worktreeUsage) map[string]any {
+func worktreeJSON(t *testing.T, u *core.WorktreeUsage) map[string]any {
 	t.Helper()
-	w := worktree{Path: "/w", Usage: u}
+	w := core.Worktree{Path: "/w", Usage: u}
 	out := captureStdout(t, func() {
-		if err := printStatusJSON([]worktree{w}, at(0), 10*time.Hour, "/w"); err != nil {
+		if err := printStatusJSON([]core.Worktree{w}, at(0), 10*time.Hour, "/w"); err != nil {
 			t.Fatalf("printStatusJSON: %v", err)
 		}
 	})
@@ -152,7 +153,7 @@ func TestPiProviderCapture(t *testing.T) {
 func TestSubscriptionPiOAuthOnlyCovered(t *testing.T) {
 	sandbox(t)
 	u := piUsageOne(t, piProviderLine("openai-codex", 41.20))
-	if got := u.cost().cell(); got != "$0.00/$41.20" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$41.20" {
 		t.Fatalf("cost = %q, want $0.00/$41.20", got)
 	}
 	j := worktreeJSON(t, &u)
@@ -170,7 +171,7 @@ func TestSubscriptionPiDualOAuthCovered(t *testing.T) {
 	sandbox(t)
 	writeAuthJSON(t, `{"anthropic":{"type":"oauth"}}`)
 	u := piUsageOne(t, piProviderLine("anthropic", 10))
-	if got := u.cost().cell(); got != "$0.00/$10.00" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$10.00" {
 		t.Fatalf("cost = %q, want $0.00/$10.00", got)
 	}
 }
@@ -197,7 +198,7 @@ func TestSubscriptionPiUnprovenStaysList(t *testing.T) {
 				writeAuthJSON(t, tc.auth)
 			}
 			u := piUsageOne(t, tc.line)
-			if got := u.cost().cell(); got != "$10.00" {
+			if got := costPairCell(u.Cost()); got != "$10.00" {
 				t.Fatalf("cost = %q, want the list price $10.00", got)
 			}
 			if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
@@ -213,7 +214,7 @@ func TestSubscriptionPiKimiException(t *testing.T) {
 	sandbox(t)
 	writeAuthJSON(t, `{"kimi-coding":{"type":"api_key"}}`)
 	u := piUsageOne(t, piProviderLine("kimi-coding", 7.5))
-	if got := u.cost().cell(); got != "$0.00/$7.50" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$7.50" {
 		t.Fatalf("cost = %q, want $0.00/$7.50", got)
 	}
 }
@@ -223,7 +224,7 @@ func TestSubscriptionPiKimiException(t *testing.T) {
 func TestSubscriptionCoveredWithUnknownList(t *testing.T) {
 	sandbox(t)
 	u := piUsageOne(t, `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","provider":"openai-codex","model":"m","usage":{}}}`+"\n")
-	if got := u.cost().cell(); got != "$0.00/unknown" {
+	if got := costPairCell(u.Cost()); got != "$0.00/unknown" {
 		t.Fatalf("cost = %q, want $0.00/unknown", got)
 	}
 	j := worktreeJSON(t, &u)
@@ -248,7 +249,7 @@ func TestSubscriptionMixedWorktree(t *testing.T) {
 		piProviderLine("openai-codex", 10)+"\n",
 		`{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"assistant","provider":"deepseek","model":"other","usage":{"cost":{"total":5}}}}`+"\n",
 	)
-	if got := u.cost().cell(); got != "$5.00/$15.00" {
+	if got := costPairCell(u.Cost()); got != "$5.00/$15.00" {
 		t.Fatalf("cost = %q, want $5.00/$15.00", got)
 	}
 	j := worktreeJSON(t, &u)
@@ -270,7 +271,7 @@ func TestSubscriptionSpawnChildKeepsItsOwnProvider(t *testing.T) {
 	body := `{"type":"model_change","timestamp":"2026-01-01T00:00:00Z","provider":"openai-codex","modelId":"m-parent"}` + "\n" +
 		`{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"toolResult","toolName":"spawn","details":{"model":"zai/glm","route":{"status":"routed","provider":"vercel-ai-gateway"},"stats":{"cost":0.06}}}}`
 	u := piUsageOne(t, body)
-	if got := u.cost().cell(); got != "$0.06" {
+	if got := costPairCell(u.Cost()); got != "$0.06" {
 		t.Fatalf("cost = %q, want the metered list price $0.06", got)
 	}
 	if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
@@ -285,7 +286,7 @@ func TestSubscriptionSpawnInheritedStaysCovered(t *testing.T) {
 	body := `{"type":"model_change","timestamp":"2026-01-01T00:00:00Z","provider":"openai-codex","modelId":"m-parent"}` + "\n" +
 		`{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"toolResult","toolName":"spawn","details":{"model":"m-child","route":{"status":"inherited"},"stats":{"cost":0.06}}}}`
 	u := piUsageOne(t, body)
-	if got := u.cost().cell(); got != "$0.00/$0.06" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$0.06" {
 		t.Fatalf("cost = %q, want $0.00/$0.06", got)
 	}
 }
@@ -298,7 +299,7 @@ func TestSubscriptionSpawnLegacyChildStaysList(t *testing.T) {
 	body := `{"type":"model_change","timestamp":"2026-01-01T00:00:00Z","provider":"openai-codex","modelId":"m-parent"}` + "\n" +
 		`{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"toolResult","toolName":"spawn","details":{"mode":"spawn","results":[{"usage":{"model":"m-child","cost":0.06}}]}}}`
 	u := piUsageOne(t, body)
-	if got := u.cost().cell(); got != "$0.06" {
+	if got := costPairCell(u.Cost()); got != "$0.06" {
 		t.Fatalf("cost = %q, want the metered list price $0.06", got)
 	}
 	if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
@@ -325,7 +326,7 @@ func TestSubscriptionClaudeCovered(t *testing.T) {
 	sandbox(t)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	u := claudeUsageWorktree(t)
-	if got := u.cost().cell(); got != "$0.00/$0.10" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want $0.00/$0.10", got)
 	}
 }
@@ -344,7 +345,7 @@ func TestSubscriptionClaudeAcceptedBillingTypes(t *testing.T) {
 			sandbox(t)
 			writeClaudeAccount(t, billingType, "2020-01-01T00:00:00Z")
 			u := claudeUsageWorktree(t)
-			if got := u.cost().cell(); got != "$0.00/$0.10" {
+			if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 				t.Fatalf("cost = %q, want $0.00/$0.10", got)
 			}
 			if _, ok := worktreeJSON(t, &u)["listCost"]; !ok {
@@ -356,7 +357,7 @@ func TestSubscriptionClaudeAcceptedBillingTypes(t *testing.T) {
 			t.Setenv("ANTHROPIC_API_KEY", "sk-test")
 			writeClaudeAccount(t, billingType, "2020-01-01T00:00:00Z")
 			u := claudeUsageWorktree(t)
-			if got := u.cost().cell(); got != "$0.10" {
+			if got := costPairCell(u.Cost()); got != "$0.10" {
 				t.Fatalf("cost = %q, want list $0.10", got)
 			}
 		})
@@ -389,7 +390,7 @@ func TestSubscriptionClaudeAccountFollowsSelectedFile(t *testing.T) {
 			writeClaudeAccountAt(t, filepath.Join(env.Home, ".claude.json"), tc.homeBody)
 			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"), tc.selectedBody)
 			u := claudeUsageWorktree(t)
-			if got := u.cost().cell(); got != tc.want {
+			if got := costPairCell(u.Cost()); got != tc.want {
 				t.Fatalf("cost = %q, want %q", got, tc.want)
 			}
 		})
@@ -406,7 +407,7 @@ func TestSubscriptionClaudeConfigJSONPrimary(t *testing.T) {
 	writeClaudeAccountAt(t, filepath.Join(dir, ".claude.json"),
 		claudeAccountBody("invoice", "2020-01-01T00:00:00Z", ""))
 	u := claudeUsageWorktree(t)
-	if got := u.cost().cell(); got != "$0.00/$0.10" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want $0.00/$0.10 (the primary .config.json wins)", got)
 	}
 }
@@ -423,7 +424,7 @@ func TestSubscriptionClaudeCustomOAuthFile(t *testing.T) {
 	writeClaudeAccountAt(t, filepath.Join(dir, ".claude.json"),
 		claudeAccountBody("invoice", "2020-01-01T00:00:00Z", ""))
 	u := claudeUsageWorktree(t)
-	if got := u.cost().cell(); got != "$0.00/$0.10" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want the custom-oauth file's proof", got)
 	}
 }
@@ -439,7 +440,7 @@ func TestSubscriptionClaudeOveragePossibleIsEstimated(t *testing.T) {
 			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"),
 				claudeAccountBody("stripe_subscription", "2020-01-01T00:00:00Z", tc.extra))
 			u := claudeUsageWorktree(t)
-			if got := u.cost().cell(); got != "~$0.00/$0.10" {
+			if got := costPairCell(u.Cost()); got != "~$0.00/$0.10" {
 				t.Fatalf("cost = %q, want ~$0.00/$0.10", got)
 			}
 			j := worktreeJSON(t, &u)
@@ -460,7 +461,7 @@ func TestSubscriptionClaudeAllowanceOnlyIsExact(t *testing.T) {
 	sandbox(t)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	u := claudeUsageWorktree(t)
-	if got := u.cost().cell(); got != "$0.00/$0.10" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want $0.00/$0.10", got)
 	}
 	if _, ok := worktreeJSON(t, &u)["costEstimated"]; ok {
@@ -551,7 +552,7 @@ func TestSubscriptionClaudeUnprovenStaysList(t *testing.T) {
 			sandbox(t)
 			tc.prepare(t)
 			u := claudeUsageWorktree(t)
-			if got := u.cost().cell(); got != "$0.10" {
+			if got := costPairCell(u.Cost()); got != "$0.10" {
 				t.Fatalf("cost = %q, want the list price $0.10", got)
 			}
 			if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
@@ -594,7 +595,7 @@ func TestClaudeProviderFlagBooleanSemantics(t *testing.T) {
 						want = "$0.10"
 					}
 					u := claudeUsageWorktree(t)
-					if got := u.cost().cell(); got != want {
+					if got := costPairCell(u.Cost()); got != want {
 						t.Fatalf("%s=%q cost = %q, want %q", key, tc.value, got, want)
 					}
 				})
@@ -626,7 +627,7 @@ func TestSubscriptionClaudeProjectOverrideStaysList(t *testing.T) {
 			dir, idx := claudeWorktreeDir(t)
 			testutil.WriteFile(t, filepath.Join(dir, tc.path), tc.body, 0o600)
 			u := buildClaudeUsage(t, dir, idx)
-			if got := u.cost().cell(); got != "$0.10" {
+			if got := costPairCell(u.Cost()); got != "$0.10" {
 				t.Fatalf("cost = %q, want the list price $0.10", got)
 			}
 			if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
@@ -644,7 +645,7 @@ func TestSubscriptionClaudeProjectDisabledFlagStaysCovered(t *testing.T) {
 	dir, idx := claudeWorktreeDir(t)
 	testutil.WriteFile(t, filepath.Join(dir, claudeLocalSettingsFile), `{"env":{"CLAUDE_CODE_USE_VERTEX":"false"}}`, 0o600)
 	u := buildClaudeUsage(t, dir, idx)
-	if got := u.cost().cell(); got != "$0.00/$0.10" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want $0.00/$0.10 (a disabled switch keeps coverage)", got)
 	}
 }
@@ -657,7 +658,7 @@ func TestSubscriptionClaudeCleanProjectStaysCovered(t *testing.T) {
 	dir, idx := claudeWorktreeDir(t)
 	testutil.WriteFile(t, filepath.Join(dir, claudeSettingsFile), `{"env":{"WTM_UNRELATED":"1"}}`, 0o600)
 	u := buildClaudeUsage(t, dir, idx)
-	if got := u.cost().cell(); got != "$0.00/$0.10" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want $0.00/$0.10", got)
 	}
 }
@@ -680,7 +681,7 @@ func TestSubscriptionClaudeParentSettingsIgnored(t *testing.T) {
 			t.Run("parent voids", func(t *testing.T) {
 				dir, idx := seed(t)
 				u := buildClaudeUsage(t, dir, idx)
-				if got := u.cost().cell(); got != "$0.10" {
+				if got := costPairCell(u.Cost()); got != "$0.10" {
 					t.Fatalf("cost = %q, want $0.10 (ancestor settings void the proof)", got)
 				}
 				if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
@@ -691,7 +692,7 @@ func TestSubscriptionClaudeParentSettingsIgnored(t *testing.T) {
 				dir, idx := seed(t)
 				t.Setenv("WTM_CLAUDE_PARENT_SCOPE", "0")
 				u := buildClaudeUsage(t, dir, idx)
-				if got := u.cost().cell(); got != "$0.00/$0.10" {
+				if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 					t.Fatalf("cost = %q, want $0.00/$0.10 (disabled ancestor walk)", got)
 				}
 			})
@@ -716,7 +717,7 @@ func TestSubscriptionClaudeGrandparentSettingsVoidProof(t *testing.T) {
 	t.Run("grandparent voids", func(t *testing.T) {
 		dir, idx := seed(t)
 		u := buildClaudeUsage(t, dir, idx)
-		if got := u.cost().cell(); got != "$0.10" {
+		if got := costPairCell(u.Cost()); got != "$0.10" {
 			t.Fatalf("cost = %q, want the list price $0.10: a grandparent helper voids the proof", got)
 		}
 		if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
@@ -727,7 +728,7 @@ func TestSubscriptionClaudeGrandparentSettingsVoidProof(t *testing.T) {
 		dir, idx := seed(t)
 		t.Setenv("WTM_CLAUDE_PARENT_SCOPE", "0")
 		u := buildClaudeUsage(t, dir, idx)
-		if got := u.cost().cell(); got != "$0.00/$0.10" {
+		if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 			t.Fatalf("cost = %q, want $0.00/$0.10: disabling the walk keeps the proof", got)
 		}
 		if _, ok := worktreeJSON(t, &u)["listCost"]; !ok {
@@ -754,7 +755,7 @@ func TestSubscriptionClaudeManagedOverrideStaysList(t *testing.T) {
 			t.Setenv("WTM_MANAGED_SETTINGS", managed)
 			writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 			u := claudeUsageWorktree(t)
-			if got := u.cost().cell(); got != "$0.10" {
+			if got := costPairCell(u.Cost()); got != "$0.10" {
 				t.Fatalf("cost = %q, want the list price $0.10", got)
 			}
 			if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
@@ -773,7 +774,7 @@ func TestSubscriptionClaudeManagedDisabledFlagStaysCovered(t *testing.T) {
 	t.Setenv("WTM_MANAGED_SETTINGS", managed)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	u := claudeUsageWorktree(t)
-	if got := u.cost().cell(); got != "$0.00/$0.10" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want $0.00/$0.10 (a disabled switch keeps coverage)", got)
 	}
 }
@@ -800,7 +801,7 @@ func TestSubscriptionClaudeWorktreeSettingsIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("buildUsageForTest(%s): %v", dir, err)
 		}
-		if got := u.cost().cell(); got != want {
+		if got := costPairCell(u.Cost()); got != want {
 			t.Errorf("%s cost = %q, want %q", dir, got, want)
 		}
 	}
@@ -819,7 +820,7 @@ func TestSubscriptionClaudeMissingSinceDatedStaysList(t *testing.T) {
 			sandbox(t)
 			writeClaudeAccount(t, "stripe_subscription", since)
 			u := claudeUsageWorktree(t)
-			if got := u.cost().cell(); got != "$0.10" {
+			if got := costPairCell(u.Cost()); got != "$0.10" {
 				t.Fatalf("cost = %q, want the list price $0.10", got)
 			}
 			if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
@@ -848,7 +849,7 @@ func TestSubscriptionClaudeBoundaryAtSince(t *testing.T) {
 	sandbox(t)
 	writeClaudeAccount(t, "stripe_subscription", "2026-01-01T00:00:00Z")
 	u := claudeUsageWorktree(t)
-	if got := u.cost().cell(); got != "$0.00/$0.10" {
+	if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
 		t.Fatalf("cost = %q, want $0.00/$0.10 (event at exact since is covered)", got)
 	}
 }
@@ -878,7 +879,7 @@ func TestSubscriptionListCostAtEveryLevel(t *testing.T) {
 func TestSubscriptionEqualListShowsNoPair(t *testing.T) {
 	sandbox(t)
 	u := piUsageOne(t, piProviderLine("openai-codex", 0))
-	if got := u.cost().cell(); got != "$0.00" {
+	if got := costPairCell(u.Cost()); got != "$0.00" {
 		t.Fatalf("cost = %q, want $0.00", got)
 	}
 	if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
@@ -895,7 +896,7 @@ func TestSubscriptionPartialCoveredOmitsListCost(t *testing.T) {
 	sandbox(t)
 	u := piUsageOne(t, piProviderLine("openai-codex", 10))
 	markPartial(&u, map[string]bool{piAgent.name: true})
-	if got := u.cost().cell(); got != "unknown" {
+	if got := costPairCell(u.Cost()); got != "unknown" {
 		t.Fatalf("cost = %q, want unknown", got)
 	}
 	j := worktreeJSON(t, &u)
@@ -921,7 +922,7 @@ func TestSubscriptionPartialCoveredOmitsListCost(t *testing.T) {
 func TestSubscriptionUnprovenOutputUnchanged(t *testing.T) {
 	sandbox(t)
 	u := piUsageOne(t, piProviderLine("deepseek", 1.5))
-	w := worktree{Path: "/w", Usage: &u}
+	w := core.Worktree{Path: "/w", Usage: &u}
 	if got := cellCost(w, columnContext{}); got != "$1.50" {
 		t.Errorf("table cost = %q, want $1.50", got)
 	}
@@ -954,7 +955,7 @@ func TestSubscriptionClaudeLegacyMissingFieldIsOveragePossible(t *testing.T) {
 	writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"),
 		`{"oauthAccount":{"billingType":"stripe_subscription","subscriptionCreatedAt":"2020-01-01T00:00:00Z"}}`)
 	u := claudeUsageWorktree(t)
-	if got := u.cost().cell(); got != "~$0.00/$0.10" {
+	if got := costPairCell(u.Cost()); got != "~$0.00/$0.10" {
 		t.Fatalf("cost = %q, want ~$0.00/$0.10 (absent field means overage possible)", got)
 	}
 	if _, ok := worktreeJSON(t, &u)["costEstimated"]; !ok {
@@ -975,7 +976,7 @@ func TestSubscriptionClaudeZeroTokenStaysExact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := u.cost().cell(); got != "$0.00" {
+	if got := costPairCell(u.Cost()); got != "$0.00" {
 		t.Fatalf("cost = %q, want $0.00 (a zero-token turn is exact)", got)
 	}
 	if _, ok := worktreeJSON(t, &u)["costEstimated"]; ok {
@@ -1048,7 +1049,7 @@ func TestClaudeAccountFileMatrix(t *testing.T) {
 			}
 			tc.setup(t, env)
 			u := claudeUsageWorktree(t)
-			if got := u.cost().cell(); got != tc.want {
+			if got := costPairCell(u.Cost()); got != tc.want {
 				t.Fatalf("cost = %q, want %q", got, tc.want)
 			}
 		})
@@ -1068,7 +1069,7 @@ func TestSubscriptionOverageUnknownListShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := u.cost().cell(); got != "~$0.00/unknown" {
+	if got := costPairCell(u.Cost()); got != "~$0.00/unknown" {
 		t.Fatalf("cost = %q, want ~$0.00/unknown", got)
 	}
 	j := worktreeJSON(t, &u)
@@ -1104,7 +1105,7 @@ func TestSubscriptionOverageWebSearchOnlyIsEstimated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := u.cost().cell(); got != "~$0.00/unknown" {
+	if got := costPairCell(u.Cost()); got != "~$0.00/unknown" {
 		t.Fatalf("cost = %q, want ~$0.00/unknown (a covered web-search-only turn is an estimate)", got)
 	}
 	if j := worktreeJSON(t, &u); j["costEstimated"] != true {
@@ -1126,7 +1127,7 @@ func TestParentScopeKillSwitchWarnsOncePerRun(t *testing.T) {
 	ratesPath := filepath.Join(t.TempDir(), "rates.json")
 	testutil.WriteFile(t, ratesPath, testCatalog, 0o644)
 	t.Setenv(ratesEnv, ratesPath)
-	ws := workspace{wts: []worktree{{Path: dir}}, idx: idx}
+	ws := workspace{wts: []core.Worktree{{Path: dir}}, idx: idx}
 	for run := 1; run <= 2; run++ {
 		errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 		if got := strings.Count(errOut, "WTM_CLAUDE_PARENT_SCOPE=0"); got != 1 {
@@ -1172,7 +1173,7 @@ func TestClaudeAccountOversizedWarns(t *testing.T) {
 	ratesPath := filepath.Join(t.TempDir(), "rates.json")
 	testutil.WriteFile(t, ratesPath, testCatalog, 0o644)
 	t.Setenv(ratesEnv, ratesPath)
-	ws := workspace{wts: []worktree{{Path: dir}}, idx: idx}
+	ws := workspace{wts: []core.Worktree{{Path: dir}}, idx: idx}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 	if !strings.Contains(errOut, "67108865") || !strings.Contains(errOut, "list price") {
 		t.Fatalf("warning must name the size and the list-price fallback:\n%s", errOut)
@@ -1326,7 +1327,7 @@ func TestUsageReportCarriesWorktreeWarnings(t *testing.T) {
 	if err := os.MkdirAll(settings, 0o700); err != nil {
 		t.Fatalf("seed settings directory: %v", err)
 	}
-	parts := partitionSessions([]worktree{{Path: dir}}, idx)
+	parts := partitionSessions([]core.Worktree{{Path: dir}}, idx)
 	u, warnings, err := buildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), nil)
 	if err != nil {
 		t.Fatalf("buildUsageForReport: %v", err)
@@ -1337,7 +1338,7 @@ func TestUsageReportCarriesWorktreeWarnings(t *testing.T) {
 	if w := warnings[0].Error(); !strings.Contains(w, settings) || !strings.Contains(w, "not a regular file") {
 		t.Fatalf("warning = %q, want the settings path and the refusal reason", w)
 	}
-	if got := u.cost().cell(); got != "$0.10" {
+	if got := costPairCell(u.Cost()); got != "$0.10" {
 		t.Fatalf("cost = %q, want the list price $0.10 (the proof must be voided)", got)
 	}
 }

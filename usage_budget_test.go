@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 )
 
@@ -38,19 +39,19 @@ func TestUsageBudgetAllow(t *testing.T) {
 // reading as complete; a nil budget leaves the same report clean.
 func TestBuildUsageOverBudgetSkipped(t *testing.T) {
 	dir, idx := claudeWorktreeDir(t)
-	parts := partitionSessions([]worktree{{Path: dir}}, idx)
+	parts := partitionSessions([]core.Worktree{{Path: dir}}, idx)
 	u, _, err := buildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), newUsageBudget(4))
 	if err == nil || !strings.Contains(err.Error(), "byte budget") {
 		t.Fatalf("err = %v, want the budget skip cause", err)
 	}
-	if !u.partial {
+	if !u.Partial {
 		t.Error("usage partial = false, want true (a skipped session must taint)")
 	}
 	u2, _, err2 := buildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), nil)
 	if err2 != nil {
 		t.Fatalf("nil budget err = %v", err2)
 	}
-	if u2.partial {
+	if u2.Partial {
 		t.Error("usage partial = true with nil budget, want false")
 	}
 }

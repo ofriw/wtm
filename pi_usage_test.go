@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
 )
@@ -125,7 +126,7 @@ func TestPiSpawnCountsOnce(t *testing.T) {
 	}
 	assertPiEvent(t, events[0], "m-child", fptr(0.25))
 	// The two shapes describe one child: stats wins, never the sum.
-	if got, want := events[0].tokens, (promptTokens{input: 100, output: 50, cacheRead: 20, cacheWrite5m: 10}); got != want {
+	if got, want := events[0].tokens, (core.PromptTokens{Input: 100, Output: 50, CacheRead: 20, CacheWrite5m: 10}); got != want {
 		t.Errorf("tokens = %+v, want %+v", got, want)
 	}
 }
@@ -138,7 +139,7 @@ func TestPiSpawnModernStatsTokens(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("got %d events, want 1: %+v", len(events), events)
 	}
-	if got, want := events[0].tokens, (promptTokens{input: 1000, output: 200, cacheRead: 300, cacheWrite5m: 40}); got != want {
+	if got, want := events[0].tokens, (core.PromptTokens{Input: 1000, Output: 200, CacheRead: 300, CacheWrite5m: 40}); got != want {
 		t.Errorf("tokens = %+v, want %+v", got, want)
 	}
 }
@@ -154,7 +155,7 @@ func TestPiSpawnStatsCostOnlyFallsBackToUsageTokens(t *testing.T) {
 	}
 	// stats wins the cost; usage supplies the missing token classes.
 	assertPiEvent(t, events[0], "m-child", fptr(0.4))
-	if got, want := events[0].tokens, (promptTokens{input: 7, output: 3, cacheRead: 5, cacheWrite5m: 2}); got != want {
+	if got, want := events[0].tokens, (core.PromptTokens{Input: 7, Output: 3, CacheRead: 5, CacheWrite5m: 2}); got != want {
 		t.Errorf("tokens = %+v, want %+v", got, want)
 	}
 }
@@ -171,7 +172,7 @@ func TestPiSpawnLegacyResultsSchema(t *testing.T) {
 	}
 	spawn := events[1]
 	assertPiEvent(t, spawn, "m-child", fptr(0.7))
-	if got, want := spawn.tokens, (promptTokens{input: 100, output: 50, cacheRead: 20, cacheWrite5m: 10}); got != want {
+	if got, want := spawn.tokens, (core.PromptTokens{Input: 100, Output: 50, CacheRead: 20, CacheWrite5m: 10}); got != want {
 		t.Errorf("tokens = %+v, want %+v", got, want)
 	}
 	if !spawn.at.Equal(at(5)) || !spawn.end.Equal(at(35)) {
@@ -206,10 +207,10 @@ func TestPiSpawnLegacyBatch(t *testing.T) {
 	}
 	assertPiEvent(t, events[0], "m-a", fptr(0.1))
 	assertPiEvent(t, events[1], "m-b", fptr(0.2))
-	if got, want := events[0].tokens, (promptTokens{input: 100, output: 10}); got != want {
+	if got, want := events[0].tokens, (core.PromptTokens{Input: 100, Output: 10}); got != want {
 		t.Errorf("m-a tokens = %+v, want %+v", got, want)
 	}
-	if got, want := events[1].tokens, (promptTokens{input: 200, output: 20}); got != want {
+	if got, want := events[1].tokens, (core.PromptTokens{Input: 200, Output: 20}); got != want {
 		t.Errorf("m-b tokens = %+v, want %+v", got, want)
 	}
 }
@@ -220,23 +221,23 @@ func TestPiSpawnLegacyBatch(t *testing.T) {
 func TestPiSpawnTokensFoldIntoWorktree(t *testing.T) {
 	events := parsePi(t,
 		`{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"toolResult","toolName":"spawn","details":{"mode":"spawn","results":[{"usage":{"model":"m-a","cost":0.1,"input":100,"output":10,"cacheRead":50,"cacheWrite":5}},{"usage":{"model":"m-b","cost":0.2,"input":200,"output":20}}]}}}`)
-	var u worktreeUsage
-	u.addSession("pi", events, pairPricer(func(e usageEvent) money {
-		var m money
+	var u core.WorktreeUsage
+	addSession(&u, "pi", events, pairPricer(func(e usageEvent) core.Money {
+		var m core.Money
 		if e.cost != nil {
-			m.addKnown(*e.cost)
+			m.AddKnown(*e.cost)
 		}
 		return m
 	}))
-	got := u.tokens()
-	want := promptTokens{input: 300, output: 30, cacheRead: 50, cacheWrite5m: 5}
+	got := u.Tokens()
+	want := core.PromptTokens{Input: 300, Output: 30, CacheRead: 50, CacheWrite5m: 5}
 	if got != want {
 		t.Errorf("worktree tokens = %+v, want %+v", got, want)
 	}
-	if rate, ok := got.hitRate(); !ok || formatPercent(rate) != "14.1%" {
+	if rate, ok := got.HitRate(); !ok || formatPercent(rate) != "14.1%" {
 		t.Errorf("hit rate = %v/%v, want 14.1%%", rate, ok)
 	}
-	if ratio, ok := got.outputRatio(got.context()); !ok || formatRatio(ratio) != "11.8:1" {
+	if ratio, ok := got.OutputRatio(got.Context()); !ok || formatRatio(ratio) != "11.8:1" {
 		t.Errorf("input:output ratio = %v/%v, want 11.8:1", ratio, ok)
 	}
 }
@@ -364,7 +365,7 @@ func TestPiSpawnLegacyResultWithoutCost(t *testing.T) {
 		t.Fatalf("got %d events, want 2: %+v", len(events), events)
 	}
 	assertPiEvent(t, events[1], "m-parent", nil)
-	if events[1].tokens.total() != 0 {
+	if events[1].tokens.Total() != 0 {
 		t.Errorf("cost-only legacy child tokens = %+v, want none", events[1].tokens)
 	}
 }
@@ -704,13 +705,13 @@ func TestPiSpawnCopyPairingBillsOnce(t *testing.T) {
 			if err != nil {
 				t.Fatalf("buildUsageForTest: %v", err)
 			}
-			if got := u.cost().cell(); got != "$0.30" {
+			if got := costPairCell(u.Cost()); got != "$0.30" {
 				t.Fatalf("cost = %q, want $0.30 (the copied child bills once)", got)
 			}
-			if got, want := u.tokens(), (promptTokens{input: 100, output: 50}); got != want {
+			if got, want := u.Tokens(), (core.PromptTokens{Input: 100, Output: 50}); got != want {
 				t.Fatalf("tokens = %+v, want %+v (the copied child folds once)", got, want)
 			}
-			if got := u.active(); got != 30*time.Second {
+			if got := u.Active(); got != 30*time.Second {
 				t.Fatalf("active = %v, want 30s (paired copy keeps the call-to-result span)", got)
 			}
 		})
@@ -731,24 +732,24 @@ func TestPiSpawnWithoutIDCrossSessionBillsOnce(t *testing.T) {
 	if len(kept) != 2 {
 		t.Fatalf("kept %d children, want 2 (each child bills once)", len(kept))
 	}
-	var u worktreeUsage
-	price := pairPricer(func(e usageEvent) money {
-		var m money
+	var u core.WorktreeUsage
+	price := pairPricer(func(e usageEvent) core.Money {
+		var m core.Money
 		if e.cost != nil {
-			m.addKnown(*e.cost)
+			m.AddKnown(*e.cost)
 		} else {
-			m.addUnknown()
+			m.AddUnknown()
 		}
 		return m
 	})
 	billed := dedupeKeyedEvents([][]usageEvent{a, b}, nil)
-	u.addBilledSession("pi", a, nil, billed[0], price, nowFunc())
-	u.addBilledSession("pi", b, nil, billed[1], price, nowFunc())
-	if got := u.cost().cell(); got != "$0.30" {
+	addBilledSession(&u, "pi", a, nil, billed[0], price, nowFunc())
+	addBilledSession(&u, "pi", b, nil, billed[1], price, nowFunc())
+	if got := costPairCell(u.Cost()); got != "$0.30" {
 		t.Fatalf("cost = %q, want $0.30 (cross-session spawn bills once)", got)
 	}
-	wantTokens := promptTokens{input: 300, output: 30, cacheRead: 5, cacheWrite5m: 2}
-	if got := u.tokens(); got != wantTokens {
+	wantTokens := core.PromptTokens{Input: 300, Output: 30, CacheRead: 5, CacheWrite5m: 2}
+	if got := u.Tokens(); got != wantTokens {
 		t.Fatalf("tokens = %+v, want %+v (each child folds once)", got, wantTokens)
 	}
 }
@@ -763,7 +764,7 @@ func TestPiUsageTokensAndTierCost(t *testing.T) {
 		t.Fatalf("got %d events, want 1: %+v", len(events), events)
 	}
 	e := events[0]
-	if e.tokens.input != 100 || e.tokens.output != 50 || e.tokens.cacheRead != 200 || e.tokens.cacheWrite5m != 30 {
+	if e.tokens.Input != 100 || e.tokens.Output != 50 || e.tokens.CacheRead != 200 || e.tokens.CacheWrite5m != 30 {
 		t.Errorf("tokens = %+v, want input=100 output=50 cacheRead=200 cacheWrite5m=30", e.tokens)
 	}
 	assertPiEvent(t, e, "m", fptr(0.34))
@@ -798,8 +799,8 @@ func TestPiUsageTokensAndTierCost(t *testing.T) {
 	if legacy[0].tierCost != nil {
 		t.Errorf("legacy tierCost = %+v, want nil (only total priced)", legacy[0].tierCost)
 	}
-	if legacy[0].tokens.total() != 0 {
-		t.Errorf("legacy tokens.total() = %d, want 0", legacy[0].tokens.total())
+	if legacy[0].tokens.Total() != 0 {
+		t.Errorf("legacy tokens.total() = %d, want 0", legacy[0].tokens.Total())
 	}
 }
 
@@ -950,8 +951,8 @@ func TestPiRealAssistantShapePrices(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("events = %d, want 1: %+v", len(events), events)
 	}
-	price := testRates(t).priceWith(events[0], nil).total.list
-	if !price.known() || price.amount == 0 {
+	price := testRates(t).priceWith(events[0], nil).total.List
+	if !price.Known() || price.Amount == 0 {
 		t.Fatalf("price = %+v, want a known positive catalog price", price)
 	}
 }

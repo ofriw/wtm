@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 )
 
 // Real, fixed-size terminals exercise fallback without host-terminal state.
@@ -101,7 +102,7 @@ func readTTYCapture(master *os.File) <-chan ttyCapture {
 func TestExplicitBudgetSurvivesCapture(t *testing.T) {
 	t.Setenv("COLUMNS", "")
 	_, slave := openTTY(t, 5)
-	wts := []worktree{{Path: "/with", Usage: estimatedUsage()}}
+	wts := []core.Worktree{{Path: "/with", Usage: estimatedUsage()}}
 	cols := statusSchema(false, wts)
 	withStdout(t, slave, func() {
 		ctx := columnContext{now: at(0), ttl: 10 * time.Hour}

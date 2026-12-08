@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 )
 
 // fixes_review_a_test.go — regressions for the Phase A correctness fixes from
@@ -100,14 +101,14 @@ func TestRatesDeadlineDoesNotArmCooldown(t *testing.T) {
 // TestPromptTokensPlusSaturates pins that fold sums cannot wrap int64 and flip
 // evidence to absent.
 func TestPromptTokensPlusSaturates(t *testing.T) {
-	a := promptTokens{input: math.MaxInt64 - 1, output: math.MaxInt64}
-	b := promptTokens{input: 5, output: 1}
-	got := a.plus(b)
-	if got.input != math.MaxInt64 {
-		t.Errorf("input = %d, want saturating MaxInt64", got.input)
+	a := core.PromptTokens{Input: math.MaxInt64 - 1, Output: math.MaxInt64}
+	b := core.PromptTokens{Input: 5, Output: 1}
+	got := a.Plus(b)
+	if got.Input != math.MaxInt64 {
+		t.Errorf("input = %d, want saturating MaxInt64", got.Input)
 	}
-	if got.output != math.MaxInt64 {
-		t.Errorf("output = %d, want saturating MaxInt64", got.output)
+	if got.Output != math.MaxInt64 {
+		t.Errorf("output = %d, want saturating MaxInt64", got.Output)
 	}
 }
 
@@ -158,15 +159,15 @@ func TestPiMessageRecordLevelUsageBills(t *testing.T) {
 		t.Fatalf("events = %d, want 1", len(out.events))
 	}
 	e := out.events[0]
-	if e.tokens.input != 100 || e.tokens.output != 50 {
-		t.Errorf("tokens = %d/%d, want 100/50", e.tokens.input, e.tokens.output)
+	if e.tokens.Input != 100 || e.tokens.Output != 50 {
+		t.Errorf("tokens = %d/%d, want 100/50", e.tokens.Input, e.tokens.Output)
 	}
 }
 
 // TestDetailRowStripsControlChars pins that a model label carrying a literal
 // control byte renders without it.
 func TestDetailRowStripsControlChars(t *testing.T) {
-	m := &modelUsage{cost: costPair{billed: money{any: true}}, spans: []span{}}
+	m := &core.ModelUsage{Cost: core.CostPair{Billed: core.Money{Any: true}}, Spans: []core.Span{}}
 	row := detailRow("evil\x08name", m, false)
 	if strings.Contains(row[0], "\x08") {
 		t.Fatalf("control byte survived rendering: %q", row[0])
@@ -179,7 +180,7 @@ func TestDetailRowStripsControlChars(t *testing.T) {
 // TestDetailRowStripsANSIBeforeControls ensures stripping order: ANSI escape
 // sequences are removed first, then residual control bytes.
 func TestDetailRowStripsANSIBeforeControls(t *testing.T) {
-	m := &modelUsage{cost: costPair{billed: money{any: true}}, spans: []span{}}
+	m := &core.ModelUsage{Cost: core.CostPair{Billed: core.Money{Any: true}}, Spans: []core.Span{}}
 	row := detailRow("\x1b[31mred\x1b[0m\x08", m, false)
 	if strings.Contains(row[0], "\x1b") || strings.Contains(row[0], "\x08") {
 		t.Fatalf("escape or control byte survived: %q", row[0])

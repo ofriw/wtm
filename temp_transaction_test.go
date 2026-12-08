@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
@@ -121,7 +122,7 @@ func assertTempPromotion(t *testing.T, path string, want bool) {
 	}
 }
 
-func assertTempRemoval(t *testing.T, w worktree, want bool) {
+func assertTempRemoval(t *testing.T, w core.Worktree, want bool) {
 	t.Helper()
 	before := mustReadTempStore(t)
 	removed, _, err := removeTempWorktreeIf(w, false, tempNow)
@@ -141,7 +142,7 @@ func assertTempRemoval(t *testing.T, w worktree, want bool) {
 	}
 }
 
-func assertTempRegistration(t *testing.T, w worktree, want bool) {
+func assertTempRegistration(t *testing.T, w core.Worktree, want bool) {
 	t.Helper()
 	before := mustReadTempStore(t)
 	_, err := addTempRecord(w.Path, tempRecord{CreatedAt: tempNow, TTL: "1h", Branch: w.Branch})
@@ -208,7 +209,7 @@ func TestTempRemovalConcurrentRegistration(t *testing.T) {
 	}
 }
 
-func assertRegisteredCheckout(t *testing.T, path string, old worktree) {
+func assertRegisteredCheckout(t *testing.T, path string, old core.Worktree) {
 	t.Helper()
 	rec := mustReadTempStore(t)[old.Path]
 	if rec.Identity == old.TempIdentity {
@@ -349,7 +350,7 @@ func TestIdleCheckContention(t *testing.T) {
 		var res gcResult
 		var err error
 		err = withProgress(&globals{json: true}, progressOptions{}, func(p *progress) error {
-			res, err = gcCleanup(repo, []worktree{w}, remotePlan{keep: true}, false, idx, gcMode{deleteTemp: true, idleOnly: true}, tempNow, p)
+			res, err = gcCleanup(repo, []core.Worktree{w}, remotePlan{keep: true}, false, idx, gcMode{deleteTemp: true, idleOnly: true}, tempNow, p)
 			return err
 		})
 		if err != nil {

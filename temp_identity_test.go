@@ -8,12 +8,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
 )
 
-func identityCheckout(t *testing.T) (string, string, worktree) {
+func identityCheckout(t *testing.T) (string, string, core.Worktree) {
 	t.Helper()
 	sandbox(t)
 	repo := testutil.InitRepo(t, "main")

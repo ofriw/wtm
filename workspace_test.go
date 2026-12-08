@@ -11,6 +11,21 @@ import (
 	"wtm/internal/testutil"
 )
 
+// TestDiscoveryRawScanFailureSurfaces pins the discovery-failure contract at
+// the CLI edge: a failing raw git scan fails the command and surfaces its error,
+// so a user sees why discovery could not proceed.
+func TestDiscoveryRawScanFailureSurfaces(t *testing.T) {
+	sandbox(t)
+	nonRepo := t.TempDir()
+	_, stderr, rc := runWTM(t, nonRepo, nil, "--root", nonRepo, "status")
+	if rc != 1 {
+		t.Fatalf("rc = %d, want 1\nstderr: %s", rc, stderr)
+	}
+	if !strings.Contains(stderr, "git worktree list") || !strings.Contains(stderr, "not a git repository") {
+		t.Fatalf("raw-scan failure did not surface; stderr:\n%s", stderr)
+	}
+}
+
 // TestScanWorktreesWarningOrder pins the diagnostic contract: workers may run
 // in any order, but warnings emit in input order, so identical inventories
 // produce identical stderr. Malformed MCP configs give every worktree exactly
