@@ -50,6 +50,14 @@ func (r estimateReasons) merge(o estimateReasons) estimateReasons {
 // any reports whether any legend line is needed.
 func (r estimateReasons) any() bool { return r.cache || r.overage }
 
+// notExactMarker is the shared "not exact" glyph. One constant owns the mark:
+// a partial integration token, an estimated price, and a partial total all
+// render it, so readers decode one symbol.
+const notExactMarker = "~"
+
+// markNotExact prefixes a rendered value with the shared "not exact" marker.
+func markNotExact(s string) string { return notExactMarker + s }
+
 // tokenCosts is a harness-reported per-class price (Pi). A nil field means the
 // harness did not price that class, so its tier stays absent, never zero.
 type tokenCosts struct {
@@ -831,14 +839,6 @@ func addKnownClass(m *core.Money, v *float64, field string, warn warnSink) {
 		addReportedCost(m, *v, field, warn)
 	}
 }
-
-// notExactMarker is the shared "not exact" glyph. One constant owns the mark:
-// a partial integration token, an estimated price, and a partial total all
-// render it, so readers decode one symbol.
-const notExactMarker = "~"
-
-// markNotExact prefixes a rendered value with the shared "not exact" marker.
-func markNotExact(s string) string { return notExactMarker + s }
 
 func formatCost(v float64) string { return fmt.Sprintf("$%.2f", core.RoundCost(v)) }
 
