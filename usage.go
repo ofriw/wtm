@@ -13,8 +13,8 @@ import (
 
 // usage.go — the cost/active-time domain shared by every harness. Parsers turn
 // session records into usageEvent values; addBilledSession folds those into a
-// worktreeUsage. This file owns the folding, the money/span model, the
-// cross-file dedupe and the display grammar; the session loader that drives
+// core.WorktreeUsage. This file owns the folding and the display grammar; the
+// money/span model lives in internal/core, and the session loader that drives
 // addBilledSession (the report path) lives in usage_report.go.
 
 // estimateSubscriptionOverage is the exact reason a subscription-billed $0

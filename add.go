@@ -491,7 +491,7 @@ func occupiedErr(branch string, w git.Worktree) error {
 }
 
 // addUsage decorates an add failure with the command prefix. A typed usage error
-// is preserved with %w so errors.Is still sees its cause (errAmbiguousBranch);
+// is preserved with %w so errors.Is still sees its cause (core.ErrAmbiguousBranch);
 // any other error degrades to a plain usage failure, keeping exit code 2.
 func addUsage(err error) error {
 	var ue usageError

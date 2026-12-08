@@ -80,7 +80,7 @@ func formatTempDeadline(deadline time.Time) string {
 // remainingWindowLabel renders a temp deadline for display: "expired" once it
 // has passed, else a compact duration. It is the single source of truth for the
 // status TEMP cell and the gc picker's window column. The strict After matches
-// tempExpired (the candidate predicate), so STATUS and TEMP never disagree.
+// core.TempExpired (the candidate predicate), so STATUS and TEMP never disagree.
 func remainingWindowLabel(expiresAt, now time.Time) string {
 	if now.After(expiresAt) {
 		return "expired"

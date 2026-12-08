@@ -36,8 +36,7 @@ func (m *Money) AddKnown(v float64) {
 }
 
 // AddEstimated records a contribution derived from a documented assumption
-// rather than a reported price (see estimateCacheWriteLifetime and
-// estimateSubscriptionOverage).
+// rather than a reported price (see CauseCacheWrite and CauseSubscriptionOverage).
 func (m *Money) AddEstimated(v float64, cause EstimateCause) {
 	m.Any = true
 	m.Amount += v

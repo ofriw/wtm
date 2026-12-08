@@ -482,7 +482,7 @@ const tokenLegendTitle = "tokens:"
 // tokenLegend spells out the token group's arithmetic, one clause per entry so
 // each definition reads on its own. A legend, not just headers, because "in" is
 // the total while "hit" and "miss" are its parts: the header alone cannot say how
-// the total is counted. hit% caps at 99.9% (see maxHitRate); the legend keeps
+// the total is counted. hit% caps at 99.9% (see core.MaxHitRate); the legend keeps
 // the short arithmetic and the cap lives here so the row width stays stable.
 var tokenLegend = []legendEntry{
 	{"in", "uncached input + cache read + cache write (total input)"},

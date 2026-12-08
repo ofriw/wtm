@@ -194,7 +194,7 @@ func sessionTurns(activity []activityEvent, events []usageEvent) []turn {
 }
 
 // clampSpans bounds every span by the report clock. A span wholly after now is
-// dropped; a straddling span ends at now. It clones its input like mergeSpans,
+// dropped; a straddling span ends at now. It clones its input like core.MergeSpans,
 // so callers keep ownership of the slice they pass.
 func clampSpans(spans []core.Span, now time.Time) []core.Span {
 	out := make([]core.Span, 0, len(spans))
@@ -265,7 +265,7 @@ func skipThrough(points []usageEvent, before time.Time) []usageEvent {
 }
 
 // subtractSpans returns the parts of s not covered by merged, which must be
-// merged, sorted and disjoint (see mergeSpans). A binary search finds the first
+// merged, sorted and disjoint (see core.MergeSpans). A binary search finds the first
 // candidate, so a turn never rescans the session's whole coverage.
 func subtractSpans(s core.Span, merged []core.Span) []core.Span {
 	var out []core.Span
