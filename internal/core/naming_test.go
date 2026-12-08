@@ -17,6 +17,7 @@ func TestNormalizeBranch(t *testing.T) {
 		err  bool
 	}{
 		{"feature/login", "feature/login", false},
+		{"release/1.2.0", "release/1.2.0", false},
 		{" Feature/Login ", "feature/login", false},
 		{"my_branch", "my-branch", false},
 		{"two  spaces", "two-spaces", false},
