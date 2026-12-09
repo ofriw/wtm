@@ -6,9 +6,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"wtm/internal/core"
 )
 
 // ui_test.go — pure width-budget and color contracts for ui.go. No TTY, no clock.
@@ -658,25 +661,49 @@ func TestPickerResolvedWidth(t *testing.T) {
 	}
 }
 
-// TestMultiSelectHeightIncludesFieldChrome pins the height contract: huh sizes
-// its option viewport as field height minus title and description, so a height
-// that carries only the options hides the first (title+description) rows.
-func TestMultiSelectHeightIncludesFieldChrome(t *testing.T) {
-	title := gcPickerTitle(4)
-	desc := gcPickerDescription(nil, false, "PATH BRANCH LAST-USED")
+// multiSelectFixtureCandidates seeds n candidates with long sandbox-like paths
+// so the grid header fills the budget and the wrap-width contract is exercised.
+func multiSelectFixtureCandidates(n int) []core.Worktree {
+	base := time.Now().Add(-48 * time.Hour)
+	const long = "/var/folders/vh/w3nkblh95zqf92tktt4mdrzm0000gn/T/sbx/wt"
+	out := make([]core.Worktree, n)
+	for i := 1; i <= n; i++ {
+		out[i-1] = core.Worktree{
+			Path:     fmt.Sprintf("%s%d", long, i),
+			Branch:   fmt.Sprintf("wt%d", i),
+			LastUsed: base,
+		}
+	}
+	return out
+}
 
-	if got := multiSelectHeight(title, desc, 4, 200); got != 7 {
-		t.Errorf("wide height = %d, want 7 (4 options + 1 title + 2 description)", got)
-	}
-	narrow := multiSelectHeight(title, desc, 4, 40)
-	if narrow <= 7 {
-		t.Errorf("40-col height = %d, want more than the unwrapped 7: both lines wrap", narrow)
-	}
-	if narrow != 4+len(wrapLines(title, 40))+len(wrapLines(desc, 40)) {
-		t.Errorf("40-col height = %d, want every option plus every wrapped chrome line", narrow)
-	}
-	if got := multiSelectHeight(title, desc, 4, 0); got != 7 {
-		t.Errorf("unbounded height = %d, want 7 (explicit lines only)", got)
+// renderMultiSelectAt renders the production picker field at cols, returning
+// the raw view and the option row labels.
+func renderMultiSelectAt(cols int) (string, []string) {
+	cands := multiSelectFixtureCandidates(4)
+	budget := cols - pickerChromeWidth - pickerOptionPrefixWidth
+	header, body, _ := pickerGrid(cands, columnContext{now: time.Now(), ttl: 0}, budget)
+	title := gcPickerTitle(len(cands))
+	desc := gcPickerDescription(cands, false, header)
+	var sel []int
+	f := multiSelectField(title, desc, body, budget).Value(&sel)
+	f.Width(cols)
+	return f.View(), body
+}
+
+// TestMultiSelectRendersEveryOption pins the candidate-visibility contract: the
+// rendered field must show every option label at wide, medium, and narrow
+// widths, the way the picker promises.
+func TestMultiSelectRendersEveryOption(t *testing.T) {
+	for _, cols := range []int{200, 80, 60} {
+		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
+			v, _ := renderMultiSelectAt(cols)
+			for i := 1; i <= 4; i++ {
+				if want := fmt.Sprintf("wt%d", i); !strings.Contains(v, want) {
+					t.Errorf("picker hid candidate %s at %d cols:\n%s", want, cols, v)
+				}
+			}
+		})
 	}
 }
 

@@ -837,19 +837,23 @@ func interactive() bool {
 // labels to; it also bounds the title/description wrap so the explicit height
 // below equals what huh renders. Returns indices into labels.
 func multiSelect(title, header string, labels []string, budget int) ([]int, error) {
+	var sel []int
+	err := multiSelectField(title, header, labels, budget).Value(&sel).Run()
+	return sel, err
+}
+
+// multiSelectField builds the MultiSelect field without running it, so both the
+// picker and tests render the exact same field; tests assert on it headlessly.
+func multiSelectField(title, header string, labels []string, budget int) *huh.MultiSelect[int] {
 	opts := make([]huh.Option[int], len(labels))
 	for i, l := range labels {
 		opts[i] = huh.NewOption(l, i)
 	}
-	var sel []int
-	err := huh.NewMultiSelect[int]().
+	return huh.NewMultiSelect[int]().
 		Title(wrapped(title, budget)).
 		Description(wrapped(header, budget)).
 		Options(opts...).
-		Height(multiSelectHeight(title, header, len(labels), budget)).
-		Value(&sel).
-		Run()
-	return sel, err
+		Height(multiSelectHeight(title, header, len(labels), budget))
 }
 
 // multiSelectHeight is the total huh field height that shows every option.
