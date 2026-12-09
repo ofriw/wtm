@@ -69,7 +69,9 @@ func (a Agent) ConfigDir() string {
 	return filepath.Join(append([]string{base}, a.ConfigDirRel...)...)
 }
 
-// ReadSessionOwner reads the first cwd-bearing session record of the file.
+// ReadSessionOwner resolves the session owner per the descriptor's SessionOwner:
+// Pi reads the first record only; Claude scans up to MaxSessionOwnerRecords for
+// a cwd.
 func (a Agent) ReadSessionOwner(p string) (string, error) {
 	f, err := os.Open(p)
 	if err != nil {
