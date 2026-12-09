@@ -39,7 +39,8 @@ type Agent struct {
 }
 
 // Agents is the SSOT for known harnesses: seeding, indexing and MCP status all
-// iterate it.
+// iterate it. It returns value copies of the descriptor vars; ParseUsage
+// wiring must assign the exported PiAgent/ClaudeAgent vars, not slice elements.
 func Agents() []Agent { return []Agent{PiAgent, ClaudeAgent} }
 
 // ConfigDirBase resolves the harness state base dir: the env override when set,
