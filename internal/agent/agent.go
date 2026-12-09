@@ -28,13 +28,15 @@ type Agent struct {
 	SessionSubdir string
 	SessionOwner  func(*bufio.Reader) (string, error)
 	// ParseUsage reads one session file into cost events, causal turn activity,
-	// and the count of records it could not read (bad JSON, timestamp, or
-	// oversized). A nonzero count lets the caller warn and taint the total
-	// partial. CatalogRated marks a harness whose records carry tokens but no
-	// cost, so the public catalog must price them (Claude Code); a self-pricing
-	// harness (Pi) adds cost to each event. Descriptors ship with ParseUsage
+	// and the count of records that could have carried billed usage but were not
+	// priced: unreadable records (bad JSON, timestamp, or oversized) and readable
+	// records whose billing type is unsupported. A nonzero count lets the caller
+	// warn and taint the total partial. Descriptors ship with ParseUsage
 	// zero-valued; root wires it before any usage read.
-	ParseUsage   func(*bufio.Reader) (SessionParse, error)
+	ParseUsage func(*bufio.Reader) (SessionParse, error)
+	// CatalogRated marks a harness whose records carry tokens but no cost, so
+	// the public catalog must price them (Claude Code); a self-pricing harness
+	// (Pi) adds cost to each event.
 	CatalogRated bool
 }
 
