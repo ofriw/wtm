@@ -362,13 +362,40 @@ func TestIndexSessionsWithoutHome(t *testing.T) {
 func TestAgentDescriptorsComplete(t *testing.T) {
 	seen := map[string]bool{}
 	for _, a := range agent.Agents() {
-		if a.Name == "" || a.StatusToken == "" || a.ConfigDirEnv == "" || a.SessionSubdir == "" || a.SessionOwner == nil {
+		if a.Name == "" || a.StatusToken == "" || a.ConfigDirEnv == "" || a.SessionSubdir == "" || a.SessionOwner == nil || a.ParseUsage == nil {
 			t.Errorf("agent %q has an empty required field: %+v", a.Name, a)
 		}
 		if seen[a.Name] {
 			t.Errorf("duplicate agent name %q", a.Name)
 		}
 		seen[a.Name] = true
+	}
+}
+
+// TestUnwiredParserFailsLoudly pins that a descriptor whose ParseUsage is not
+// wired reports the loud error instead of silently returning empty usage
+// (guards the deferred-wiring nil hazard).
+func TestUnwiredParserFailsLoudly(t *testing.T) {
+	restore := agent.PiAgent.ParseUsage
+	defer func() { agent.PiAgent.ParseUsage = restore }()
+	agent.PiAgent.ParseUsage = nil
+
+	loss := newUsageLoss()
+	ref := sessionRef{harness: "pi", path: "session.jsonl"}
+	if s, ok := parseWorktreeSession(ref, catalog{}, newProofCache(subscriptions{}, ""), &loss, nil); ok {
+		t.Fatalf("parseWorktreeSession = (%+v, true), want false on unwired parser", s)
+	}
+	if !loss.lost["pi"] {
+		t.Errorf("pi session must be marked lost")
+	}
+	found := false
+	for _, e := range loss.errs {
+		if strings.Contains(e.Error(), "usage parser not wired for pi") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("causes = %v, want the loud unwired-parser error", loss.errs)
 	}
 }
 
