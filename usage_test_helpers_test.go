@@ -5,11 +5,10 @@ import (
 	"wtm/internal/core"
 )
 
-// init wires the session parsers into the descriptors exactly as production
-// run() does; in-process tests need the same wiring before any usage read.
+// init wires the session parsers into the descriptors with the production
+// wiring; in-process tests need it before any usage read.
 func init() {
-	agent.PiAgent.ParseUsage = piUsageEvents
-	agent.ClaudeAgent.ParseUsage = claudeUsageEvents
+	wireAgentParsers()
 }
 
 // buildUsageForTest is the test convenience form: it runs the production report

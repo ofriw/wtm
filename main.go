@@ -114,10 +114,16 @@ func dispatch(cmd string, g *globals, rest []string) error {
 	return dispatchSubcommand(cmd, g, rest)
 }
 
-func run(args []string) int {
-	g := &globals{color: colorAuto, progress: progressAuto}
+// wireAgentParsers assigns each descriptor's session parser before any usage
+// read; tests use the same wiring so a third harness cannot drift.
+func wireAgentParsers() {
 	agent.PiAgent.ParseUsage = piUsageEvents
 	agent.ClaudeAgent.ParseUsage = claudeUsageEvents
+}
+
+func run(args []string) int {
+	g := &globals{color: colorAuto, progress: progressAuto}
+	wireAgentParsers()
 	fs := flag.NewFlagSet("wtm", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	g.register(fs)
