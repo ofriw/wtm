@@ -228,15 +228,27 @@ func exitCode(t *testing.T, what string, err error) int {
 // and must never be offered by the picker.
 func gcTUIFixture(t *testing.T) (repo, wt1, session string) {
 	t.Helper()
+	repo, wts, sessions := gcTUIFixtureN(t, 1)
+	return repo, wts[0], sessions[0]
+}
+
+// gcTUIFixtureN seeds n UNUSED candidates, each on its own branch and with its
+// own stale session, so a picker test can prove that every candidate renders.
+func gcTUIFixtureN(t *testing.T, n int) (repo string, wts, sessions []string) {
+	t.Helper()
 	sandbox(t)
 	repo = testutil.InitRepo(t, "main")
 	testutil.WriteFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
 	testutil.GitCommit(t, repo, "seed", "README.md")
-	wt1 = filepath.Join(filepath.Dir(repo), "wt1")
-	testutil.GitWorktreeAdd(t, repo, wt1, "wt1", "main")
-	session = mkSession(t, wt1, "s-wt1", gcTUISeedTime())
-	backdateGitActivity(t, wt1, gcTUISeedTime())
-	return repo, wt1, session
+	for i := 1; i <= n; i++ {
+		name := fmt.Sprintf("wt%d", i)
+		wt := filepath.Join(filepath.Dir(repo), name)
+		testutil.GitWorktreeAdd(t, repo, wt, name, "main")
+		sessions = append(sessions, mkSession(t, wt, "s-"+name, gcTUISeedTime()))
+		backdateGitActivity(t, wt, gcTUISeedTime())
+		wts = append(wts, wt)
+	}
+	return repo, wts, sessions
 }
 
 // gcTUISeedTime converts the fixed fixture date; panicking is fine for a
@@ -347,6 +359,29 @@ func TestGCTUIDeclineAborts(t *testing.T) {
 	}
 	assertWorktreeIntact(t, wt1, session)
 	assertWorktreeListed(t, repo, wt1)
+}
+
+// TestGCTUIPickerListsEveryCandidate pins the selection contract: the picker
+// must render one row per unused worktree. huh clips its option viewport when
+// the field height excludes the title and description, which hides candidates
+// while the title still counts them.
+func TestGCTUIPickerListsEveryCandidate(t *testing.T) {
+	for _, cols := range []int{gcTTYWidth, 60} {
+		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
+			repo, _, _ := gcTUIFixtureN(t, 4)
+			_, stderr, rc := runGCTTY(t, repo, cols, []gcTUIStep{
+				{want: "Select worktrees to remove", send: "\r"},
+			}, "--progress", "never")
+			if rc != 0 {
+				t.Fatalf("rc = %d, want 0; stderr:\n%s", rc, stderr)
+			}
+			for i := 1; i <= 4; i++ {
+				if branch := fmt.Sprintf("wt%d", i); !strings.Contains(stderr, branch) {
+					t.Errorf("picker hid candidate %s at %d cols; title counts 4 but rows are clipped; stderr:\n%s", branch, cols, stderr)
+				}
+			}
+		})
+	}
 }
 
 // TestGCPickerNarrowWidth pins the fit contract: at 80 columns every rendered

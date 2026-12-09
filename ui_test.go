@@ -633,6 +633,28 @@ func TestStatusCellStyleNonValuesRecede(t *testing.T) {
 	}
 }
 
+// TestMultiSelectHeightIncludesFieldChrome pins the height contract: huh sizes
+// its option viewport as field height minus title and description, so a height
+// that carries only the options hides the first (title+description) rows.
+func TestMultiSelectHeightIncludesFieldChrome(t *testing.T) {
+	title := gcPickerTitle(4)
+	desc := gcPickerDescription(nil, false, "PATH BRANCH LAST-USED")
+
+	if got := multiSelectHeight(title, desc, 4, 200); got != 7 {
+		t.Errorf("wide height = %d, want 7 (4 options + 1 title + 2 description)", got)
+	}
+	narrow := multiSelectHeight(title, desc, 4, 40)
+	if narrow <= 7 {
+		t.Errorf("40-col height = %d, want more than the unwrapped 7: both lines wrap", narrow)
+	}
+	if narrow != 4+len(wrapLines(title, 40))+len(wrapLines(desc, 40)) {
+		t.Errorf("40-col height = %d, want every option plus every wrapped chrome line", narrow)
+	}
+	if got := multiSelectHeight(title, desc, 4, 0); got != 7 {
+		t.Errorf("unbounded height = %d, want 7 (explicit lines only)", got)
+	}
+}
+
 // BenchmarkReviewStatusCell tracks per-cell allocations in the status style
 // path: the registry lookup must be built once per render, not per cell.
 func BenchmarkReviewStatusCell(b *testing.B) {

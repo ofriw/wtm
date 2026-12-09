@@ -323,8 +323,9 @@ func promptCandidateSelection(candidates []core.Worktree, now time.Time, ttl tim
 	if !interactive() {
 		return nil, usagef("gc: nothing selected; use --all or --path")
 	}
-	header, body, _ := pickerGrid(candidates, columnContext{now: now, ttl: ttl}, pickerBudget())
-	sel, err := multiSelect(gcPickerTitle(len(candidates)), gcPickerDescription(candidates, keepRemote, header), body)
+	budget := pickerBudget()
+	header, body, _ := pickerGrid(candidates, columnContext{now: now, ttl: ttl}, budget)
+	sel, err := multiSelect(gcPickerTitle(len(candidates)), gcPickerDescription(candidates, keepRemote, header), body, budget)
 	if err != nil {
 		return nil, err
 	}
@@ -338,7 +339,9 @@ func promptCandidateSelection(candidates []core.Worktree, now time.Time, ttl tim
 // pickerGrid renders the candidate grid at a width budget. Budgeting the
 // terminal minus huh's chrome and option prefix is mandatory: with either
 // omitted, lipgloss wraps the row and the columns visibly misalign. The budget
-// is a parameter so tests pin deterministic widths without a terminal.
+// is a parameter so tests pin deterministic widths without a terminal. The same
+// budget pins the field height, so every candidate row is visible, not only
+// aligned (see multiSelectHeight).
 func pickerGrid(candidates []core.Worktree, ctx columnContext, budget int) (string, []string, []int) {
 	cols := gcPickerColumns
 	headers := columnHeaders(cols)

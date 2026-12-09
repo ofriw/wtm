@@ -804,20 +804,44 @@ func interactive() bool {
 // multiSelect shows candidates: nothing selected by default, ctrl+a selects
 // all (huh default keymap), space toggles. header becomes the field description
 // and must already carry the indent that lines it up with the option keys; an
-// empty header is a huh no-op. Returns indices into labels.
-func multiSelect(title, header string, labels []string) ([]int, error) {
+// empty header is a huh no-op. budget is the label width the caller fitted the
+// labels to; it also bounds the title/description wrap so the explicit height
+// below equals what huh renders. Returns indices into labels.
+func multiSelect(title, header string, labels []string, budget int) ([]int, error) {
 	opts := make([]huh.Option[int], len(labels))
 	for i, l := range labels {
 		opts[i] = huh.NewOption(l, i)
 	}
 	var sel []int
 	err := huh.NewMultiSelect[int]().
-		Title(title).
-		Description(header).
+		Title(wrapped(title, budget)).
+		Description(wrapped(header, budget)).
 		Options(opts...).
+		Height(multiSelectHeight(title, header, len(labels), budget)).
 		Value(&sel).
 		Run()
 	return sel, err
+}
+
+// multiSelectHeight is the total huh field height that shows every option.
+// huh sizes its option viewport as (field height - title - description)
+// (huh/v2 field_multiselect.go updateViewportSize), so leaving the height unset
+// makes it measure the whole field and subtract the title and description
+// twice: options past n-chrome are silently clipped. The height must therefore
+// carry the chrome itself.
+func multiSelectHeight(title, description string, options, budget int) int {
+	return len(wrapLines(title, budget)) + len(wrapLines(description, budget)) + options
+}
+
+// wrapped joins wrapLines back into the single string huh renders.
+func wrapped(s string, width int) string { return strings.Join(wrapLines(s, width), "\n") }
+
+// wrapLines breaks s at width and returns every rendered line. The breakpoints
+// mirror huh's own wrap (huh/v2 wrap.go); any narrower wrap only adds lines,
+// never hides options, so a drift between the two can cost a blank line but
+// never a worktree. width <= 0 keeps the explicit lines unbroken.
+func wrapLines(s string, width int) []string {
+	return strings.Split(lipgloss.Wrap(s, width, ",.-; "), "\n")
 }
 
 // confirm asks a yes/no question; def is the preselected answer.
