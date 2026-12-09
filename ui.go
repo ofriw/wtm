@@ -843,10 +843,7 @@ func interactive() bool {
 // all (huh default keymap), space toggles. header becomes the field description
 // and must already carry the indent that lines it up with the option keys; an
 // empty header is a huh no-op. budget is the label width the caller fitted the
-// labels to. Title, description and the explicit height wrap at huh's content
-// width (budget + pickerOptionPrefixWidth) so the wrapped line counts equal what
-// huh renders; wrapping any narrower would split the indented grid header and
-// reserve fewer lines than huh draws. Returns indices into labels.
+// labels to. Returns indices into labels.
 func multiSelect(title, header string, labels []string, budget int) ([]int, error) {
 	var sel []int
 	err := multiSelectField(title, header, labels, budget).Value(&sel).Run()
@@ -862,8 +859,8 @@ func multiSelectField(title, header string, labels []string, budget int) *huh.Mu
 	}
 	content := budget + pickerOptionPrefixWidth // huh's render width inside the frame
 	return huh.NewMultiSelect[int]().
-		Title(wrapped(title, content)).
-		Description(wrapped(header, content)).
+		Title(title).
+		Description(header).
 		Options(opts...).
 		Height(multiSelectHeight(title, header, len(labels), content))
 }
@@ -878,9 +875,6 @@ func multiSelectField(title, header string, labels []string, budget int) *huh.Mu
 func multiSelectHeight(title, description string, options, width int) int {
 	return len(wrapLines(title, width)) + len(wrapLines(description, width)) + options
 }
-
-// wrapped joins wrapLines back into the single string huh renders.
-func wrapped(s string, width int) string { return strings.Join(wrapLines(s, width), "\n") }
 
 // wrapLines breaks s at width and returns every rendered line. The breakpoints
 // mirror huh's own wrap (huh/v2 wrap.go); pass huh's content width so the counts
