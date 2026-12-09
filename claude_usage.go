@@ -121,7 +121,7 @@ func claudeSort(p *agent.SessionParse) {
 	sortActivity(p.Activity)
 }
 
-// consumeClaudeLine folds one record: a billed assistant drives cost and the
+// claudeConsumeLine folds one record: a billed assistant drives cost and the
 // turn state, a usage-less user/assistant record drives the turn alone, a
 // malformed record that visibly carried usage taints the total, and a readable
 // record whose type no branch consumes but that still carries usage fails
@@ -147,7 +147,7 @@ func claudeConsumeLine(p *agent.SessionParse, line []byte, oversized bool, prefi
 	}
 }
 
-// dropUnsupported counts a readable usage-bearing record whose type no branch
+// claudeDropUnsupported counts a readable usage-bearing record whose type no branch
 // consumes, naming the type so the loss discloses what was unsupported.
 func claudeDropUnsupported(p *agent.SessionParse, t string, ok bool) {
 	p.Dropped++
@@ -163,7 +163,7 @@ func claudeMarkUnsupported(p *agent.SessionParse, t string) {
 	p.Unsupported[t]++
 }
 
-// consumeOversizedClaude counts a discarded record only when it could have
+// claudeConsumeOversized counts a discarded record only when it could have
 // billed; a truncated prefix cannot prove usage absence, so an assistant bills,
 // and an unknown usage-bearing type is named for the disclosure.
 func claudeConsumeOversized(p *agent.SessionParse, prefix []byte) {
@@ -177,7 +177,7 @@ func claudeConsumeOversized(p *agent.SessionParse, prefix []byte) {
 	}
 }
 
-// consumeClaudeBilled folds one assistant record carrying usage: the priced
+// claudeConsumeBilled folds one assistant record carrying usage: the priced
 // event and the turn activity share the record identity.
 func claudeConsumeBilled(p *agent.SessionParse, line []byte) {
 	var rec claudeUsageRecord
@@ -193,7 +193,7 @@ func claudeConsumeBilled(p *agent.SessionParse, line []byte) {
 	}
 }
 
-// consumeClaudeActivity folds one usage-less user or assistant record into the
+// claudeConsumeActivity folds one usage-less user or assistant record into the
 // turn state.
 func claudeConsumeActivity(p *agent.SessionParse, line []byte) {
 	var rec claudeActivityRecord
