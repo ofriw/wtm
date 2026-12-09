@@ -19,7 +19,7 @@ type Agent struct {
 	Name          string
 	StatusToken   string   // grouped-cell token; a prefix of name, guarded by TestCapabilityTokens
 	StatusFiles   []string // repo-relative paths whose presence means the harness is wired
-	McpFiles      []string // MCP configs seeded even when git-ignored
+	MCPFiles      []string // MCP configs seeded even when git-ignored
 	SeedFiles     []string // repo-relative files seeded only when git-ignored
 	SeedDir       string   // tree walked per-file through the ignore gate
 	SeedSkip      []string // repo-relative paths inside seedDir never copied

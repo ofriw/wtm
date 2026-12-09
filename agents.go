@@ -51,7 +51,7 @@ func mcpConfigFiles() []string {
 	seen := map[string]bool{}
 	var files []string
 	for _, a := range agent.Agents() {
-		for _, rel := range a.McpFiles {
+		for _, rel := range a.MCPFiles {
 			if !seen[rel] {
 				seen[rel] = true
 				files = append(files, rel)
@@ -185,8 +185,8 @@ func copySeedEntry(srcRoot, dstRoot string, skip map[string]bool, p string, d io
 // copies: the harness's own MCP configs (the explicit seed owns them) plus
 // every seedSkip path.
 func seedSkipPaths(srcRoot string, a agent.Agent) map[string]bool {
-	skip := make(map[string]bool, len(a.McpFiles)+len(a.SeedSkip))
-	for _, rel := range a.McpFiles {
+	skip := make(map[string]bool, len(a.MCPFiles)+len(a.SeedSkip))
+	for _, rel := range a.MCPFiles {
 		skip[filepath.Join(srcRoot, rel)] = true
 	}
 	for _, rel := range a.SeedSkip {
