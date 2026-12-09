@@ -351,9 +351,11 @@ func pickerGrid(candidates []core.Worktree, ctx columnContext, budget int) (stri
 	return header, body, widths
 }
 
-// pickerBudget is the label width huh can render without wrapping.
+// pickerBudget is the label width huh can render without wrapping. It derives
+// from pickerWidth, so the live TTY size wins over a stale COLUMNS; a stale
+// export would otherwise under-size the field and hide candidates.
 func pickerBudget() int {
-	return max(0, widthBudget()-pickerChromeWidth-pickerOptionPrefixWidth)
+	return max(0, pickerWidth()-pickerChromeWidth-pickerOptionPrefixWidth)
 }
 
 // gcPickerDescription is the picker's description: the policy line, then the

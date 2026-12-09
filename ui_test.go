@@ -633,6 +633,31 @@ func TestStatusCellStyleNonValuesRecede(t *testing.T) {
 	}
 }
 
+// TestPickerResolvedWidth pins the picker width precedence: a live TTY width
+// beats a stale COLUMNS (which would otherwise under-size the field and hide
+// candidates); COLUMNS is the fallback only when there is no terminal.
+func TestPickerResolvedWidth(t *testing.T) {
+	cases := []struct {
+		name  string
+		isTTY bool
+		ttyW  int
+		colsW int
+		want  int
+	}{
+		{"TTY wins over stale COLUMNS", true, 80, 200, 80},
+		{"TTY size zero falls back to COLUMNS", true, 0, 120, 120},
+		{"no TTY uses COLUMNS", false, 0, 120, 120},
+		{"no TTY no COLUMNS is unbounded", false, 0, 0, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := pickerResolvedWidth(tc.isTTY, tc.ttyW, tc.colsW); got != tc.want {
+				t.Errorf("pickerResolvedWidth(%v, %d, %d) = %d, want %d", tc.isTTY, tc.ttyW, tc.colsW, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestMultiSelectHeightIncludesFieldChrome pins the height contract: huh sizes
 // its option viewport as field height minus title and description, so a height
 // that carries only the options hides the first (title+description) rows.

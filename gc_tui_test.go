@@ -86,7 +86,9 @@ func (p *ttyPoll) waitContains(sub string, timeout time.Duration, childDone <-ch
 	}
 }
 
-func gcTTYEnv() []string { return childTerminalEnv([]string{"TERM=xterm"}) }
+func gcTTYEnv(overrides ...string) []string {
+	return childTerminalEnv(append([]string{"TERM=xterm"}, overrides...))
+}
 
 // gcTTYWidth is the default pty width: wide enough that every form line stays
 // unwrapped, so polled titles are contiguous in the stripped stream.
@@ -143,6 +145,12 @@ func drainPTY(master *os.File, sink func([]byte), wg *sync.WaitGroup) {
 // runGCTTY runs the real `wtm gc` behind ptys, replays steps, and returns the
 // child's stdout, stderr and exit code. Extra args are appended after "gc".
 func runGCTTY(t *testing.T, repo string, cols int, steps []gcTUIStep, args ...string) (stdout, stderr string, rc int) {
+	return runGCTTYEnv(t, repo, cols, nil, steps, args...)
+}
+
+// runGCTTYEnv is runGCTTY with extra env overrides (e.g. a stale COLUMNS) for
+// environment-precedence contracts.
+func runGCTTYEnv(t *testing.T, repo string, cols int, extraEnv []string, steps []gcTUIStep, args ...string) (stdout, stderr string, rc int) {
 	t.Helper()
 
 	masterIn, slaveIn := openTTY(t, cols)
@@ -151,7 +159,7 @@ func runGCTTY(t *testing.T, repo string, cols int, steps []gcTUIStep, args ...st
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = repo
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slaveIn, slaveIn, slaveErr
-	cmd.Env = gcTTYEnv()
+	cmd.Env = gcTTYEnv(extraEnv...)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start wtm gc: %v", err)
 	}
@@ -381,6 +389,24 @@ func TestGCTUIPickerListsEveryCandidate(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestGCTUIPickerStaleColumns pins the width-source contract: a stale COLUMNS
+// exported from a wider terminal must not under-size the picker. The live TTY
+// size wins, so every candidate stays visible even though env claims 200 cols.
+func TestGCTUIPickerStaleColumns(t *testing.T) {
+	repo, _, _ := gcTUIFixtureN(t, 4)
+	_, stderr, rc := runGCTTYEnv(t, repo, 60, []string{"COLUMNS=200"}, []gcTUIStep{
+		{want: "Select worktrees to remove", send: "\r"},
+	}, "--progress", "never")
+	if rc != 0 {
+		t.Fatalf("rc = %d, want 0; stderr:\n%s", rc, stderr)
+	}
+	for i := 1; i <= 4; i++ {
+		if branch := fmt.Sprintf("wt%d", i); !strings.Contains(stderr, branch) {
+			t.Errorf("stale COLUMNS hid candidate %s; title counts 4 but rows are clipped; stderr:\n%s", branch, stderr)
+		}
 	}
 }
 

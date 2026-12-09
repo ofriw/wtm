@@ -457,6 +457,35 @@ func widthBudget() int {
 	return 0
 }
 
+// pickerWidth picks the width the interactive picker renders at: the live stdout
+// TTY size wins over a stale COLUMNS (an exported COLUMNS from a shrunk or
+// closed terminal must not under-size the field and hide candidates); COLUMNS
+// stays the fallback for non-TTY runs (tests, goldens).
+func pickerWidth() int {
+	isTTY := term.IsTerminal(os.Stdout.Fd())
+	ttyW := 0
+	if isTTY {
+		ttyW, _, _ = term.GetSize(os.Stdout.Fd())
+	}
+	colsW := 0
+	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 {
+		colsW = n
+	}
+	return pickerResolvedWidth(isTTY, ttyW, colsW)
+}
+
+// pickerResolvedWidth is pickerWidth with the terminal probes already performed,
+// so the precedence contract is testable without a real TTY.
+func pickerResolvedWidth(isTTY bool, ttyW, colsW int) int {
+	if isTTY && ttyW > 0 {
+		return ttyW
+	}
+	if colsW > 0 {
+		return colsW
+	}
+	return 0
+}
+
 func dispWidth(s string) int { return ansi.StringWidth(s) }
 
 func balanceMiddle(s string, avail int) (head, tail string) {
