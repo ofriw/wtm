@@ -708,6 +708,30 @@ func TestMultiSelectRendersEveryOption(t *testing.T) {
 	}
 }
 
+// TestMultiSelectHeightIncludesFieldChrome pins the height formula: the field
+// height is every rendered title and description line plus the options, so the
+// viewport never clips a candidate. Validated at wide, narrow, and unbounded
+// content widths.
+func TestMultiSelectHeightIncludesFieldChrome(t *testing.T) {
+	title := gcPickerTitle(4)
+	desc := gcPickerDescription(multiSelectFixtureCandidates(4), false, "HEADER")
+	for _, tc := range []struct {
+		name string
+		w    int
+	}{
+		{"wide", 198},
+		{"narrow", 58},
+		{"unbounded", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := len(wrapLines(title, tc.w)) + len(wrapLines(desc, tc.w)) + 4
+			if got := multiSelectHeight(title, desc, 4, tc.w); got != want {
+				t.Errorf("multiSelectHeight(%d) = %d, want %d", tc.w, got, want)
+			}
+		})
+	}
+}
+
 // TestMultiSelectHeaderNotSplit pins the header-fit contract: the indented grid
 // header must render as one line. Wrapping the description at the label budget
 // splits it (the header line is budget+4 wide); wrapping at huh's content width
