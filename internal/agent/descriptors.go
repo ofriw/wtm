@@ -14,8 +14,8 @@ const (
 	claudeWorktreesDir      = ".claude/worktrees"
 )
 
-// PiAgent is the Pi.dev agent descriptor. ParseUsage is zero-valued; root
-// wires it before any usage read (see wtm main.run).
+// PiAgent is the Pi.dev agent descriptor. ParseUsage is zero-valued until
+// root wiring (see Agent.ParseUsage).
 var PiAgent = Agent{
 	Name:          "pi",
 	StatusToken:   "pi",

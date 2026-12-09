@@ -115,7 +115,7 @@ func dispatch(cmd string, g *globals, rest []string) error {
 }
 
 // wireAgentParsers assigns each descriptor's session parser before any usage
-// read; tests use the same wiring so a third harness cannot drift.
+// read (contract: Agent.ParseUsage); tests share this wiring.
 func wireAgentParsers() {
 	agent.PiAgent.ParseUsage = piUsageEvents
 	agent.ClaudeAgent.ParseUsage = claudeUsageEvents
