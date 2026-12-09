@@ -770,7 +770,7 @@ func TestPiUsageTokensAndTierCost(t *testing.T) {
 	}
 	assertPiEvent(t, e, "m", fptr(0.34))
 	if e.TierCost == nil {
-		t.Fatal("TierCost = nil, want the record's per-class prices")
+		t.Fatal("tierCost = nil, want the record's per-class prices")
 	}
 	for _, tc := range []struct {
 		name string
@@ -783,11 +783,11 @@ func TestPiUsageTokensAndTierCost(t *testing.T) {
 		{"cacheWrite", e.TierCost.CacheWrite, 0.01},
 	} {
 		if tc.got == nil {
-			t.Errorf("TierCost.%s = nil, want %v", tc.name, tc.want)
+			t.Errorf("tierCost.%s = nil, want %v", tc.name, tc.want)
 			continue
 		}
 		if *tc.got != tc.want {
-			t.Errorf("TierCost.%s = %v, want %v", tc.name, *tc.got, tc.want)
+			t.Errorf("tierCost.%s = %v, want %v", tc.name, *tc.got, tc.want)
 		}
 	}
 
@@ -798,7 +798,7 @@ func TestPiUsageTokensAndTierCost(t *testing.T) {
 		t.Fatalf("got %d legacy events, want 1", len(legacy))
 	}
 	if legacy[0].TierCost != nil {
-		t.Errorf("legacy TierCost = %+v, want nil (only total priced)", legacy[0].TierCost)
+		t.Errorf("legacy tierCost = %+v, want nil (only total priced)", legacy[0].TierCost)
 	}
 	if legacy[0].Tokens.Total() != 0 {
 		t.Errorf("legacy tokens.total() = %d, want 0", legacy[0].Tokens.Total())
