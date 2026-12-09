@@ -834,8 +834,10 @@ func interactive() bool {
 // all (huh default keymap), space toggles. header becomes the field description
 // and must already carry the indent that lines it up with the option keys; an
 // empty header is a huh no-op. budget is the label width the caller fitted the
-// labels to; it also bounds the title/description wrap so the explicit height
-// below equals what huh renders. Returns indices into labels.
+// labels to. Title, description and the explicit height wrap at huh's content
+// width (budget + pickerOptionPrefixWidth) so the wrapped line counts equal what
+// huh renders; wrapping any narrower would split the indented grid header and
+// reserve fewer lines than huh draws. Returns indices into labels.
 func multiSelect(title, header string, labels []string, budget int) ([]int, error) {
 	var sel []int
 	err := multiSelectField(title, header, labels, budget).Value(&sel).Run()
@@ -849,11 +851,12 @@ func multiSelectField(title, header string, labels []string, budget int) *huh.Mu
 	for i, l := range labels {
 		opts[i] = huh.NewOption(l, i)
 	}
+	content := budget + pickerOptionPrefixWidth // huh's render width inside the frame
 	return huh.NewMultiSelect[int]().
-		Title(wrapped(title, budget)).
-		Description(wrapped(header, budget)).
+		Title(wrapped(title, content)).
+		Description(wrapped(header, content)).
 		Options(opts...).
-		Height(multiSelectHeight(title, header, len(labels), budget))
+		Height(multiSelectHeight(title, header, len(labels), content))
 }
 
 // multiSelectHeight is the total huh field height that shows every option.
@@ -861,18 +864,18 @@ func multiSelectField(title, header string, labels []string, budget int) *huh.Mu
 // (huh/v2 field_multiselect.go updateViewportSize), so leaving the height unset
 // makes it measure the whole field and subtract the title and description
 // twice: options past n-chrome are silently clipped. The height must therefore
-// carry the chrome itself.
-func multiSelectHeight(title, description string, options, budget int) int {
-	return len(wrapLines(title, budget)) + len(wrapLines(description, budget)) + options
+// carry the chrome itself. width is huh's content width — the field width minus
+// the frame — so the wrapped line counts match what huh draws.
+func multiSelectHeight(title, description string, options, width int) int {
+	return len(wrapLines(title, width)) + len(wrapLines(description, width)) + options
 }
 
 // wrapped joins wrapLines back into the single string huh renders.
 func wrapped(s string, width int) string { return strings.Join(wrapLines(s, width), "\n") }
 
 // wrapLines breaks s at width and returns every rendered line. The breakpoints
-// mirror huh's own wrap (huh/v2 wrap.go); any narrower wrap only adds lines,
-// never hides options, so a drift between the two can cost a blank line but
-// never a worktree. width <= 0 keeps the explicit lines unbroken.
+// mirror huh's own wrap (huh/v2 wrap.go); pass huh's content width so the counts
+// agree with what huh draws. width <= 0 keeps the explicit lines unbroken.
 func wrapLines(s string, width int) []string {
 	return strings.Split(lipgloss.Wrap(s, width, ",.-; "), "\n")
 }

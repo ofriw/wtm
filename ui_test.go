@@ -707,6 +707,23 @@ func TestMultiSelectRendersEveryOption(t *testing.T) {
 	}
 }
 
+// TestMultiSelectHeaderNotSplit pins the header-fit contract: the indented grid
+// header must render as one line. Wrapping the description at the label budget
+// splits it (the header line is budget+4 wide); wrapping at huh's content width
+// keeps it intact.
+func TestMultiSelectHeaderNotSplit(t *testing.T) {
+	for _, cols := range []int{80, 70} {
+		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
+			v, _ := renderMultiSelectAt(cols)
+			for _, line := range strings.Split(v, "\n") {
+				if strings.Contains(line, "UPSTREAM") && !strings.Contains(line, "PATH") {
+					t.Errorf("grid header split at %d cols; UPSTREAM landed unindented:\n%s", cols, v)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkReviewStatusCell tracks per-cell allocations in the status style
 // path: the registry lookup must be built once per render, not per cell.
 func BenchmarkReviewStatusCell(b *testing.B) {
