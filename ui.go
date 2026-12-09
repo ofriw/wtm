@@ -446,44 +446,53 @@ func writeTable(out string, profile colorprofile.Profile) {
 // callers and goldens can pin a width without a TTY; otherwise the stdout TTY
 // width; otherwise 0, meaning unbounded.
 func widthBudget() int {
+	return resolveWidth(ttyWidth(os.Stdout.Fd()), columnsEnv(), false)
+}
+
+// pickerWidth picks the width the interactive picker renders at: the live stderr
+// TTY size wins over a stale COLUMNS (an exported COLUMNS from a shrunk or
+// closed terminal must not under-size the field and hide candidates); COLUMNS
+// stays the fallback for non-TTY runs (tests, goldens). stderr is the fd huh
+// renders to (huh forms default to os.Stderr), so the picker sizes match what
+// the user actually sees.
+func pickerWidth() int {
+	return resolveWidth(ttyWidth(os.Stderr.Fd()), columnsEnv(), true)
+}
+
+// columnsEnv returns COLUMNS when it parses to a positive width, else 0.
+func columnsEnv() int {
 	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 {
 		return n
 	}
-	if term.IsTerminal(os.Stdout.Fd()) {
-		if w, _, err := term.GetSize(os.Stdout.Fd()); err == nil && w > 0 {
+	return 0
+}
+
+// ttyWidth returns fd's terminal width when fd is a TTY with a positive size,
+// else 0.
+func ttyWidth(fd uintptr) int {
+	if term.IsTerminal(fd) {
+		if w, _, err := term.GetSize(fd); err == nil && w > 0 {
 			return w
 		}
 	}
 	return 0
 }
 
-// pickerWidth picks the width the interactive picker renders at: the live stdout
-// TTY size wins over a stale COLUMNS (an exported COLUMNS from a shrunk or
-// closed terminal must not under-size the field and hide candidates); COLUMNS
-// stays the fallback for non-TTY runs (tests, goldens).
-func pickerWidth() int {
-	isTTY := term.IsTerminal(os.Stdout.Fd())
-	ttyW := 0
-	if isTTY {
-		ttyW, _, _ = term.GetSize(os.Stdout.Fd())
-	}
-	colsW := 0
-	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 {
-		colsW = n
-	}
-	return pickerResolvedWidth(isTTY, ttyW, colsW)
-}
-
-// pickerResolvedWidth is pickerWidth with the terminal probes already performed,
-// so the precedence contract is testable without a real TTY.
-func pickerResolvedWidth(isTTY bool, ttyW, colsW int) int {
-	if isTTY && ttyW > 0 {
-		return ttyW
+// resolveWidth applies one precedence rule to a TTY probe and COLUMNS. ttysFirst
+// prefers the live TTY (the interactive picker, where a stale COLUMNS must not
+// under-size the field); false prefers COLUMNS (tables, where env and goldens
+// pin the width deterministically).
+func resolveWidth(ttyW, colsW int, ttysFirst bool) int {
+	if ttysFirst {
+		if ttyW > 0 {
+			return ttyW
+		}
+		return colsW
 	}
 	if colsW > 0 {
 		return colsW
 	}
-	return 0
+	return ttyW
 }
 
 func dispWidth(s string) int { return ansi.StringWidth(s) }

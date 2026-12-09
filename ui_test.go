@@ -636,26 +636,27 @@ func TestStatusCellStyleNonValuesRecede(t *testing.T) {
 	}
 }
 
-// TestPickerResolvedWidth pins the picker width precedence: a live TTY width
-// beats a stale COLUMNS (which would otherwise under-size the field and hide
-// candidates); COLUMNS is the fallback only when there is no terminal.
-func TestPickerResolvedWidth(t *testing.T) {
+// TestResolveWidth pins the shared precedence contract behind widthBudget
+// (COLUMNS first) and pickerWidth (live TTY first), the two consumers of
+// resolveWidth.
+func TestResolveWidth(t *testing.T) {
 	cases := []struct {
-		name  string
-		isTTY bool
-		ttyW  int
-		colsW int
-		want  int
+		name        string
+		ttyW, colsW int
+		ttysFirst   bool
+		want        int
 	}{
-		{"TTY wins over stale COLUMNS", true, 80, 200, 80},
-		{"TTY size zero falls back to COLUMNS", true, 0, 120, 120},
-		{"no TTY uses COLUMNS", false, 0, 120, 120},
-		{"no TTY no COLUMNS is unbounded", false, 0, 0, 0},
+		{"TTY wins over stale COLUMNS", 80, 200, true, 80},
+		{"TTY size zero falls back to COLUMNS", 0, 120, true, 120},
+		{"no TTY uses COLUMNS", 0, 120, true, 120},
+		{"no TTY no COLUMNS is unbounded", 0, 0, true, 0},
+		{"COLUMNS wins for tables", 37, 80, false, 80},
+		{"COLUMNS absent falls back to TTY", 37, 0, false, 37},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := pickerResolvedWidth(tc.isTTY, tc.ttyW, tc.colsW); got != tc.want {
-				t.Errorf("pickerResolvedWidth(%v, %d, %d) = %d, want %d", tc.isTTY, tc.ttyW, tc.colsW, got, tc.want)
+			if got := resolveWidth(tc.ttyW, tc.colsW, tc.ttysFirst); got != tc.want {
+				t.Errorf("resolveWidth(%d, %d, %v) = %d, want %d", tc.ttyW, tc.colsW, tc.ttysFirst, got, tc.want)
 			}
 		})
 	}
