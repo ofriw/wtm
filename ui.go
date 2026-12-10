@@ -846,23 +846,52 @@ func interactive() bool {
 // labels to. Returns indices into labels.
 func multiSelect(title, header string, labels []string, budget int) ([]int, error) {
 	var sel []int
-	err := multiSelectField(title, header, labels, budget).Value(&sel).Run()
-	return sel, err
+	f := newPickerField(title, header, labels, budget)
+	f.Value(&sel)
+	return sel, f.run()
 }
 
-// multiSelectField builds the MultiSelect field without running it, so both the
-// picker and tests render the exact same field; tests assert on it headlessly.
-func multiSelectField(title, header string, labels []string, budget int) *huh.MultiSelect[int] {
+// pickerField wraps the MultiSelect so a width change also recomputes the
+// chrome-carrying height. huh re-applies the terminal width to every field on
+// each resize (huh/v2 form.go WindowSizeMsg); with a construction-time height
+// snapshot, a narrower terminal wraps the title/description into more lines and
+// clips candidate rows. The override keeps the height in lockstep with huh.
+type pickerField struct {
+	*huh.MultiSelect[int]
+	title  string
+	header string
+	labels []string
+}
+
+// newPickerField builds the picker field for a label budget; budget is the
+// label width the caller fitted the labels to, exactly like multiSelect.
+func newPickerField(title, header string, labels []string, budget int) *pickerField {
 	opts := make([]huh.Option[int], len(labels))
 	for i, l := range labels {
 		opts[i] = huh.NewOption(l, i)
 	}
 	content := budget + pickerOptionPrefixWidth // huh's render width inside the frame
-	return huh.NewMultiSelect[int]().
+	base := huh.NewMultiSelect[int]().
 		Title(title).
 		Description(header).
 		Options(opts...).
 		Height(multiSelectHeight(title, header, len(labels), content))
+	return &pickerField{MultiSelect: base, title: title, header: header, labels: labels}
+}
+
+// WithWidth re-applies the width and the height that fits every option at that
+// width. width is the field width; the content width inside the frame is
+// width - pickerChromeWidth.
+func (p *pickerField) WithWidth(width int) huh.Field {
+	p.MultiSelect.WithWidth(width)
+	p.MultiSelect.Height(multiSelectHeight(p.title, p.header, len(p.labels), max(0, width-pickerChromeWidth)))
+	return p
+}
+
+// run drives the field through a form, mirroring huh's single-field Run (huh
+// v2 run.go) but keeping the wrapper in the form so WithWidth overrides apply.
+func (p *pickerField) run() error {
+	return huh.NewForm(huh.NewGroup(p)).WithShowHelp(false).Run()
 }
 
 // multiSelectHeight is the total huh field height that shows every option.

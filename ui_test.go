@@ -678,18 +678,11 @@ func multiSelectFixtureCandidates(n int) []core.Worktree {
 	return out
 }
 
-// renderMultiSelectAt renders the production picker field at cols, returning
-// the raw view and the option row labels.
-func renderMultiSelectAt(cols int) (string, []string) {
-	cands := multiSelectFixtureCandidates(4)
-	budget := cols - pickerChromeWidth - pickerOptionPrefixWidth
-	header, body, _ := pickerGrid(cands, columnContext{now: time.Now(), ttl: 0}, budget)
-	title := gcPickerTitle(len(cands))
-	desc := gcPickerDescription(cands, false, header)
-	var sel []int
-	f := multiSelectField(title, desc, body, budget).Value(&sel)
-	f.Width(cols)
-	return f.View(), body
+// renderMultiSelectAt renders the production picker field at cols.
+func renderMultiSelectAt(cols int) string {
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, pickerBudgetFromWidth(cols))
+	f.WithWidth(cols)
+	return f.View()
 }
 
 // TestMultiSelectRendersEveryOption pins the candidate-visibility contract: the
@@ -698,7 +691,7 @@ func renderMultiSelectAt(cols int) (string, []string) {
 func TestMultiSelectRendersEveryOption(t *testing.T) {
 	for _, cols := range []int{200, 80, 60} {
 		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
-			v, _ := renderMultiSelectAt(cols)
+			v := renderMultiSelectAt(cols)
 			for i := 1; i <= 4; i++ {
 				if want := fmt.Sprintf("wt%d", i); !strings.Contains(v, want) {
 					t.Errorf("picker hid candidate %s at %d cols:\n%s", want, cols, v)
@@ -708,27 +701,22 @@ func TestMultiSelectRendersEveryOption(t *testing.T) {
 	}
 }
 
-// TestMultiSelectHeightIncludesFieldChrome pins the height formula: the field
-// height is every rendered title and description line plus the options, so the
-// viewport never clips a candidate. Validated at wide, narrow, and unbounded
-// content widths.
-func TestMultiSelectHeightIncludesFieldChrome(t *testing.T) {
-	title := gcPickerTitle(4)
-	desc := gcPickerDescription(multiSelectFixtureCandidates(4), false, "HEADER")
-	for _, tc := range []struct {
-		name string
-		w    int
-	}{
-		{"wide", 198},
-		{"narrow", 58},
-		{"unbounded", 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			want := len(wrapLines(title, tc.w)) + len(wrapLines(desc, tc.w)) + 4
-			if got := multiSelectHeight(title, desc, 4, tc.w); got != want {
-				t.Errorf("multiSelectHeight(%d) = %d, want %d", tc.w, got, want)
-			}
-		})
+// TestMultiSelectResizeKeepsEveryOption pins the resize contract: huh re-applies
+// the terminal width on every window-size message (huh/v2 form.go), so the field
+// height must follow the width or a narrower terminal hides a candidate row.
+// Within the envelope where the composed grid row still fits the narrower width,
+// the height recompute keeps every candidate visible (200→80: baseline hides
+// wt4, recompute shows all four). At widths below the row's composition width
+// the row wraps and the picker must be re-composed at that width instead, which
+// the start-at-that-width path already does.
+func TestMultiSelectResizeKeepsEveryOption(t *testing.T) {
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, pickerBudgetFromWidth(200))
+	f.WithWidth(80)
+	v := f.View()
+	for i := 1; i <= 4; i++ {
+		if want := fmt.Sprintf("wt%d", i); !strings.Contains(v, want) {
+			t.Errorf("narrowed picker hid candidate %s:\n%s", want, v)
+		}
 	}
 }
 
@@ -739,7 +727,7 @@ func TestMultiSelectHeightIncludesFieldChrome(t *testing.T) {
 func TestMultiSelectHeaderNotSplit(t *testing.T) {
 	for _, cols := range []int{80, 70} {
 		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
-			v, _ := renderMultiSelectAt(cols)
+			v := renderMultiSelectAt(cols)
 			for _, line := range strings.Split(v, "\n") {
 				if strings.Contains(line, "UPSTREAM") && !strings.Contains(line, "PATH") {
 					t.Errorf("grid header split at %d cols; UPSTREAM landed unindented:\n%s", cols, v)

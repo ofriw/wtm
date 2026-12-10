@@ -323,10 +323,10 @@ func promptCandidateSelection(candidates []core.Worktree, now time.Time, ttl tim
 	if !interactive() {
 		return nil, usagef("gc: nothing selected; use --all or --path")
 	}
-	budget := pickerBudget()
-	header, body, _ := pickerGrid(candidates, columnContext{now: now, ttl: ttl}, budget)
-	sel, err := multiSelect(gcPickerTitle(len(candidates)), gcPickerDescription(candidates, keepRemote, header), body, budget)
-	if err != nil {
+	var sel []int
+	f := gcPickerField(candidates, now, ttl, keepRemote, pickerBudget())
+	f.Value(&sel)
+	if err := f.run(); err != nil {
 		return nil, err
 	}
 	out := make([]core.Worktree, 0, len(sel))
@@ -334,6 +334,13 @@ func promptCandidateSelection(candidates []core.Worktree, now time.Time, ttl tim
 		out = append(out, candidates[i])
 	}
 	return out, nil
+}
+
+// gcPickerField composes the production picker field and returns it unrun so
+// both interactive picks and headless tests render the exact same field.
+func gcPickerField(candidates []core.Worktree, now time.Time, ttl time.Duration, keepRemote bool, budget int) *pickerField {
+	header, body, _ := pickerGrid(candidates, columnContext{now: now, ttl: ttl}, budget)
+	return newPickerField(gcPickerTitle(len(candidates)), gcPickerDescription(candidates, keepRemote, header), body, budget)
 }
 
 // pickerGrid renders the candidate grid at a width budget. Budgeting the
@@ -355,7 +362,13 @@ func pickerGrid(candidates []core.Worktree, ctx columnContext, budget int) (stri
 // from pickerWidth, so the live TTY size wins over a stale COLUMNS; a stale
 // export would otherwise under-size the field and hide candidates.
 func pickerBudget() int {
-	return max(0, pickerWidth()-pickerChromeWidth-pickerOptionPrefixWidth)
+	return pickerBudgetFromWidth(pickerWidth())
+}
+
+// pickerBudgetFromWidth is the label width for a given terminal width: the
+// field width minus huh's chrome and the option prefix.
+func pickerBudgetFromWidth(width int) int {
+	return max(0, width-pickerChromeWidth-pickerOptionPrefixWidth)
 }
 
 // gcPickerDescription is the picker's description: the policy line, then the
