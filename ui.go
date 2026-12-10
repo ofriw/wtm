@@ -451,12 +451,18 @@ func widthBudget() int {
 
 // pickerWidth picks the width the interactive picker renders at: the live stderr
 // TTY size wins over a stale COLUMNS (an exported COLUMNS from a shrunk or
-// closed terminal must not under-size the field and hide candidates); COLUMNS
-// stays the fallback for non-TTY runs (tests, goldens). stderr is the fd huh
-// renders to (huh forms default to os.Stderr), so the picker sizes match what
-// the user actually sees.
+// closed terminal must not under-size the field and hide candidates); when
+// stderr is not a terminal (e.g. wtm gc 2>file) the stdout TTY is the next
+// best live size, then COLUMNS. stderr is the fd huh renders to (huh forms
+// default to os.Stderr), so the picker sizes match what the user actually sees.
 func pickerWidth() int {
-	return resolveWidth(ttyWidth(os.Stderr.Fd()), columnsEnv(), true)
+	if w := ttyWidth(os.Stderr.Fd()); w > 0 {
+		return w
+	}
+	if w := ttyWidth(os.Stdout.Fd()); w > 0 {
+		return w
+	}
+	return columnsEnv()
 }
 
 // columnsEnv returns COLUMNS when it parses to a positive width, else 0.
