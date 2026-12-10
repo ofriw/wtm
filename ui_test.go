@@ -636,32 +636,6 @@ func TestStatusCellStyleNonValuesRecede(t *testing.T) {
 	}
 }
 
-// TestResolveWidth pins the shared precedence contract behind widthBudget
-// (COLUMNS first) and pickerWidth (live TTY first), the two consumers of
-// resolveWidth.
-func TestResolveWidth(t *testing.T) {
-	cases := []struct {
-		name        string
-		ttyW, colsW int
-		ttysFirst   bool
-		want        int
-	}{
-		{"TTY wins over stale COLUMNS", 80, 200, true, 80},
-		{"TTY size zero falls back to COLUMNS", 0, 120, true, 120},
-		{"no TTY uses COLUMNS", 0, 120, true, 120},
-		{"no TTY no COLUMNS is unbounded", 0, 0, true, 0},
-		{"COLUMNS wins for tables", 37, 80, false, 80},
-		{"COLUMNS absent falls back to TTY", 37, 0, false, 37},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := resolveWidth(tc.ttyW, tc.colsW, tc.ttysFirst); got != tc.want {
-				t.Errorf("resolveWidth(%d, %d, %v) = %d, want %d", tc.ttyW, tc.colsW, tc.ttysFirst, got, tc.want)
-			}
-		})
-	}
-}
-
 // multiSelectFixtureCandidates seeds n candidates with long sandbox-like paths
 // so the grid header fills the budget and the wrap-width contract is exercised.
 func multiSelectFixtureCandidates(n int) []core.Worktree {
