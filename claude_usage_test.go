@@ -163,7 +163,7 @@ func TestClaudeKeylessRecordsSurviveDedupe(t *testing.T) {
 	}
 	for i, e := range events {
 		if e.Key != "" {
-			t.Errorf("events[%d].Key = %q, want empty", i, e.Key)
+			t.Errorf("events[%d].key = %q, want empty", i, e.Key)
 		}
 	}
 	if kept := dedupeOne(events); len(kept) != 2 {

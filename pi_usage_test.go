@@ -584,7 +584,7 @@ func TestPiProviderToolResultDoesNotUpdate(t *testing.T) {
 	// The toolResult at events[1] must not have updated the running provider.
 	// The next assistant message at events[2] must still carry "anthropic".
 	if events[2].Provider != "anthropic" {
-		t.Errorf("events[2].Provider = %q, want anthropic (toolResult provider must not leak)", events[2].Provider)
+		t.Errorf("events[2].provider = %q, want anthropic (toolResult provider must not leak)", events[2].Provider)
 	}
 }
 
