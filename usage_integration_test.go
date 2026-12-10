@@ -134,7 +134,6 @@ func TestBuildUsageCrossHarnessPartialIsUnknown(t *testing.T) {
 	}
 }
 
-
 // piUsageLine builds one self-priced Pi record with the given cost total, so a
 // test drives the real parser rather than a hand-built event.
 func piUsageLine(total float64) string {
