@@ -26,6 +26,7 @@ type importRule struct {
 // third-party import breaks the boundary. Focused guard for the phase-2
 // leaves; the full import-graph guard lands in #19.
 var importGraphRules = []importRule{
+	{"internal/agent", []string{"wtm/internal/core"}, nil},
 	{"internal/fs", []string{"golang.org/x/sys"}, []string{"wtm/internal/testutil"}},
 	{"internal/git", []string{"wtm/internal/fs"}, []string{"wtm/internal/testutil"}},
 	{"internal/core", []string{"wtm/internal/fs", "wtm/internal/git"}, []string{"wtm/internal/testutil"}},

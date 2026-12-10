@@ -3,16 +3,15 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
@@ -23,52 +22,21 @@ import (
 // purge. The usage report loader and attribution live in usage_report.go;
 // event pricing lives in usage.go/rates.go.
 
-// projectMCPFile is the repo-root project MCP config. Pi's pi-mcp-adapter and
-// Claude Code both read it, so it is a shared constant, not a per-harness one.
-const projectMCPFile = ".mcp.json"
-
-// agent describes one harness's per-worktree and per-user layout.
-type agent struct {
-	name          string
-	statusToken   string   // grouped-cell token; a prefix of name, guarded by TestCapabilityTokens
-	statusFiles   []string // repo-relative paths whose presence means the harness is wired
-	mcpFiles      []string // MCP configs seeded even when git-ignored
-	seedFiles     []string // repo-relative files seeded only when git-ignored
-	seedDir       string   // tree walked per-file through the ignore gate
-	seedSkip      []string // repo-relative paths inside seedDir never copied
-	configDirEnv  string
-	configDirRel  []string // under home
-	sessionSubdir string
-	sessionOwner  func(*bufio.Reader) (string, error)
-	// parseUsage reads one session file into cost events, causal turn
-	// activity, and the count of records it could not read (bad JSON,
-	// timestamp, or oversized). A nonzero count lets the caller warn and taint
-	// the total partial. catalogRated marks a harness whose records carry tokens
-	// but no cost, so the public catalog must price them (Claude Code); a
-	// self-pricing harness (Pi) adds cost to each event.
-	parseUsage   func(*bufio.Reader) (sessionParse, error)
-	catalogRated bool
-}
-
-// agents is the SSOT for known harnesses: seeding, indexing and MCP status
-// all iterate it.
-func agents() []agent { return []agent{piAgent, claudeAgent} }
-
-// capability is the agent's integration descriptor: registering the agent in
-// agents() adds its cell token, --wide column and JSON key automatically.
-func (a agent) capability() capability {
+// capabilityOf is the agent's integration descriptor: registering the agent in
+// agent.Agents() adds its cell token, --wide column and JSON key automatically.
+func capabilityOf(a agent.Agent) capability {
 	return capability{
-		id: a.name, token: a.statusToken,
-		probe: func(in capInput) core.CapState { return presentIf(a.wired(in)) },
+		id: a.Name, token: a.StatusToken,
+		probe: func(in capInput) core.CapState { return presentIf(wiredOf(a, in)) },
 	}
 }
 
-// wired reports whether the harness is set up for a worktree: any statusFiles
+// wiredOf reports whether the harness is set up for a worktree: any StatusFiles
 // path is present, either as a validated MCP config or as a plain file. MCP
 // configs are validated because a corrupt one must not read healthy; a harness
 // settings file is only a presence signal, so plain existence is enough.
-func (a agent) wired(in capInput) bool {
-	for _, rel := range a.statusFiles {
+func wiredOf(a agent.Agent, in capInput) bool {
+	for _, rel := range a.StatusFiles {
 		present, recognized := in.mcp[rel]
 		if present || (!recognized && fs.Exists(filepath.Join(in.root, rel))) {
 			return true
@@ -77,40 +45,13 @@ func (a agent) wired(in capInput) bool {
 	return false
 }
 
-// configDirBase resolves the harness state base dir: the env override when set,
-// else the user's home. An unset HOME yields "".
-func (a agent) configDirBase() string {
-	if d := os.Getenv(a.configDirEnv); d != "" {
-		return d
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return home
-}
-
-// configDir resolves the harness state dir: the env override when set (used
-// as-is, matching the original behavior), else the home base joined with
-// configDirRel. An unresolvable base yields "".
-func (a agent) configDir() string {
-	if d := os.Getenv(a.configDirEnv); d != "" {
-		return d
-	}
-	base := a.configDirBase()
-	if base == "" {
-		return ""
-	}
-	return filepath.Join(append([]string{base}, a.configDirRel...)...)
-}
-
 // mcpConfigFiles is the deduped union of every agent's MCP configs. Both
 // harnesses read the repo-root project file, so seeding must see it once.
 func mcpConfigFiles() []string {
 	seen := map[string]bool{}
 	var files []string
-	for _, a := range agents() {
-		for _, rel := range a.mcpFiles {
+	for _, a := range agent.Agents() {
+		for _, rel := range a.MCPFiles {
 			if !seen[rel] {
 				seen[rel] = true
 				files = append(files, rel)
@@ -169,9 +110,9 @@ func copyHarness(srcRoot, dstRoot string) error {
 	if err := seedMCPConfigs(srcRoot, dstRoot); err != nil {
 		return err
 	}
-	for _, a := range agents() {
-		if err := a.copySeed(srcRoot, dstRoot); err != nil {
-			return fmt.Errorf("%s harness: %w", a.name, err)
+	for _, a := range agent.Agents() {
+		if err := copySeed(a, srcRoot, dstRoot); err != nil {
+			return fmt.Errorf("%s harness: %w", a.Name, err)
 		}
 	}
 	return nil
@@ -189,8 +130,8 @@ func seedMCPConfigs(srcRoot, dstRoot string) error {
 	return nil
 }
 
-func (a agent) copySeed(srcRoot, dstRoot string) error {
-	for _, rel := range a.seedFiles {
+func copySeed(a agent.Agent, srcRoot, dstRoot string) error {
+	for _, rel := range a.SeedFiles {
 		if !fs.Exists(filepath.Join(srcRoot, rel)) {
 			continue
 		}
@@ -198,17 +139,17 @@ func (a agent) copySeed(srcRoot, dstRoot string) error {
 			return err
 		}
 	}
-	return a.copySeedDir(srcRoot, dstRoot)
+	return copySeedDir(a, srcRoot, dstRoot)
 }
 
 // copySeedDir copies the harness tree per-file through the ignore gate. Paths
-// owned by an MCP config seed and every seedSkip path are skipped, so exactly
+// owned by an MCP config seed and every SeedSkip path are skipped, so exactly
 // one rule owns each seeded file.
-func (a agent) copySeedDir(srcRoot, dstRoot string) error {
-	if a.seedDir == "" {
+func copySeedDir(a agent.Agent, srcRoot, dstRoot string) error {
+	if a.SeedDir == "" {
 		return nil
 	}
-	dir := filepath.Join(srcRoot, a.seedDir)
+	dir := filepath.Join(srcRoot, a.SeedDir)
 	if !fs.Exists(dir) {
 		return nil
 	}
@@ -243,12 +184,12 @@ func copySeedEntry(srcRoot, dstRoot string, skip map[string]bool, p string, d io
 // seedSkipPaths is the set of absolute source paths the seed walk never
 // copies: the harness's own MCP configs (the explicit seed owns them) plus
 // every seedSkip path.
-func seedSkipPaths(srcRoot string, a agent) map[string]bool {
-	skip := make(map[string]bool, len(a.mcpFiles)+len(a.seedSkip))
-	for _, rel := range a.mcpFiles {
+func seedSkipPaths(srcRoot string, a agent.Agent) map[string]bool {
+	skip := make(map[string]bool, len(a.MCPFiles)+len(a.SeedSkip))
+	for _, rel := range a.MCPFiles {
 		skip[filepath.Join(srcRoot, rel)] = true
 	}
-	for _, rel := range a.seedSkip {
+	for _, rel := range a.SeedSkip {
 		skip[filepath.Join(srcRoot, rel)] = true
 	}
 	return skip
@@ -269,112 +210,6 @@ func copyIgnoredFile(srcRoot, dstRoot, rel string) error {
 		return nil
 	}
 	return fs.CopyFile(filepath.Join(srcRoot, rel), filepath.Join(dstRoot, rel))
-}
-
-// Ownership comes from harness records, never lossy encoded directory names.
-// Bound each record's memory; oversized records have unknown ownership.
-// maxSessionPrefix bounds the prefix used to classify a discarded record.
-const (
-	maxSessionHeader = 4 << 20
-	maxSessionPrefix = 8 << 10
-)
-
-// maxSessionOwnerRecords bounds the cwd scan: a cwd-less giant JSONL must
-// not force a full scan per status. The owner arrives in the first records
-// (queue metadata precedes it), so anything past the bound is unknown.
-const maxSessionOwnerRecords = 64
-
-func (a agent) readSessionOwner(p string) (string, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	return a.sessionOwner(bufio.NewReader(f))
-}
-
-func piSessionOwner(r *bufio.Reader) (string, error) {
-	line, _, _, err := sessionRecord(r)
-	if err == io.EOF {
-		err = nil
-	}
-	return recordCWD(line), err
-}
-
-// Claude can write queue metadata before the first record with a cwd.
-func claudeSessionOwner(r *bufio.Reader) (string, error) {
-	for n := 0; n < maxSessionOwnerRecords; n++ {
-		line, _, _, err := sessionRecord(r)
-		if cwd := recordCWD(line); cwd != "" {
-			return cwd, nil
-		}
-		if err == io.EOF {
-			return "", nil
-		}
-		if err != nil {
-			return "", err
-		}
-	}
-	// WHY: past the bound the owner is unknown, not absent — the caller
-	// skips unknown owners, so unrelated history survives.
-	return "", nil
-}
-
-func recordCWD(line []byte) string {
-	var h struct {
-		CWD string `json:"cwd"`
-	}
-	if json.Unmarshal(line, &h) != nil {
-		return ""
-	}
-	return h.CWD
-}
-
-// sessionRecord returns one record. An oversized record drains and reports
-// oversized=true once with a bounded prefix for billing classification. Owner
-// scans ignore the prefix: an oversized header proves nothing about ownership.
-func sessionRecord(r *bufio.Reader) (line []byte, oversized bool, prefix []byte, err error) {
-	for {
-		part, rerr := r.ReadSlice('\n')
-		if !oversized {
-			if len(line)+len(part) > maxSessionHeader {
-				prefix = append(prefix, line...)
-				prefix = append(prefix, part...)
-				if len(prefix) > maxSessionPrefix {
-					prefix = prefix[:maxSessionPrefix]
-				}
-				oversized, line = true, nil
-			} else {
-				line = append(line, part...)
-			}
-		} else if len(prefix) < maxSessionPrefix {
-			keep := min(len(part), maxSessionPrefix-len(prefix))
-			prefix = append(prefix, part[:keep]...)
-		}
-		if rerr != bufio.ErrBufferFull {
-			return line, oversized, prefix, rerr
-		}
-	}
-}
-
-// tailLossError marks a truncated final record: the parse kept the completed
-// records before the cut, and only the tail is lost. It unwraps to
-// io.ErrUnexpectedEOF so callers can tell record-level loss from a whole-session
-// open failure with errors.Is.
-type tailLossError struct{}
-
-func (tailLossError) Error() string { return "session ends mid-record; completed records kept" }
-func (tailLossError) Unwrap() error { return io.ErrUnexpectedEOF }
-
-// sessionRecordErr maps an unterminated final record to the tail-loss sentinel:
-// a killed writer leaves bytes without the JSONL newline; the parse keeps the
-// completed records and reports the tail as a record-level loss, so the lost
-// turn can never read as a complete total.
-func sessionRecordErr(line []byte, oversized bool, err error) error {
-	if err == io.EOF && (len(line) > 0 || oversized) {
-		return tailLossError{}
-	}
-	return err
 }
 
 // sessionIndex maps a canonical worktree cwd to its session files. It is built
@@ -423,7 +258,7 @@ type sessionScan struct {
 	collect    bool
 }
 
-func indexSessions(ags []agent, pol sessionErrPolicy) (sessionIndex, error) {
+func indexSessions(ags []agent.Agent, pol sessionErrPolicy) (sessionIndex, error) {
 	s := sessionScan{idx: sessionIndex{}, pol: pol}
 	if err := s.scan(ags); err != nil {
 		return nil, err
@@ -435,11 +270,11 @@ func indexSessions(ags []agent, pol sessionErrPolicy) (sessionIndex, error) {
 // unknown owners remain evidence rather than being silently treated as absent.
 func indexSessionsStrict(p *progress) (sessionIndex, []core.UnverifiedSession, error) {
 	s := sessionScan{idx: sessionIndex{}, pol: sessionErrPolicy{failClosed: true, p: p}, collect: true}
-	err := s.scan(agents())
+	err := s.scan(agent.Agents())
 	return s.idx, s.unverified, err
 }
 
-func (s *sessionScan) scan(ags []agent) error {
+func (s *sessionScan) scan(ags []agent.Agent) error {
 	for _, a := range ags {
 		if err := s.pol.p.abort(); err != nil {
 			return err
@@ -453,11 +288,11 @@ func (s *sessionScan) scan(ags []agent) error {
 
 // sessionBase resolves the agent's session root and its resolved target. An
 // empty base means the agent has no session directory to scan.
-func sessionBase(a agent) (base, target string, err error) {
-	if a.configDir() == "" {
+func sessionBase(a agent.Agent) (base, target string, err error) {
+	if a.ConfigDir() == "" {
 		return "", "", nil
 	}
-	base, err = sessionRoot(filepath.Join(a.configDir(), a.sessionSubdir))
+	base, err = sessionRoot(filepath.Join(a.ConfigDir(), a.SessionSubdir))
 	if err != nil {
 		return "", "", fmt.Errorf("session root: %w", err)
 	}
@@ -471,7 +306,7 @@ func sessionBase(a agent) (base, target string, err error) {
 	return base, target, nil
 }
 
-func (s *sessionScan) walk(a agent) error {
+func (s *sessionScan) walk(a agent.Agent) error {
 	base, target, err := sessionBase(a)
 	if err != nil {
 		return s.pol.sessionErr(err)
@@ -479,7 +314,7 @@ func (s *sessionScan) walk(a agent) error {
 	if base == "" {
 		return nil
 	}
-	s.pol.p.detail(a.name)
+	s.pol.p.detail(a.Name)
 	if err := s.pol.p.abort(); err != nil {
 		return err
 	}
@@ -529,7 +364,7 @@ type unverifiedFile struct {
 // Walk and classification errors are returned, not applied: the caller owns the
 // error policy, so a lenient run reports and continues while a strict run
 // aborts. Order is WalkDir's, which keeps the index deterministic.
-func collectSessions(a agent, base, target string, prog *progress) ([]sessionCandidate, []unverifiedFile, []error) {
+func collectSessions(a agent.Agent, base, target string, prog *progress) ([]sessionCandidate, []unverifiedFile, []error) {
 	var (
 		cands      []sessionCandidate
 		unverified []unverifiedFile
@@ -581,17 +416,17 @@ type ownerRead struct {
 
 // readOwners looks up owners in a bounded pool: the kernel and disk, not the
 // CPU, bound this walk. Reads stay in candidate order for the merge.
-func (s *sessionScan) readOwners(a agent, cands []sessionCandidate) []ownerRead {
+func (s *sessionScan) readOwners(a agent.Agent, cands []sessionCandidate) []ownerRead {
 	var processed atomic.Int64
 	return fs.MapParallel(len(cands), fs.ScanWorkers, func(i int) ownerRead {
 		c := cands[i]
 		if err := s.pol.p.abort(); err != nil {
 			return ownerRead{candidate: c, err: err}
 		}
-		cwd, err := a.readSessionOwner(c.path)
+		cwd, err := a.ReadSessionOwner(c.path)
 		n := processed.Add(1)
 		if n%sessionProgressEvery == 0 {
-			s.pol.p.detail(fmt.Sprintf("%s · %d files", a.name, n))
+			s.pol.p.detail(fmt.Sprintf("%s · %d files", a.Name, n))
 		}
 		if err != nil || !filepath.IsAbs(cwd) {
 			return ownerRead{candidate: c, err: err}
@@ -602,7 +437,7 @@ func (s *sessionScan) readOwners(a agent, cands []sessionCandidate) []ownerRead 
 
 // mergeReads folds read results into the index in candidate order, so the index
 // and its warnings never depend on completion order.
-func (s *sessionScan) mergeReads(a agent, reads []ownerRead) error {
+func (s *sessionScan) mergeReads(a agent.Agent, reads []ownerRead) error {
 	for _, r := range reads {
 		if err := s.pol.p.abort(); err != nil {
 			return err
@@ -615,14 +450,14 @@ func (s *sessionScan) mergeReads(a agent, reads []ownerRead) error {
 		}
 		c := r.candidate
 		s.idx[r.cwd] = append(s.idx[r.cwd], sessionRef{
-			path: c.path, group: c.group, harness: a.name, cwd: r.cwd,
-			root: c.root, rootTarget: c.rootTarget, owner: a.sessionOwner,
+			path: c.path, group: c.group, harness: a.Name, cwd: r.cwd,
+			root: c.root, rootTarget: c.rootTarget, owner: a.SessionOwner,
 		})
 	}
 	return nil
 }
 
-func (s *sessionScan) resolve(a agent, cands []sessionCandidate) error {
+func (s *sessionScan) resolve(a agent.Agent, cands []sessionCandidate) error {
 	return s.mergeReads(a, s.readOwners(a, cands))
 }
 
@@ -752,7 +587,7 @@ func verifyPurgeSession(wtPath string, r sessionRef) error {
 	if r.owner == nil {
 		return fmt.Errorf("unknown session parser: %s", r.path)
 	}
-	cwd, err := (agent{sessionOwner: r.owner}).readSessionOwner(r.path)
+	cwd, err := (agent.Agent{SessionOwner: r.owner}).ReadSessionOwner(r.path)
 	if err != nil {
 		return fmt.Errorf("read session %s: %w", r.path, err)
 	}

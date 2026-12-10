@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
@@ -22,16 +23,16 @@ func atMin(base time.Time, minutes int) time.Time {
 
 // sessionBlocks is the span-only view of a session's causal turns, used by
 // activity tests that need no model attribution.
-func sessionBlocks(events []activityEvent) []core.Span { return turnSpans(buildTurns(events)) }
+func sessionBlocks(events []agent.ActivityEvent) []core.Span { return turnSpans(buildTurns(events)) }
 
 func TestSessionBlocksExcludeIdleBetweenTurns(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	blocks := sessionBlocks([]activityEvent{
-		{at: base, kind: activityHuman},
-		{at: atMin(base, 1), kind: activityWork},
-		{at: atMin(base, 2), kind: activityEnd},
-		{at: atMin(base, 120), kind: activityHuman},
-		{at: atMin(base, 125), kind: activityEnd},
+	blocks := sessionBlocks([]agent.ActivityEvent{
+		{At: base, Kind: agent.ActivityHuman},
+		{At: atMin(base, 1), Kind: agent.ActivityWork},
+		{At: atMin(base, 2), Kind: agent.ActivityEnd},
+		{At: atMin(base, 120), Kind: agent.ActivityHuman},
+		{At: atMin(base, 125), Kind: agent.ActivityEnd},
 	})
 	want := 2*time.Minute + 5*time.Minute
 	if got := core.UnionDuration(blocks); got != want {
@@ -41,10 +42,10 @@ func TestSessionBlocksExcludeIdleBetweenTurns(t *testing.T) {
 
 func TestSessionBlocksMissingEndClosesAtLastWork(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	blocks := sessionBlocks([]activityEvent{
-		{at: base, kind: activityHuman},
-		{at: atMin(base, 10), kind: activityWork},
-		{at: atMin(base, 120), kind: activityHuman},
+	blocks := sessionBlocks([]agent.ActivityEvent{
+		{At: base, Kind: agent.ActivityHuman},
+		{At: atMin(base, 10), Kind: agent.ActivityWork},
+		{At: atMin(base, 120), Kind: agent.ActivityHuman},
 	})
 	if got := core.UnionDuration(blocks); got != 10*time.Minute {
 		t.Fatalf("active = %v, want 10m: a missing end_turn must not count idle", got)
@@ -53,11 +54,11 @@ func TestSessionBlocksMissingEndClosesAtLastWork(t *testing.T) {
 
 func TestSessionBlocksCountLongToolRun(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	blocks := sessionBlocks([]activityEvent{
-		{at: base, kind: activityHuman},
-		{at: atMin(base, 1), kind: activityWork},
-		{at: atMin(base, 60), kind: activityWork},
-		{at: atMin(base, 65), kind: activityEnd},
+	blocks := sessionBlocks([]agent.ActivityEvent{
+		{At: base, Kind: agent.ActivityHuman},
+		{At: atMin(base, 1), Kind: agent.ActivityWork},
+		{At: atMin(base, 60), Kind: agent.ActivityWork},
+		{At: atMin(base, 65), Kind: agent.ActivityEnd},
 	})
 	if got := core.UnionDuration(blocks); got != 65*time.Minute {
 		t.Fatalf("active = %v, want 65m: tool execution is work", got)
@@ -91,7 +92,7 @@ func TestPiActivityCausalTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	blocks := sessionBlocks(parsed.activity)
+	blocks := sessionBlocks(parsed.Activity)
 	if got := core.UnionDuration(blocks); got != 70*time.Second {
 		t.Fatalf("parsed active = %v, want 70s", got)
 	}
@@ -117,7 +118,7 @@ func TestBuildUsageActiveUsesCausalTurns(t *testing.T) {
 		`{"type":"message","timestamp":"2026-01-01T02:00:05Z","message":{"role":"assistant","model":"m","stopReason":"stop","usage":{"cost":{"total":1}}}}`,
 	}, "\n") + "\n"
 	testutil.WriteFile(t, session, body, 0o644)
-	u, err := buildUsageForTest(dir, sessionIndex{fs.Canonical(dir): {{path: session, harness: piAgent.name}}}, nil, subscriptions{})
+	u, err := buildUsageForTest(dir, sessionIndex{fs.Canonical(dir): {{path: session, harness: agent.PiAgent.Name}}}, nil, subscriptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +139,7 @@ func TestPiActivityAcceptsSpacedMessageKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := core.UnionDuration(sessionBlocks(parsed.activity)); got != time.Minute {
+	if got := core.UnionDuration(sessionBlocks(parsed.Activity)); got != time.Minute {
 		t.Fatalf("active = %v, want 1m", got)
 	}
 }
@@ -152,8 +153,8 @@ func TestPiActivityIgnoresMessageTextOutsideTheKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(parsed.activity) != 0 {
-		t.Fatalf("activity = %v, want none", parsed.activity)
+	if len(parsed.Activity) != 0 {
+		t.Fatalf("activity = %v, want none", parsed.Activity)
 	}
 }
 
@@ -161,16 +162,16 @@ func TestPiActivityIgnoresMessageTextOutsideTheKey(t *testing.T) {
 // ends at the report clock, and a wholly future turn is dropped.
 func TestClampSpansBoundsFutureTurns(t *testing.T) {
 	now := time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
-	straddling := clampSpans(sessionBlocks([]activityEvent{
-		{at: now.Add(-10 * time.Minute), kind: activityHuman},
-		{at: now.Add(10 * time.Minute), kind: activityEnd},
+	straddling := clampSpans(sessionBlocks([]agent.ActivityEvent{
+		{At: now.Add(-10 * time.Minute), Kind: agent.ActivityHuman},
+		{At: now.Add(10 * time.Minute), Kind: agent.ActivityEnd},
 	}), now)
 	if got := core.UnionDuration(straddling); got != 10*time.Minute {
 		t.Fatalf("straddling active = %v, want 10m", got)
 	}
-	future := clampSpans(sessionBlocks([]activityEvent{
-		{at: now.Add(time.Minute), kind: activityHuman},
-		{at: now.Add(2 * time.Minute), kind: activityEnd},
+	future := clampSpans(sessionBlocks([]agent.ActivityEvent{
+		{At: now.Add(time.Minute), Kind: agent.ActivityHuman},
+		{At: now.Add(2 * time.Minute), Kind: agent.ActivityEnd},
 	}), now)
 	if len(future) != 0 {
 		t.Fatalf("future spans = %v, want none", future)
@@ -185,13 +186,13 @@ func TestAttributeTurnsClampsClippedModelSpans(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 10, 0, 0, time.UTC)
 	var u core.WorktreeUsage
 	addBilledSession(&u, "pi",
-		[]usageEvent{{at: now.Add(-5 * time.Minute), end: now.Add(15 * time.Minute), model: "m"}},
-		[]activityEvent{
-			{at: now.Add(-10 * time.Minute), kind: activityHuman},
-			{at: now.Add(-5 * time.Minute), kind: activityWork},
-			{at: now.Add(20 * time.Minute), kind: activityEnd},
+		[]agent.UsageEvent{{At: now.Add(-5 * time.Minute), End: now.Add(15 * time.Minute), Model: "m"}},
+		[]agent.ActivityEvent{
+			{At: now.Add(-10 * time.Minute), Kind: agent.ActivityHuman},
+			{At: now.Add(-5 * time.Minute), Kind: agent.ActivityWork},
+			{At: now.Add(20 * time.Minute), Kind: agent.ActivityEnd},
 		},
-		nil, func(usageEvent) pricedEvent { return unpriced() }, now)
+		nil, func(agent.UsageEvent) pricedEvent { return unpriced() }, now)
 	h := u.Harnesses["pi"]
 	// The clipped span runs to now+15m, so pre-fix it stayed unclamped at 20m
 	// and a model row could claim more time than the worktree total. The fix
@@ -211,12 +212,12 @@ func TestAttributeTurnsClampsClippedModelSpans(t *testing.T) {
 func TestTurnOpeningsCreditTheAnswerer(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	sec := func(n int) time.Time { return base.Add(time.Duration(n) * time.Second) }
-	warmup := []usageEvent{{at: sec(5), model: "warmup"}}
-	child := []usageEvent{{at: sec(5), end: sec(60), model: "child"}, {at: sec(65), model: "parent"}}
+	warmup := []agent.UsageEvent{{At: sec(5), Model: "warmup"}}
+	child := []agent.UsageEvent{{At: sec(5), End: sec(60), Model: "child"}, {At: sec(65), Model: "parent"}}
 	cases := []struct {
 		name    string
 		turns   []turn
-		events  []usageEvent
+		events  []agent.UsageEvent
 		covered []core.Span
 		want    map[string][]core.Span
 	}{
@@ -242,16 +243,16 @@ func TestTurnOpeningsCreditTheAnswerer(t *testing.T) {
 		{
 			name:   "boundary record stays with the turn it closed",
 			turns:  []turn{{Span: core.Span{Start: sec(0), End: sec(3)}, answer: "a", answerAt: sec(3)}, {Span: core.Span{Start: sec(3), End: sec(10)}, answer: "b", answerAt: sec(10)}},
-			events: []usageEvent{{at: sec(3), model: "a"}, {at: sec(10), model: "b"}},
+			events: []agent.UsageEvent{{At: sec(3), Model: "a"}, {At: sec(10), Model: "b"}},
 			want:   map[string][]core.Span{"a": {{Start: sec(0), End: sec(3)}}, "b": {{Start: sec(3), End: sec(10)}}},
 		},
 		{
 			name:  "no assistant answer falls back to a point event",
 			turns: []turn{{Span: core.Span{Start: sec(0), End: sec(60)}, answerAt: sec(0)}},
-			events: []usageEvent{
-				{at: sec(0), model: "boundary"},
-				{at: sec(30), model: "late"},
-				{at: sec(10), model: "early"},
+			events: []agent.UsageEvent{
+				{At: sec(0), Model: "boundary"},
+				{At: sec(30), Model: "late"},
+				{At: sec(10), Model: "early"},
 			},
 			want: map[string][]core.Span{"early": {{Start: sec(0), End: sec(10)}}},
 		},

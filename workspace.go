@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
@@ -258,7 +259,7 @@ func emitWarning(p *progress, text string) {
 
 func discoverySessions(failClosed bool) sessionDiscovery {
 	return func(p *progress) (sessionIndex, []core.UnverifiedSession, error) {
-		idx, err := indexSessions(agents(), sessionErrPolicy{failClosed: failClosed, p: p})
+		idx, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: failClosed, p: p})
 		return idx, nil, err
 	}
 }

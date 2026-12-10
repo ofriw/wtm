@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 
+	"wtm/internal/agent"
 	"wtm/internal/core"
 )
 
@@ -113,8 +114,16 @@ func dispatch(cmd string, g *globals, rest []string) error {
 	return dispatchSubcommand(cmd, g, rest)
 }
 
+// wireAgentParsers assigns each descriptor's session parser before any usage
+// read (contract: Agent.ParseUsage); tests share this wiring.
+func wireAgentParsers() {
+	agent.PiAgent.ParseUsage = piUsageEvents
+	agent.ClaudeAgent.ParseUsage = claudeUsageEvents
+}
+
 func run(args []string) int {
 	g := &globals{color: colorAuto, progress: progressAuto}
+	wireAgentParsers()
 	fs := flag.NewFlagSet("wtm", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	g.register(fs)

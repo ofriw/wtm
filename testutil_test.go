@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 
 	"wtm/internal/fs"
@@ -192,14 +193,14 @@ func setTTL(t *testing.T, ttl string) {
 // mkSession writes a Pi session header pointing at wtPath and pins its mtime.
 func mkSession(t *testing.T, wtPath, dirName string, mtime time.Time) string {
 	t.Helper()
-	return mkAgentSession(t, piAgent.configDir(), "sessions", wtPath, dirName, mtime)
+	return mkAgentSession(t, agent.PiAgent.ConfigDir(), "sessions", wtPath, dirName, mtime)
 }
 
 // mkClaudeSession writes Claude metadata before the cwd-bearing conversation
 // record, matching transcripts where the first record cannot identify an owner.
 func mkClaudeSession(t *testing.T, wtPath, dirName string, mtime time.Time) string {
 	t.Helper()
-	return mkAgentSession(t, claudeAgent.configDir(), "projects", wtPath, dirName, mtime)
+	return mkAgentSession(t, agent.ClaudeAgent.ConfigDir(), "projects", wtPath, dirName, mtime)
 }
 
 func claudeTranscript(wtPath string) string {
@@ -213,7 +214,7 @@ func mkAgentSession(t *testing.T, configDir, subdir, wtPath, dirName string, mti
 	t.Helper()
 	p := filepath.Join(configDir, subdir, dirName, dirName+".jsonl")
 	line := fmt.Sprintf("{\"id\":%q,\"cwd\":%q}\n", dirName, wtPath)
-	if subdir == claudeAgent.sessionSubdir {
+	if subdir == agent.ClaudeAgent.SessionSubdir {
 		line = claudeTranscript(wtPath)
 	}
 	testutil.WriteFile(t, p, line, 0o644)
@@ -312,7 +313,7 @@ func runWTM(t *testing.T, dir string, env []string, args ...string) (string, str
 // addSession folds one fully billed session. Production folds through
 // addBilledSession with dedupe masks; tests that need no dedupe use this
 // shorthand, so the shipped code carries no test-only wrapper.
-func addSession(u *core.WorktreeUsage, harness string, events []usageEvent, price func(usageEvent) pricedEvent) {
+func addSession(u *core.WorktreeUsage, harness string, events []agent.UsageEvent, price func(agent.UsageEvent) pricedEvent) {
 	addBilledSession(u, harness, events, nil, nil, price, nowFunc())
 }
 

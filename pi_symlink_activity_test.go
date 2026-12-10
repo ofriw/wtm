@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
@@ -23,7 +24,7 @@ func hiddenSessionDirectory(t *testing.T) string {
 	}
 	// Updating an existing session leaves its containing directory old.
 	testutil.WriteFile(t, file, "{}\n{}\n", 0o600)
-	link := filepath.Join(piAgent.configDir(), "sessions", "hidden")
+	link := filepath.Join(agent.PiAgent.ConfigDir(), "sessions", "hidden")
 	testutil.MustSymlink(t, target, link)
 	return link
 }
@@ -88,7 +89,7 @@ func TestPiSymlinkFileRetainsTargetAge(t *testing.T) {
 			if err := os.Chtimes(target, age, age); err != nil {
 				t.Fatal(err)
 			}
-			link := filepath.Join(piAgent.configDir(), "sessions", "linked.jsonl")
+			link := filepath.Join(agent.PiAgent.ConfigDir(), "sessions", "linked.jsonl")
 			testutil.MustSymlink(t, target, link)
 			_, unverified, err := indexSessionsStrict(nil)
 			if err != nil || len(unverified) != 1 || !unverified[0].ModTime.Equal(age) {

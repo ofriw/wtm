@@ -138,11 +138,11 @@ func TestClaudeRecordLevelUsageTaints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("claudeUsageEvents: %v", err)
 	}
-	if len(out.events) != 0 {
-		t.Fatalf("events = %d, want 0 for an unusable payload", len(out.events))
+	if len(out.Events) != 0 {
+		t.Fatalf("events = %d, want 0 for an unusable payload", len(out.Events))
 	}
-	if out.dropped != 1 {
-		t.Errorf("dropped = %d, want 1 (record-level usage must taint)", out.dropped)
+	if out.Dropped != 1 {
+		t.Errorf("dropped = %d, want 1 (record-level usage must taint)", out.Dropped)
 	}
 }
 
@@ -155,12 +155,12 @@ func TestPiMessageRecordLevelUsageBills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("piUsageEvents: %v", err)
 	}
-	if len(out.events) != 1 {
-		t.Fatalf("events = %d, want 1", len(out.events))
+	if len(out.Events) != 1 {
+		t.Fatalf("events = %d, want 1", len(out.Events))
 	}
-	e := out.events[0]
-	if e.tokens.Input != 100 || e.tokens.Output != 50 {
-		t.Errorf("tokens = %d/%d, want 100/50", e.tokens.Input, e.tokens.Output)
+	e := out.Events[0]
+	if e.Tokens.Input != 100 || e.Tokens.Output != 50 {
+		t.Errorf("tokens = %d/%d, want 100/50", e.Tokens.Input, e.Tokens.Output)
 	}
 }
 

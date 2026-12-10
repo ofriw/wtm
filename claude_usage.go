@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"sort"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 )
@@ -105,27 +106,29 @@ func (s *claudeServerToolUse) UnmarshalJSON(b []byte) error {
 
 // claudeUsageEvents parses one Claude session into cost events and causal turn
 // activity. Unreadable records are counted so the caller can warn.
-func claudeUsageEvents(r *bufio.Reader) (sessionParse, error) {
-	var out sessionParse
-	return runSessionDriver(r, out.consumeClaudeLine, func() sessionParse {
-		out.sortClaude()
+func claudeUsageEvents(r *bufio.Reader) (agent.SessionParse, error) {
+	var out agent.SessionParse
+	return runSessionDriver(r, func(line []byte, oversized bool, prefix []byte) {
+		claudeConsumeLine(&out, line, oversized, prefix)
+	}, func() agent.SessionParse {
+		claudeSort(&out)
 		return out
 	})
 }
 
-func (p *sessionParse) sortClaude() {
-	sortUsageEvents(p.events)
-	sortActivity(p.activity)
+func claudeSort(p *agent.SessionParse) {
+	sortUsageEvents(p.Events)
+	sortActivity(p.Activity)
 }
 
-// consumeClaudeLine folds one record: a billed assistant drives cost and the
+// claudeConsumeLine folds one record: a billed assistant drives cost and the
 // turn state, a usage-less user/assistant record drives the turn alone, a
 // malformed record that visibly carried usage taints the total, and a readable
 // record whose type no branch consumes but that still carries usage fails
 // closed, naming the type.
-func (p *sessionParse) consumeClaudeLine(line []byte, oversized bool, prefix []byte) {
+func claudeConsumeLine(p *agent.SessionParse, line []byte, oversized bool, prefix []byte) {
 	if oversized {
-		p.consumeOversizedClaude(prefix)
+		claudeConsumeOversized(p, prefix)
 		return
 	}
 	if len(line) == 0 {
@@ -134,76 +137,76 @@ func (p *sessionParse) consumeClaudeLine(line []byte, oversized bool, prefix []b
 	typ, typOK, hasUsage, malformed := scanRecord(line)
 	switch {
 	case typOK && typ == "assistant" && hasUsage:
-		p.consumeClaudeBilled(line)
+		claudeConsumeBilled(p, line)
 	case malformed && (bytes.Contains(line, usageKey) || bytes.Contains(line, piEscapedUsageKey)):
-		p.dropped++
+		p.Dropped++
 	case hasUsage:
-		p.dropUnsupported(typ, typOK)
+		claudeDropUnsupported(p, typ, typOK)
 	case typOK && (typ == "user" || typ == "assistant"):
-		p.consumeClaudeActivity(line)
+		claudeConsumeActivity(p, line)
 	}
 }
 
-// dropUnsupported counts a readable usage-bearing record whose type no branch
+// claudeDropUnsupported counts a readable usage-bearing record whose type no branch
 // consumes, naming the type so the loss discloses what was unsupported.
-func (p *sessionParse) dropUnsupported(t string, ok bool) {
-	p.dropped++
+func claudeDropUnsupported(p *agent.SessionParse, t string, ok bool) {
+	p.Dropped++
 	if ok {
-		p.markUnsupported(t)
+		claudeMarkUnsupported(p, t)
 	}
 }
 
-func (p *sessionParse) markUnsupported(t string) {
-	if p.unsupported == nil {
-		p.unsupported = map[string]int{}
+func claudeMarkUnsupported(p *agent.SessionParse, t string) {
+	if p.Unsupported == nil {
+		p.Unsupported = map[string]int{}
 	}
-	p.unsupported[t]++
+	p.Unsupported[t]++
 }
 
-// consumeOversizedClaude counts a discarded record only when it could have
+// claudeConsumeOversized counts a discarded record only when it could have
 // billed; a truncated prefix cannot prove usage absence, so an assistant bills,
 // and an unknown usage-bearing type is named for the disclosure.
-func (p *sessionParse) consumeOversizedClaude(prefix []byte) {
+func claudeConsumeOversized(p *agent.SessionParse, prefix []byte) {
 	typ, typOK, hasUsage, _ := scanRecord(prefix)
 	switch {
 	case !typOK || typ == "assistant":
-		p.dropped++
+		p.Dropped++
 	case hasUsage:
-		p.dropped++
-		p.markUnsupported(typ)
+		p.Dropped++
+		claudeMarkUnsupported(p, typ)
 	}
 }
 
-// consumeClaudeBilled folds one assistant record carrying usage: the priced
+// claudeConsumeBilled folds one assistant record carrying usage: the priced
 // event and the turn activity share the record identity.
-func (p *sessionParse) consumeClaudeBilled(line []byte) {
+func claudeConsumeBilled(p *agent.SessionParse, line []byte) {
 	var rec claudeUsageRecord
 	if json.Unmarshal(line, &rec) != nil {
-		p.dropped++
+		p.Dropped++
 		return
 	}
-	if e, ok := claudeEvent(&rec, &p.dropped); ok {
-		p.events = append(p.events, e)
+	if e, ok := claudeEvent(&rec, &p.Dropped); ok {
+		p.Events = append(p.Events, e)
 	}
 	if a, ok := claudeActivityFromUsage(&rec); ok {
-		p.activity = append(p.activity, a)
+		p.Activity = append(p.Activity, a)
 	}
 }
 
-// consumeClaudeActivity folds one usage-less user or assistant record into the
+// claudeConsumeActivity folds one usage-less user or assistant record into the
 // turn state.
-func (p *sessionParse) consumeClaudeActivity(line []byte) {
+func claudeConsumeActivity(p *agent.SessionParse, line []byte) {
 	var rec claudeActivityRecord
 	if json.Unmarshal(line, &rec) != nil {
 		return
 	}
 	if a, ok := claudeActivityFromRecord(&rec); ok {
-		p.activity = append(p.activity, a)
+		p.Activity = append(p.Activity, a)
 	}
 }
 
-func sortUsageEvents(events []usageEvent) {
-	sort.SliceStable(events, func(i, j int) bool { return events[i].at.Before(events[j].at) })
+func sortUsageEvents(events []agent.UsageEvent) {
+	sort.SliceStable(events, func(i, j int) bool { return events[i].At.Before(events[j].At) })
 }
 
 // claudeSyntheticModel is the error record's pseudo-model. It bills nothing and
@@ -234,9 +237,9 @@ func claudeAnswer(model string) string {
 // belongs to the billed timeline but cannot be placed on it. The key pairs
 // message id and request id so the worktree-level dedupe can collapse streaming
 // repeats and cross-file repeats to one billed turn.
-func claudeEvent(rec *claudeUsageRecord, dropped *int) (usageEvent, bool) {
+func claudeEvent(rec *claudeUsageRecord, dropped *int) (agent.UsageEvent, bool) {
 	if rec.Type != "assistant" {
-		return usageEvent{}, false
+		return agent.UsageEvent{}, false
 	}
 	msg := rec.Message
 	if msg == nil || msg.Usage == nil {
@@ -244,70 +247,70 @@ func claudeEvent(rec *claudeUsageRecord, dropped *int) (usageEvent, bool) {
 		// with no usable message usage must not vanish in silence: taint the
 		// total so a partial sum never reads as complete.
 		*dropped++
-		return usageEvent{}, false
+		return agent.UsageEvent{}, false
 	}
 	if msg.Model == claudeSyntheticModel {
-		return usageEvent{}, false // the synthetic error record bills nothing
+		return agent.UsageEvent{}, false // the synthetic error record bills nothing
 	}
 	at, ok := fs.TranscriptTimestamp(rec.Timestamp)
 	if !ok {
 		*dropped++
-		return usageEvent{}, false
+		return agent.UsageEvent{}, false
 	}
 	tokens, tier, web := claudeTokensFrom(msg.Usage)
-	return usageEvent{
-		at: at, key: claudeTurnKey(msg.ID, rec.RequestID), model: claudeModelName(msg.Model),
-		tokens: tokens, tier: tier, webSearch: web,
+	return agent.UsageEvent{
+		At: at, Key: claudeTurnKey(msg.ID, rec.RequestID), Model: claudeModelName(msg.Model),
+		Tokens: tokens, Tier: tier, WebSearch: web,
 	}, true
 }
 
 // claudeActivityFromUsage derives the turn boundary from a billed assistant
 // record. A tool_use (or a streaming record with no stop reason yet) keeps the
 // turn open; any terminal stop reason closes it.
-func claudeActivityFromUsage(rec *claudeUsageRecord) (activityEvent, bool) {
+func claudeActivityFromUsage(rec *claudeUsageRecord) (agent.ActivityEvent, bool) {
 	msg := rec.Message
 	if rec.Type != "assistant" || msg == nil {
-		return activityEvent{}, false
+		return agent.ActivityEvent{}, false
 	}
 	at, ok := fs.TranscriptTimestamp(rec.Timestamp)
 	if !ok {
-		return activityEvent{}, false
+		return agent.ActivityEvent{}, false
 	}
-	return activityEvent{at: at, kind: claudeStopKind(msg.StopReason), answer: claudeAnswer(msg.Model)}, true
+	return agent.ActivityEvent{At: at, Kind: claudeStopKind(msg.StopReason), Answer: claudeAnswer(msg.Model)}, true
 }
 
 // claudeActivityFromRecord derives the turn boundary from a record that carries
 // no billable usage: an assistant record (streaming fragment or empty turn) and
 // a user record (human prompt or tool result).
-func claudeActivityFromRecord(rec *claudeActivityRecord) (activityEvent, bool) {
+func claudeActivityFromRecord(rec *claudeActivityRecord) (agent.ActivityEvent, bool) {
 	at, ok := fs.TranscriptTimestamp(rec.Timestamp)
 	if !ok {
-		return activityEvent{}, false
+		return agent.ActivityEvent{}, false
 	}
 	switch rec.Type {
 	case "assistant":
 		if rec.Message == nil {
-			return activityEvent{}, false
+			return agent.ActivityEvent{}, false
 		}
-		return activityEvent{at: at, kind: claudeStopKind(rec.Message.StopReason), answer: claudeAnswer(rec.Message.Model)}, true
+		return agent.ActivityEvent{At: at, Kind: claudeStopKind(rec.Message.StopReason), Answer: claudeAnswer(rec.Message.Model)}, true
 	case "user":
 		if rec.Message == nil || rec.IsMeta {
-			return activityEvent{}, false
+			return agent.ActivityEvent{}, false
 		}
-		return activityEvent{at: at, kind: claudeUserKind(rec.Message.Content)}, true
+		return agent.ActivityEvent{At: at, Kind: claudeUserKind(rec.Message.Content)}, true
 	}
-	return activityEvent{}, false
+	return agent.ActivityEvent{}, false
 }
 
 // claudeStopKind maps Claude's stop reason to the turn state. Null is a
 // streaming fragment, so it stays open; only tool_use keeps working, and every
 // terminal reason closes the turn.
-func claudeStopKind(stop string) activityKind {
+func claudeStopKind(stop string) agent.ActivityKind {
 	switch stop {
 	case "", "tool_use":
-		return activityWork
+		return agent.ActivityWork
 	default:
-		return activityEnd
+		return agent.ActivityEnd
 	}
 }
 
@@ -315,15 +318,15 @@ func claudeStopKind(stop string) activityKind {
 // A text value that happens to spell tool_result must not turn a human prompt
 // into work, so the raw bytes are scanned structurally: the decoder reads only
 // each block's type and skips content-heavy fields without a second copy.
-func claudeUserKind(content json.RawMessage) activityKind {
+func claudeUserKind(content json.RawMessage) agent.ActivityKind {
 	trimmed := bytes.TrimSpace(content)
 	if len(trimmed) == 0 || trimmed[0] != '[' {
-		return activityHuman
+		return agent.ActivityHuman
 	}
 	if claudeContentHasToolResult(trimmed) {
-		return activityWork
+		return agent.ActivityWork
 	}
-	return activityHuman
+	return agent.ActivityHuman
 }
 
 // claudeContentHasToolResult reports whether a content block array carries a

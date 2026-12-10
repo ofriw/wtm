@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 )
 
@@ -127,14 +128,14 @@ func containsName(names []string, want string) bool { return slices.Contains(nam
 func detailTokenWorktree(t *testing.T, now time.Time) core.Worktree {
 	t.Helper()
 	var u core.WorktreeUsage
-	addSession(&u, "pi", []usageEvent{
-		{at: now, model: "deepseek/deepseek-v4-flash-vision-exp", tokens: core.PromptTokens{
+	addSession(&u, "pi", []agent.UsageEvent{
+		{At: now, Model: "deepseek/deepseek-v4-flash-vision-exp", Tokens: core.PromptTokens{
 			Input: 54_000_000, Output: 20_000_000, CacheRead: 1_900_000_000, CacheWrite5m: 500_000,
 		}},
-		{at: now.Add(time.Hour), model: "mimo-v2.5-pro", tokens: core.PromptTokens{
+		{At: now.Add(time.Hour), Model: "mimo-v2.5-pro", Tokens: core.PromptTokens{
 			Input: 3_900_000, Output: 667_100, CacheRead: 75_900_000,
 		}},
-	}, func(usageEvent) pricedEvent {
+	}, func(agent.UsageEvent) pricedEvent {
 		var list, billed core.Money
 		list.AddKnown(41.20)
 		billed.AddKnown(0)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 )
 
@@ -16,8 +17,8 @@ func at(sec int) time.Time { return time.Date(2026, 1, 1, 0, 0, sec, 0, time.UTC
 
 // pairPricer adapts a list-only pricer to the costPair fold contract: unit
 // tests care about the pay-as-you-go value, so billed mirrors list.
-func pairPricer(f func(usageEvent) core.Money) func(usageEvent) pricedEvent {
-	return func(e usageEvent) pricedEvent {
+func pairPricer(f func(agent.UsageEvent) core.Money) func(agent.UsageEvent) pricedEvent {
+	return func(e agent.UsageEvent) pricedEvent {
 		m := f(e)
 		return pricedEvent{total: core.CostPair{List: m, Billed: m}}
 	}
@@ -228,7 +229,7 @@ func TestRoundCostNeverWraps(t *testing.T) {
 // sanitization, before any rate lookup, so a missing catalog cannot suppress the
 // disclosure.
 func TestSanitizeWarnsOnNegativeWebSearch(t *testing.T) {
-	events := []usageEvent{{model: "m", webSearch: -3}}
+	events := []agent.UsageEvent{{Model: "m", WebSearch: -3}}
 	var warns []string
 	sanitizeEvents(events, func(err error) { warns = append(warns, err.Error()) })
 	if len(warns) != 1 || !strings.Contains(warns[0], "webSearch") || !strings.Contains(warns[0], "negative") {
@@ -258,9 +259,9 @@ func TestCostPairSumsWithoutWrapping(t *testing.T) {
 // accumulation for two sessions in one worktree.
 func TestWorktreeUsageAggregates(t *testing.T) {
 	costs := map[string]float64{"a": 1.0, "b": 2.0}
-	price := pairPricer(func(e usageEvent) core.Money {
+	price := pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		if c, ok := costs[e.model]; ok {
+		if c, ok := costs[e.Model]; ok {
 			m.AddKnown(c)
 		} else {
 			m.AddUnknown()
@@ -269,12 +270,12 @@ func TestWorktreeUsageAggregates(t *testing.T) {
 	})
 	var u core.WorktreeUsage
 	// Session 1: model a at t0..t10, model b at t5..t15.
-	addSession(&u, "pi", []usageEvent{
-		{at: at(0), model: "a"}, {at: at(10), model: "a"}, {at: at(5), model: "b"}, {at: at(15), model: "b"},
+	addSession(&u, "pi", []agent.UsageEvent{
+		{At: at(0), Model: "a"}, {At: at(10), Model: "a"}, {At: at(5), Model: "b"}, {At: at(15), Model: "b"},
 	}, price)
 	// Session 2: model a at t100..t110.
-	addSession(&u, "claude", []usageEvent{{at: at(100), model: "a"}, {at: at(110), model: "a"}}, price)
-	addSession(&u, "claude", []usageEvent{{at: at(105), model: "cc"}}, price)
+	addSession(&u, "claude", []agent.UsageEvent{{At: at(100), Model: "a"}, {At: at(110), Model: "a"}}, price)
+	addSession(&u, "claude", []agent.UsageEvent{{At: at(105), Model: "cc"}}, price)
 
 	if !u.HasEvents() {
 		t.Fatal("hasEvents = false, want true")
@@ -307,15 +308,15 @@ func TestWorktreeUsageAggregates(t *testing.T) {
 // events chain (first→last), but a different model closes the run, so an
 // interleaved model never inherits another model's idle time.
 func TestModelRunsDoNotInheritIdleTime(t *testing.T) {
-	known := pairPricer(func(usageEvent) core.Money {
+	known := pairPricer(func(agent.UsageEvent) core.Money {
 		var m core.Money
 		m.AddKnown(0)
 		return m
 	})
 	var u core.WorktreeUsage
 	// Session: a@0, b@10, a@20. Model b closes a's first run, so a is two points.
-	addSession(&u, "pi", []usageEvent{
-		{at: at(0), model: "a"}, {at: at(10), model: "b"}, {at: at(20), model: "a"},
+	addSession(&u, "pi", []agent.UsageEvent{
+		{At: at(0), Model: "a"}, {At: at(10), Model: "b"}, {At: at(20), Model: "a"},
 	}, known)
 	if got := u.Harnesses["pi"].Models["a"].Active(); got != 0 {
 		t.Errorf("model a active = %v, want 0 (interleaved points)", got)
@@ -325,7 +326,7 @@ func TestModelRunsDoNotInheritIdleTime(t *testing.T) {
 	}
 	// Consecutive same-model events still chain into one span.
 	var v core.WorktreeUsage
-	addSession(&v, "pi", []usageEvent{{at: at(0), model: "a"}, {at: at(10), model: "a"}}, known)
+	addSession(&v, "pi", []agent.UsageEvent{{At: at(0), Model: "a"}, {At: at(10), Model: "a"}}, known)
 	if got := v.Harnesses["pi"].Models["a"].Active(); got != 10*time.Second {
 		t.Errorf("chained run = %v, want 10s", got)
 	}
@@ -334,15 +335,15 @@ func TestModelRunsDoNotInheritIdleTime(t *testing.T) {
 // TestSpawnSpanExtendsActiveTime pins that an event with an end (a spawn child)
 // contributes its running time to the model and the session, not a single point.
 func TestSpawnSpanExtendsActiveTime(t *testing.T) {
-	known := pairPricer(func(usageEvent) core.Money {
+	known := pairPricer(func(agent.UsageEvent) core.Money {
 		var m core.Money
 		m.AddKnown(0)
 		return m
 	})
 	var u core.WorktreeUsage
-	addSession(&u, "pi", []usageEvent{
-		{at: at(0), model: "parent"},
-		{at: at(10), end: at(70), model: "child"},
+	addSession(&u, "pi", []agent.UsageEvent{
+		{At: at(0), Model: "parent"},
+		{At: at(10), End: at(70), Model: "child"},
 	}, known)
 	if got := u.Harnesses["pi"].Models["child"].Active(); got != 60*time.Second {
 		t.Errorf("child active = %v, want 60s", got)
@@ -354,13 +355,13 @@ func TestSpawnSpanExtendsActiveTime(t *testing.T) {
 
 func TestMergedModelOrder(t *testing.T) {
 	var u core.WorktreeUsage
-	price := pairPricer(func(e usageEvent) core.Money {
+	price := pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		m.AddKnown(map[string]float64{"cheap": 1, "pricey": 5}[e.model])
+		m.AddKnown(map[string]float64{"cheap": 1, "pricey": 5}[e.Model])
 		return m
 	})
-	addSession(&u, "claude", []usageEvent{{at: at(0), model: "cheap"}}, price)
-	addSession(&u, "pi", []usageEvent{{at: at(0), model: "cheap"}, {at: at(0), model: "pricey"}}, price)
+	addSession(&u, "claude", []agent.UsageEvent{{At: at(0), Model: "cheap"}}, price)
+	addSession(&u, "pi", []agent.UsageEvent{{At: at(0), Model: "cheap"}, {At: at(0), Model: "pricey"}}, price)
 	models := u.MergedModels()
 	if names := u.SortedModelNames(models); len(names) != 2 || names[0] != "pricey" || names[1] != "cheap" {
 		t.Fatalf("sortedModelNames = %v, want cost-descending [pricey cheap]", names)
@@ -396,18 +397,18 @@ func TestTimeGrammar(t *testing.T) {
 // the worktree total unknown, so a partial sum never looks complete.
 func TestWorktreeCostUnknownAcrossHarnesses(t *testing.T) {
 	var u core.WorktreeUsage
-	known := pairPricer(func(usageEvent) core.Money {
+	known := pairPricer(func(agent.UsageEvent) core.Money {
 		var m core.Money
 		m.AddKnown(2)
 		return m
 	})
-	unknown := pairPricer(func(usageEvent) core.Money {
+	unknown := pairPricer(func(agent.UsageEvent) core.Money {
 		var m core.Money
 		m.AddUnknown()
 		return m
 	})
-	addSession(&u, "pi", []usageEvent{{at: at(0), model: "a"}}, known)
-	addSession(&u, "claude", []usageEvent{{at: at(1), model: "b"}}, unknown)
+	addSession(&u, "pi", []agent.UsageEvent{{At: at(0), Model: "a"}}, known)
+	addSession(&u, "claude", []agent.UsageEvent{{At: at(1), Model: "b"}}, unknown)
 	if got := costPairCell(u.Cost()); got != "unknown" {
 		t.Errorf("worktree cost = %q, want unknown", got)
 	}
@@ -433,14 +434,14 @@ func TestEstimatedZeroRendersTildeZero(t *testing.T) {
 func TestFoldEventUnbilledKeepsSpanNotCost(t *testing.T) {
 	per := map[string]*core.ModelUsage{}
 	var h core.HarnessUsage
-	price := func(usageEvent) pricedEvent {
+	price := func(agent.UsageEvent) pricedEvent {
 		var c core.CostPair
 		c.Billed.AddKnown(1)
 		c.List.AddKnown(1)
 		return pricedEvent{total: c}
 	}
-	prev := foldEvent(per, &h, usageEvent{at: at(0), model: "m"}, false, "", price, nil)
-	foldEvent(per, &h, usageEvent{at: at(10), model: "m"}, false, prev, price, nil)
+	prev := foldEvent(per, &h, agent.UsageEvent{At: at(0), Model: "m"}, false, "", price, nil)
+	foldEvent(per, &h, agent.UsageEvent{At: at(10), Model: "m"}, false, prev, price, nil)
 	if got := per["m"].Active(); got != 10*time.Second {
 		t.Errorf("model active = %v, want 10s", got)
 	}
@@ -468,14 +469,14 @@ func TestClaudeTurnKey(t *testing.T) {
 // shorter than the event list bills the uncovered tail, so a truncated mask
 // never silently zeroes real cost. Spans fold every event either way.
 func TestFoldSessionShortMaskBills(t *testing.T) {
-	events := []usageEvent{
-		{at: at(1), model: "m", cost: fptr(1)},
-		{at: at(2), model: "m", cost: fptr(2)},
+	events := []agent.UsageEvent{
+		{At: at(1), Model: "m", Cost: fptr(1)},
+		{At: at(2), Model: "m", Cost: fptr(2)},
 	}
-	price := pairPricer(func(e usageEvent) core.Money {
+	price := pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		if e.cost != nil {
-			m.AddKnown(*e.cost)
+		if e.Cost != nil {
+			m.AddKnown(*e.Cost)
 		} else {
 			m.AddUnknown()
 		}
@@ -495,13 +496,13 @@ func TestFoldSessionShortMaskBills(t *testing.T) {
 // billed turn with equal cost elect the first only, so a repeated transcript
 // never double-bills.
 func TestDedupeEqualScoresElectFirst(t *testing.T) {
-	a := usageEvent{at: at(1), model: "m", key: "k", cost: fptr(1)}
-	b := usageEvent{at: at(2), model: "m", key: "k", cost: fptr(1)}
-	masks := dedupeKeyedEvents([][]usageEvent{{a}, {b}}, nil)
+	a := agent.UsageEvent{At: at(1), Model: "m", Key: "k", Cost: fptr(1)}
+	b := agent.UsageEvent{At: at(2), Model: "m", Key: "k", Cost: fptr(1)}
+	masks := dedupeKeyedEvents([][]agent.UsageEvent{{a}, {b}}, nil)
 	if !masks[0][0] || masks[1][0] {
 		t.Fatalf("masks = %v, want the first equal copy billed only", masks)
 	}
-	same := dedupeKeyedEvents([][]usageEvent{{a, b}}, nil)
+	same := dedupeKeyedEvents([][]agent.UsageEvent{{a, b}}, nil)
 	if !same[0][0] || same[0][1] {
 		t.Fatalf("same-session masks = %v, want the first equal copy billed only", same)
 	}
@@ -513,9 +514,9 @@ func TestDedupeEqualScoresElectFirst(t *testing.T) {
 // substituting a covered $0. The outcome — not which physical copy is elected —
 // is what the contract guarantees, in either session order.
 func TestMeteredTwinDisputesKeyAtListPrice(t *testing.T) {
-	priceAtList := func(e usageEvent) pricedEvent {
+	priceAtList := func(e agent.UsageEvent) pricedEvent {
 		var p pricedEvent
-		if e.tokens.Total() > 0 {
+		if e.Tokens.Total() > 0 {
 			p.total.List.AddKnown(0.3)
 		} else {
 			p.total.List.AddUnknown()
@@ -523,16 +524,16 @@ func TestMeteredTwinDisputesKeyAtListPrice(t *testing.T) {
 		p.total.Billed = p.total.List
 		return p
 	}
-	coveredPrice := func(e usageEvent) pricedEvent {
+	coveredPrice := func(e agent.UsageEvent) pricedEvent {
 		p := priceAtList(e)
 		coverTiers(&p, core.KnownZero)
 		return p
 	}
-	meteredPrice := func(e usageEvent) pricedEvent { return priceAtList(e) }
-	covered := func(usageEvent) bool { return true }
-	metered := func(usageEvent) bool { return false }
-	coveredTurn := usageEvent{at: at(1), model: "m", key: "k", tokens: core.PromptTokens{Input: 100001}}
-	meteredTurn := usageEvent{at: at(2), model: "m", key: "k"}
+	meteredPrice := func(e agent.UsageEvent) pricedEvent { return priceAtList(e) }
+	covered := func(agent.UsageEvent) bool { return true }
+	metered := func(agent.UsageEvent) bool { return false }
+	coveredTurn := agent.UsageEvent{At: at(1), Model: "m", Key: "k", Tokens: core.PromptTokens{Input: 100001}}
+	meteredTurn := agent.UsageEvent{At: at(2), Model: "m", Key: "k"}
 	cases := []struct {
 		name     string
 		sessions []parsedSession
@@ -540,15 +541,15 @@ func TestMeteredTwinDisputesKeyAtListPrice(t *testing.T) {
 		{
 			"metered-first",
 			[]parsedSession{
-				{harness: piAgent.name, events: []usageEvent{meteredTurn}, proof: metered, price: meteredPrice},
-				{harness: piAgent.name, events: []usageEvent{coveredTurn}, proof: covered, price: coveredPrice},
+				{harness: agent.PiAgent.Name, events: []agent.UsageEvent{meteredTurn}, proof: metered, price: meteredPrice},
+				{harness: agent.PiAgent.Name, events: []agent.UsageEvent{coveredTurn}, proof: covered, price: coveredPrice},
 			},
 		},
 		{
 			"covered-first",
 			[]parsedSession{
-				{harness: piAgent.name, events: []usageEvent{coveredTurn}, proof: covered, price: coveredPrice},
-				{harness: piAgent.name, events: []usageEvent{meteredTurn}, proof: metered, price: meteredPrice},
+				{harness: agent.PiAgent.Name, events: []agent.UsageEvent{coveredTurn}, proof: covered, price: coveredPrice},
+				{harness: agent.PiAgent.Name, events: []agent.UsageEvent{meteredTurn}, proof: metered, price: meteredPrice},
 			},
 		},
 	}
@@ -608,11 +609,11 @@ func TestCostPairReasons(t *testing.T) {
 // displayed tiers, so the sub-rows a reader sees are the record's own numbers.
 func TestPiTierBreakdownFolds(t *testing.T) {
 	var u core.WorktreeUsage
-	price := usagePricer(agent{name: "pi"}, nil, subscriptions{}, nil)
-	addSession(&u, "pi", []usageEvent{{
-		at: at(0), model: "m", cost: fptr(0.30),
-		tokens:   core.PromptTokens{Input: 1000, Output: 500, CacheRead: 2000, CacheWrite5m: 100},
-		tierCost: &tokenCosts{input: fptr(0.10), output: fptr(0.15), cacheRead: fptr(0.04), cacheWrite: fptr(0.01)},
+	price := usagePricer(agent.Agent{Name: "pi"}, nil, subscriptions{}, nil)
+	addSession(&u, "pi", []agent.UsageEvent{{
+		At: at(0), Model: "m", Cost: fptr(0.30),
+		Tokens:   core.PromptTokens{Input: 1000, Output: 500, CacheRead: 2000, CacheWrite5m: 100},
+		TierCost: &agent.TokenCosts{Input: fptr(0.10), Output: fptr(0.15), CacheRead: fptr(0.04), CacheWrite: fptr(0.01)},
 	}}, price)
 	m := u.Harnesses["pi"].Models["m"]
 	for _, tc := range []struct {
@@ -693,13 +694,13 @@ func TestFormatTokensBoundary(t *testing.T) {
 // harnesses reads as one detail row with summed cost and tokens.
 func TestMergedModelsCollision(t *testing.T) {
 	var u core.WorktreeUsage
-	price := pairPricer(func(e usageEvent) core.Money {
+	price := pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		m.AddKnown(*e.cost)
+		m.AddKnown(*e.Cost)
 		return m
 	})
-	addSession(&u, "pi", []usageEvent{{at: at(0), model: "m", cost: fptr(1)}}, price)
-	addSession(&u, "claude", []usageEvent{{at: at(0), model: "m", cost: fptr(2)}}, price)
+	addSession(&u, "pi", []agent.UsageEvent{{At: at(0), Model: "m", Cost: fptr(1)}}, price)
+	addSession(&u, "claude", []agent.UsageEvent{{At: at(0), Model: "m", Cost: fptr(2)}}, price)
 	models := u.MergedModels()
 	if len(models) != 1 {
 		t.Fatalf("merged models = %d, want 1", len(models))
@@ -792,16 +793,16 @@ func FuzzMoneyFold(f *testing.F) {
 // never double-bill and the richest record always prices the turn.
 func TestDedupeRandomOrder(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
-	copies := map[string][]usageEvent{
+	copies := map[string][]agent.UsageEvent{
 		// Cost presence beats token size (see TestDedupeCostPresenceBeatsTokenSize).
-		"cost": {{at: at(1), model: "m", key: "cost", cost: fptr(2), tokens: core.PromptTokens{Input: 100}},
-			{at: at(2), model: "m", key: "cost", tokens: core.PromptTokens{Input: 5000}}},
-		"tokens": {{at: at(1), model: "m", key: "tokens", tokens: core.PromptTokens{Input: 100}},
-			{at: at(2), model: "m", key: "tokens", tokens: core.PromptTokens{Input: 900}}},
-		"web": {{at: at(1), model: "m", key: "web", tokens: core.PromptTokens{Input: 100}, webSearch: 1},
-			{at: at(2), model: "m", key: "web", tokens: core.PromptTokens{Input: 100}, webSearch: 4}},
-		"price": {{at: at(1), model: "m", key: "price", cost: fptr(1), tokens: core.PromptTokens{Input: 100}},
-			{at: at(2), model: "m", key: "price", cost: fptr(7), tokens: core.PromptTokens{Input: 100}}},
+		"cost": {{At: at(1), Model: "m", Key: "cost", Cost: fptr(2), Tokens: core.PromptTokens{Input: 100}},
+			{At: at(2), Model: "m", Key: "cost", Tokens: core.PromptTokens{Input: 5000}}},
+		"tokens": {{At: at(1), Model: "m", Key: "tokens", Tokens: core.PromptTokens{Input: 100}},
+			{At: at(2), Model: "m", Key: "tokens", Tokens: core.PromptTokens{Input: 900}}},
+		"web": {{At: at(1), Model: "m", Key: "web", Tokens: core.PromptTokens{Input: 100}, WebSearch: 1},
+			{At: at(2), Model: "m", Key: "web", Tokens: core.PromptTokens{Input: 100}, WebSearch: 4}},
+		"price": {{At: at(1), Model: "m", Key: "price", Cost: fptr(1), Tokens: core.PromptTokens{Input: 100}},
+			{At: at(2), Model: "m", Key: "price", Cost: fptr(7), Tokens: core.PromptTokens{Input: 100}}},
 	}
 	best := map[string]dedupeScore{}
 	for k, evs := range copies {
@@ -811,8 +812,8 @@ func TestDedupeRandomOrder(t *testing.T) {
 			}
 		}
 	}
-	base := [][]usageEvent{
-		{copies["cost"][0], copies["tokens"][0], {at: at(3), model: "m"}},
+	base := [][]agent.UsageEvent{
+		{copies["cost"][0], copies["tokens"][0], {At: at(3), Model: "m"}},
 		{copies["web"][0], copies["price"][0]},
 		{copies["cost"][1], copies["tokens"][1], copies["web"][1], copies["price"][1]},
 	}
@@ -830,12 +831,12 @@ func TestDedupeRandomOrder(t *testing.T) {
 				if !masks[si][ei] {
 					continue
 				}
-				if e.key == "" {
+				if e.Key == "" {
 					continue // keyless events always bill; not part of the invariant
 				}
-				billed[e.key]++
-				if s := scoreOf(e); s != best[e.key] {
-					t.Fatalf("trial %d: key %q billed %+v, want best %+v", trial, e.key, s, best[e.key])
+				billed[e.Key]++
+				if s := scoreOf(e); s != best[e.Key] {
+					t.Fatalf("trial %d: key %q billed %+v, want best %+v", trial, e.Key, s, best[e.Key])
 				}
 			}
 		}
@@ -851,14 +852,14 @@ func TestDedupeRandomOrder(t *testing.T) {
 // cost: unbilled events keep spans but add no tokens.
 func TestTokensAccrueOnlyForBilled(t *testing.T) {
 	var u core.WorktreeUsage
-	price := pairPricer(func(e usageEvent) core.Money {
+	price := pairPricer(func(e agent.UsageEvent) core.Money {
 		var m core.Money
-		m.AddKnown(*e.cost)
+		m.AddKnown(*e.Cost)
 		return m
 	})
-	events := []usageEvent{
-		{at: at(0), model: "m", cost: fptr(1), tokens: core.PromptTokens{Input: 100}},
-		{at: at(10), model: "m", cost: fptr(1), tokens: core.PromptTokens{Input: 100}},
+	events := []agent.UsageEvent{
+		{At: at(0), Model: "m", Cost: fptr(1), Tokens: core.PromptTokens{Input: 100}},
+		{At: at(10), Model: "m", Cost: fptr(1), Tokens: core.PromptTokens{Input: 100}},
 	}
 	addBilledSession(&u, "pi", events, nil, []bool{true, false}, price, nowFunc())
 	m := u.Harnesses["pi"].Models["m"]
@@ -874,7 +875,7 @@ func TestTokensAccrueOnlyForBilled(t *testing.T) {
 // total, never a tier, so tiers can sum below the model total.
 func TestWebSearchJoinsTotalNotTiers(t *testing.T) {
 	c := testRates(t)
-	p := c.priceWith(usageEvent{model: "m1", tier: "standard", webSearch: 2}, nil)
+	p := c.priceWith(agent.UsageEvent{Model: "m1", Tier: "standard", WebSearch: 2}, nil)
 	if !p.total.List.Known() || p.total.List.Amount == 0 {
 		t.Fatalf("web-search total must be known nonzero, got %+v", p.total.List)
 	}
@@ -890,9 +891,9 @@ func TestWebSearchJoinsTotalNotTiers(t *testing.T) {
 // copy of the same turn, so a reverse-diffed Pi price is never dropped for a
 // cost-less duplicate.
 func TestDedupeCostPresenceBeatsTokenSize(t *testing.T) {
-	a := usageEvent{at: at(1), model: "m", key: "k", cost: fptr(2), tokens: core.PromptTokens{Input: 100}}
-	b := usageEvent{at: at(2), model: "m", key: "k", tokens: core.PromptTokens{Input: 5000}}
-	masks := dedupeKeyedEvents([][]usageEvent{{a}, {b}}, nil)
+	a := agent.UsageEvent{At: at(1), Model: "m", Key: "k", Cost: fptr(2), Tokens: core.PromptTokens{Input: 100}}
+	b := agent.UsageEvent{At: at(2), Model: "m", Key: "k", Tokens: core.PromptTokens{Input: 5000}}
+	masks := dedupeKeyedEvents([][]agent.UsageEvent{{a}, {b}}, nil)
 	if !masks[0][0] || masks[1][0] {
 		t.Fatalf("masks = %v, want the cost-bearing copy billed only", masks)
 	}

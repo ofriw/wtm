@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
@@ -307,7 +308,7 @@ func TestDiscover(t *testing.T) {
 	// Inventory: main has config+db, linked-a has mcp, linked-b has none.
 	testutil.WriteFile(t, filepath.Join(repo, chunkhoundConfigFile), "{}", 0o644)
 	testutil.WriteFile(t, chunkhoundDBPath(repo), "db", 0o644)
-	testutil.WriteFile(t, filepath.Join(linkedA, projectMCPFile), "{}", 0o644)
+	testutil.WriteFile(t, filepath.Join(linkedA, agent.ProjectMCPFile), "{}", 0o644)
 	mkSession(t, repo, "main-s", now.Add(-3*time.Hour))
 	mkSession(t, linkedA, "a-s", now.Add(-time.Hour))
 	mkSession(t, linkedB, "b-s", now.Add(-2*time.Hour))
@@ -318,7 +319,7 @@ func TestDiscover(t *testing.T) {
 	}
 	setMtime(t, filepath.Join(repo, chunkhoundConfigFile), now.Add(-10*time.Hour))
 	setMtime(t, chunkhoundDBPath(repo), now.Add(-10*time.Hour))
-	setMtime(t, filepath.Join(linkedA, projectMCPFile), now.Add(-10*time.Hour))
+	setMtime(t, filepath.Join(linkedA, agent.ProjectMCPFile), now.Add(-10*time.Hour))
 
 	wts, _, err := discover(repo, nil, false, time.Now())
 	if err != nil {
@@ -398,7 +399,7 @@ func TestBuildWorktreeMCPFiles(t *testing.T) {
 		}
 	}
 	// Every MCP config lights mcp; it also lights the harness that reads it.
-	owners := map[string][]string{projectMCPFile: {"mcp"}, piNativeMCPFile: {"mcp", "pi"}}
+	owners := map[string][]string{agent.ProjectMCPFile: {"mcp"}, agent.PiNativeMCPFile: {"mcp", "pi"}}
 	for _, rel := range mcpConfigFiles() {
 		t.Run(rel, func(t *testing.T) {
 			want, ok := owners[rel]
@@ -635,7 +636,7 @@ func narrowProvenPairWorktree(t *testing.T, now time.Time, estimated bool) ([]co
 	var u core.WorktreeUsage
 	if estimated {
 		list = "~$41.20"
-		addSession(&u, "pi", []usageEvent{{at: now, model: "m"}}, func(usageEvent) pricedEvent {
+		addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "m"}}, func(agent.UsageEvent) pricedEvent {
 			var l, billed core.Money
 			l.AddEstimated(41.20, core.CauseCacheWrite)
 			billed.AddKnown(0)
@@ -884,13 +885,13 @@ func TestStatusDetailHeadersShareValueEdge(t *testing.T) {
 	now := at(0)
 	env := sandbox(t)
 	var u core.WorktreeUsage
-	addSession(&u, "pi", []usageEvent{{at: now, model: "pair"}}, func(usageEvent) pricedEvent {
+	addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "pair"}}, func(agent.UsageEvent) pricedEvent {
 		var list, billed core.Money
 		list.AddKnown(41.20)
 		billed.AddKnown(0)
 		return pricedEvent{total: core.CostPair{List: list, Billed: billed, Subscription: true}}
 	})
-	addSession(&u, "pi", []usageEvent{{at: now, model: "solo"}}, func(usageEvent) pricedEvent {
+	addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "solo"}}, func(agent.UsageEvent) pricedEvent {
 		var list, billed core.Money
 		list.AddKnown(12.34)
 		billed.AddKnown(12.34)

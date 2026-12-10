@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/testutil"
 )
 
@@ -150,7 +151,7 @@ func TestPiCorruptTierWithoutTotalStaysUnknown(t *testing.T) {
 		t.Errorf("tier warnings = %d, want 1:\n%s", n, stderr)
 	}
 	row := statusRows(t, stdout)[0]
-	model := statusModel(t, row, piAgent.name, "m")
+	model := statusModel(t, row, agent.PiAgent.Name, "m")
 	for level, cost := range map[string]any{"worktree": row["cost"], "model": model["cost"]} {
 		if cost != nil {
 			t.Errorf("%s cost = %v, want null: no stated total, no total", level, cost)
@@ -187,7 +188,7 @@ func TestForkedBadPriceDuplicateWarnsOnceValidSiblingWins(t *testing.T) {
 	if row["cost"] != 0.19 {
 		t.Errorf("worktree cost = %v, want 0.19 (the valid sibling must win unchanged)", row["cost"])
 	}
-	if model := statusModel(t, row, piAgent.name, "m"); model["cost"] != 0.19 {
+	if model := statusModel(t, row, agent.PiAgent.Name, "m"); model["cost"] != 0.19 {
 		t.Errorf("model cost = %v, want 0.19", model["cost"])
 	}
 }
@@ -264,7 +265,7 @@ func TestPiUnreadableFigureKeepsSiblings(t *testing.T) {
 			if row["cost"] != tc.cost {
 				t.Errorf("worktree cost = %v, want %v", row["cost"], tc.cost)
 			}
-			model := statusModel(t, row, piAgent.name, "m")
+			model := statusModel(t, row, agent.PiAgent.Name, "m")
 			if got := statusTier(t, model, "input")["tokens"]; got != tc.input {
 				t.Errorf("input tier tokens = %v, want %v", got, tc.input)
 			}

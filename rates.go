@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 )
@@ -385,13 +386,13 @@ const estimateCacheWriteLifetime = "a usage record omitted the cache-write lifet
 // substitution (usagePricer) replaces billed per tier. A corrupt web-search
 // count is named before the rate lookup, so an event no rate set can price
 // still discloses it.
-func (c catalog) priceWith(e usageEvent, warn warnSink) pricedEvent {
+func (c catalog) priceWith(e agent.UsageEvent, warn warnSink) pricedEvent {
 	searchCorrupt := rejectSearchCount(&e, warn)
-	r, ok := resolveModel(c, e.model)
+	r, ok := resolveModel(c, e.Model)
 	if !ok {
 		return unpriced()
 	}
-	rates := r.ratesFor(e.tier, e.tokens)
+	rates := r.ratesFor(e.Tier, e.Tokens)
 	if rates == nil {
 		return unpriced()
 	}
@@ -403,9 +404,9 @@ func (c catalog) priceWith(e usageEvent, warn warnSink) pricedEvent {
 // count joins the total only (it is priced per query, not per token). A rejected
 // search count leaves the total unknown even when the tokens priced fine. The
 // billed side mirrors the list here; usagePricer substitutes coverage per tier.
-func priceRates(r modelRate, rates tokenRates, e usageEvent, searchCorrupt bool, warn warnSink) pricedEvent {
-	p := pricedEvent{tiers: priceTiers(rates, e.tokens, e.model, warn)}
-	p.tiers.TaintCorrupt(e.tokens.Corrupt)
+func priceRates(r modelRate, rates tokenRates, e agent.UsageEvent, searchCorrupt bool, warn warnSink) pricedEvent {
+	p := pricedEvent{tiers: priceTiers(rates, e.Tokens, e.Model, warn)}
+	p.tiers.TaintCorrupt(e.Tokens.Corrupt)
 	p.total.List.AddKnown(0)           // resolved: a zero is a real zero
 	p.total.List.Add(p.tiers.Totals()) // a tainted tier taints the total
 	priceWebSearch(&p.total.List, r, e, warn)
@@ -413,7 +414,7 @@ func priceRates(r modelRate, rates tokenRates, e usageEvent, searchCorrupt bool,
 		p.total.List.AddUnknown()
 	}
 	if cause := invalidCost(p.total.List.Amount); cause != "" && p.total.List.Known() {
-		doWarnSink(warn, fmt.Errorf("model %s event price: %s; cost stays unknown", e.model, cause))
+		doWarnSink(warn, fmt.Errorf("model %s event price: %s; cost stays unknown", e.Model, cause))
 		p.total.List.AddUnknown()
 	}
 	p.total.Billed = p.total.List
@@ -450,13 +451,13 @@ func priceTiers(r tokenRates, t core.PromptTokens, model string, warn warnSink) 
 // a model or context that cannot resolve cannot skip the disclosure. The count
 // is zeroed for the price path, which would warn again on the same figure; the
 // result reports whether the total must read unknown.
-func rejectSearchCount(e *usageEvent, warn warnSink) bool {
-	cause := invalidCount(e.webSearch)
+func rejectSearchCount(e *agent.UsageEvent, warn warnSink) bool {
+	cause := invalidCount(e.WebSearch)
 	if cause == "" {
 		return false
 	}
-	doWarnSink(warn, countCauseError(e.model, "webSearch", cause))
-	e.webSearch = 0
+	doWarnSink(warn, countCauseError(e.Model, "webSearch", cause))
+	e.WebSearch = 0
 	return true
 }
 
@@ -466,8 +467,8 @@ func countCauseError(model, class, cause string) error {
 	return fmt.Errorf("model %s %s: %s; count stays unknown", model, class, cause)
 }
 
-func priceWebSearch(m *core.Money, r modelRate, e usageEvent, warn warnSink) {
-	priceClass(m, r.webSearch, e.webSearch, e.model, "webSearch", warn, 0)
+func priceWebSearch(m *core.Money, r modelRate, e agent.UsageEvent, warn warnSink) {
+	priceClass(m, r.webSearch, e.WebSearch, e.Model, "webSearch", warn, 0)
 }
 
 func addClass(m *core.Money, rate *float64, n int64, model, class string, warn warnSink) {

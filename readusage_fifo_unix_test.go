@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/fs"
 )
 
@@ -23,7 +24,7 @@ func TestReadUsageFIFODoesNotBlock(t *testing.T) {
 	done := make(chan struct{})
 	var err error
 	go func() {
-		_, err = readUsage(claudeAgent, fifo)
+		_, err = readUsage(agent.ClaudeAgent, fifo)
 		close(done)
 	}()
 	select {

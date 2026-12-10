@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
@@ -107,7 +108,7 @@ func TestSpecRowStaysSilent(t *testing.T) {
 // query the model entry cannot price taints the total instead of adding zero.
 func TestPriceWebSearchWithoutSearchRateIsUnknown(t *testing.T) {
 	c := catalog{"m": {standard: tokenRates{input: fptr(0.000001)}}}
-	p := c.priceWith(usageEvent{model: "m", tier: "standard", tokens: core.PromptTokens{Input: 1}, webSearch: 1}, nil)
+	p := c.priceWith(agent.UsageEvent{Model: "m", Tier: "standard", Tokens: core.PromptTokens{Input: 1}, WebSearch: 1}, nil)
 	if !pairBothUnpriced(p.total) {
 		t.Fatalf("price = %+v, want both sides unknown: the search rate is absent", p.total)
 	}
@@ -124,7 +125,7 @@ func TestPriceWebSearchWithoutSearchRateIsUnknown(t *testing.T) {
 // The context stays below 200k so the long-context rate does not apply.
 func TestPriceTokenClasses(t *testing.T) {
 	c := testRates(t)
-	e := usageEvent{model: "m1", tier: "standard", tokens: core.PromptTokens{
+	e := agent.UsageEvent{Model: "m1", Tier: "standard", Tokens: core.PromptTokens{
 		Input: 80_000, Output: 100_000, CacheRead: 10_000, CacheWrite5m: 10_000, CacheWrite1h: 10_000,
 	}}
 	assertCost(t, c.priceWith(e, nil), 0.08+0.2+0.001+0.0125+0.02, true)
@@ -132,7 +133,7 @@ func TestPriceTokenClasses(t *testing.T) {
 
 func TestPriceBatchTier(t *testing.T) {
 	c := testRates(t)
-	e := usageEvent{model: "m1", tier: "batch", tokens: core.PromptTokens{
+	e := agent.UsageEvent{Model: "m1", Tier: "batch", Tokens: core.PromptTokens{
 		Input: 80_000, Output: 100_000, CacheRead: 10_000, CacheWrite5m: 10_000,
 	}}
 	// The batch 1-hour class is absent in the fixture and unused here.
@@ -141,7 +142,7 @@ func TestPriceBatchTier(t *testing.T) {
 
 func TestPriceLongContext(t *testing.T) {
 	c := testRates(t)
-	e := usageEvent{model: "m1", tier: "standard", tokens: core.PromptTokens{Input: 250_000, Output: 1_000_000}}
+	e := agent.UsageEvent{Model: "m1", Tier: "standard", Tokens: core.PromptTokens{Input: 250_000, Output: 1_000_000}}
 	// Context exceeds 200k, so the above-200k rates apply.
 	assertCost(t, c.priceWith(e, nil), 0.5+4, true)
 }
@@ -150,9 +151,9 @@ func TestPriceLongContext(t *testing.T) {
 // uses standard rates; above it uses long-context rates.
 func TestPriceLongContextBoundary(t *testing.T) {
 	c := testRates(t)
-	atThreshold := usageEvent{model: "m1", tier: "standard", tokens: core.PromptTokens{Input: 200_000}}
+	atThreshold := agent.UsageEvent{Model: "m1", Tier: "standard", Tokens: core.PromptTokens{Input: 200_000}}
 	assertCost(t, c.priceWith(atThreshold, nil), 0.2, true)
-	above := usageEvent{model: "m1", tier: "standard", tokens: core.PromptTokens{Input: 200_001}}
+	above := agent.UsageEvent{Model: "m1", Tier: "standard", Tokens: core.PromptTokens{Input: 200_001}}
 	assertCost(t, c.priceWith(above, nil), 200_001*0.000002, true)
 }
 
@@ -160,25 +161,25 @@ func TestPriceLongContextBoundary(t *testing.T) {
 // 200k context bills at the above-200k 1-hour rate, not unknown.
 func TestPriceLongContextOneHourCacheWrite(t *testing.T) {
 	c := testRates(t)
-	e := usageEvent{model: "m1", tier: "standard", tokens: core.PromptTokens{Input: 250_000, CacheWrite1h: 10_000}}
+	e := agent.UsageEvent{Model: "m1", Tier: "standard", Tokens: core.PromptTokens{Input: 250_000, CacheWrite1h: 10_000}}
 	assertCost(t, c.priceWith(e, nil), 250_000*0.000002+10_000*0.000003, true)
 }
 
 func TestPriceWebSearch(t *testing.T) {
 	c := testRates(t)
-	assertCost(t, c.priceWith(usageEvent{model: "m1", tier: "standard", webSearch: 3}, nil), 0.03, true)
+	assertCost(t, c.priceWith(agent.UsageEvent{Model: "m1", Tier: "standard", WebSearch: 3}, nil), 0.03, true)
 }
 
 // TestPriceUnknown pins every unpriced path: missing model, unknown tier, and a
 // cache-write lifetime that has no 5-minute rate to estimate from.
 func TestPriceUnknown(t *testing.T) {
 	c := testRates(t)
-	cases := map[string]usageEvent{
-		"missing model":               {model: "nope", tier: "standard", tokens: core.PromptTokens{Input: 1}},
-		"unknown tier":                {model: "m1", tier: "priority", tokens: core.PromptTokens{Input: 1}},
-		"cache write with no 5m rate": {model: "claude-opus-4-6", tier: "standard", tokens: core.PromptTokens{UnclassifiedCacheWrite: 100}},
-		"non-batch rate for batches":  {model: "m1", tier: "batch", tokens: core.PromptTokens{CacheWrite1h: 1}},
-		"batch with long context":     {model: "m1", tier: "batch", tokens: core.PromptTokens{Input: 250_000}},
+	cases := map[string]agent.UsageEvent{
+		"missing model":               {Model: "nope", Tier: "standard", Tokens: core.PromptTokens{Input: 1}},
+		"unknown tier":                {Model: "m1", Tier: "priority", Tokens: core.PromptTokens{Input: 1}},
+		"cache write with no 5m rate": {Model: "claude-opus-4-6", Tier: "standard", Tokens: core.PromptTokens{UnclassifiedCacheWrite: 100}},
+		"non-batch rate for batches":  {Model: "m1", Tier: "batch", Tokens: core.PromptTokens{CacheWrite1h: 1}},
+		"batch with long context":     {Model: "m1", Tier: "batch", Tokens: core.PromptTokens{Input: 250_000}},
 	}
 	for name, e := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -194,7 +195,7 @@ func TestPriceUnknown(t *testing.T) {
 // estimated, because a 1-hour write would cost more.
 func TestPriceUnclassifiedCacheWriteIsEstimated(t *testing.T) {
 	c := testRates(t)
-	m := c.priceWith(usageEvent{model: "m1", tier: "standard", tokens: core.PromptTokens{UnclassifiedCacheWrite: 100}}, nil)
+	m := c.priceWith(agent.UsageEvent{Model: "m1", Tier: "standard", Tokens: core.PromptTokens{UnclassifiedCacheWrite: 100}}, nil)
 	assertCost(t, m, 100*0.00000125, true)
 	if !moneyIsEstimated(m.total.List) {
 		t.Fatalf("price = %+v, want estimated", m)
@@ -220,10 +221,10 @@ func TestParseCatalogMissingVsZero(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertCost(t, c.priceWith(usageEvent{model: "z", tier: "standard", tokens: core.PromptTokens{Input: 500}}, nil), 0, true)
+	assertCost(t, c.priceWith(agent.UsageEvent{Model: "z", Tier: "standard", Tokens: core.PromptTokens{Input: 500}}, nil), 0, true)
 	// An absent output rate with nonzero output tokens is unknown.
 	c2, _ := parseCatalog(strings.NewReader(`{"z": {"input_cost_per_token": 0.001}}`), nil)
-	if p := c2.priceWith(usageEvent{model: "z", tier: "standard", tokens: core.PromptTokens{Output: 5}}, nil); p.total.List.Known() {
+	if p := c2.priceWith(agent.UsageEvent{Model: "z", Tier: "standard", Tokens: core.PromptTokens{Output: 5}}, nil); p.total.List.Known() {
 		t.Fatalf("absent rate must be unknown, got %+v", p)
 	}
 }
@@ -239,7 +240,7 @@ func TestCatalogNegativeZeroAmountRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := c.priceWith(usageEvent{model: "z", tier: "standard", tokens: core.PromptTokens{Input: 500}}, nil)
+	p := c.priceWith(agent.UsageEvent{Model: "z", Tier: "standard", Tokens: core.PromptTokens{Input: 500}}, nil)
 	if p.total.List.Known() {
 		t.Fatalf("negative-zero input rate must read unknown, got %+v", p.total.List)
 	}
@@ -257,7 +258,7 @@ func TestCatalogNegativeZeroAmountRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertCost(t, c2.priceWith(usageEvent{model: "z", tier: "standard", tokens: core.PromptTokens{Input: 500}}, nil), 0, true)
+	assertCost(t, c2.priceWith(agent.UsageEvent{Model: "z", Tier: "standard", Tokens: core.PromptTokens{Input: 500}}, nil), 0, true)
 }
 
 func TestLoadCatalogEnvOverride(t *testing.T) {
@@ -655,11 +656,11 @@ func TestFixtureRatesParity(t *testing.T) {
 		t.Fatal("claude-sonnet-4-6 must resolve from the fixture")
 	}
 	// 100k input at 3e-6 plus 10k output at 1.5e-5.
-	claude := usageEvent{model: "claude-sonnet-4-6", tier: "standard",
-		tokens: core.PromptTokens{Input: 100_000, Output: 10_000}}
+	claude := agent.UsageEvent{Model: "claude-sonnet-4-6", Tier: "standard",
+		Tokens: core.PromptTokens{Input: 100_000, Output: 10_000}}
 	assertCost(t, c.priceWith(claude, nil), 0.45, true)
-	pi := usageEvent{at: at(0), model: "m", cost: fptr(1.5)}
-	p := usagePricer(agent{name: "pi"}, c, subscriptions{}, nil)(pi)
+	pi := agent.UsageEvent{At: at(0), Model: "m", Cost: fptr(1.5)}
+	p := usagePricer(agent.Agent{Name: "pi"}, c, subscriptions{}, nil)(pi)
 	if !p.total.List.Known() || !p.total.Billed.Known() {
 		t.Fatalf("pi self-priced event must stay known: %+v", p.total)
 	}
@@ -672,7 +673,7 @@ func TestPriceLongContextPartialAboveFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := usageEvent{model: "mx", tier: "standard", tokens: core.PromptTokens{Input: 250_000, CacheWrite1h: 10_000}}
+	e := agent.UsageEvent{Model: "mx", Tier: "standard", Tokens: core.PromptTokens{Input: 250_000, CacheWrite1h: 10_000}}
 	assertCost(t, c.priceWith(e, nil), 250_000*0.000001+10_000*0.000003, true)
 }
 
@@ -685,11 +686,11 @@ func TestRejectedAboveRateStaysUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad := usageEvent{model: "mx", tokens: core.PromptTokens{Input: 250_000, CacheWrite1h: 10_000}}
+	bad := agent.UsageEvent{Model: "mx", Tokens: core.PromptTokens{Input: 250_000, CacheWrite1h: 10_000}}
 	assertCost(t, c.priceWith(bad, nil), 0, false)
-	long := usageEvent{model: "mx", tokens: core.PromptTokens{Input: 250_000, Output: 1_000}}
+	long := agent.UsageEvent{Model: "mx", Tokens: core.PromptTokens{Input: 250_000, Output: 1_000}}
 	assertCost(t, c.priceWith(long, nil), 250_000*0.000001+1_000*0.000002, true)
-	assertCost(t, c.priceWith(usageEvent{model: "mx", tokens: core.PromptTokens{Input: 1_000}}, nil), 0.001, true)
+	assertCost(t, c.priceWith(agent.UsageEvent{Model: "mx", Tokens: core.PromptTokens{Input: 1_000}}, nil), 0.001, true)
 	if len(warns) != 1 || !strings.Contains(warns[0], "mx.above_200k.cacheWrite1h") {
 		t.Errorf("warnings = %q, want one above-200k cause", warns)
 	}
@@ -700,7 +701,7 @@ func assertFetchedCatalog(t *testing.T, c catalog, err error) {
 	if err != nil {
 		t.Fatalf("loadCatalogFrom: %v", err)
 	}
-	assertCost(t, c.priceWith(usageEvent{model: "m1", tier: "standard", tokens: core.PromptTokens{Input: 1000}}, nil), 0.001, true)
+	assertCost(t, c.priceWith(agent.UsageEvent{Model: "m1", Tier: "standard", Tokens: core.PromptTokens{Input: 1000}}, nil), 0.001, true)
 }
 
 func assertCatalogBytes(t *testing.T, r io.Reader, want string) {
@@ -1126,7 +1127,7 @@ func assertOneServedCatalog(t *testing.T, result catalogLoadResult, payloads []s
 	}
 	for i := range payloads {
 		model := fmt.Sprintf("m%d", i)
-		priced := result.catalog.priceWith(usageEvent{model: model, tier: "standard", tokens: core.PromptTokens{Input: 1000, Output: 1000}}, nil)
+		priced := result.catalog.priceWith(agent.UsageEvent{Model: model, Tier: "standard", Tokens: core.PromptTokens{Input: 1000, Output: 1000}}, nil)
 		if priced.total.List.Known() {
 			assertCost(t, priced, float64(i+1)*0.011, true)
 			return
@@ -1201,7 +1202,7 @@ func TestCatalogInvalidRateWarns(t *testing.T) {
 			} else {
 				c = warnNoRenderer(t, ratesURL, want...)
 			}
-			assertCost(t, c.priceWith(usageEvent{model: "claude-sonnet-4-6", tokens: core.PromptTokens{Input: 10}}, nil), 0, false)
+			assertCost(t, c.priceWith(agent.UsageEvent{Model: "claude-sonnet-4-6", Tokens: core.PromptTokens{Input: 10}}, nil), 0, false)
 		})
 	}
 }
@@ -1230,12 +1231,12 @@ func warnNoRenderer(t *testing.T, url string, want ...string) catalog {
 func TestCorruptTokenCountsPriceUnknown(t *testing.T) {
 	rate, search := 0.000001, 0.01
 	c := catalog{"m": {standard: tokenRates{input: &rate}, webSearch: &search}}
-	for name, e := range map[string]usageEvent{
-		"negative count":    {model: "m", tokens: core.PromptTokens{Input: -5}},
-		"absurd count":      {model: "m", tokens: core.PromptTokens{Input: int64(maxTokenCount) + 1}},
-		"absurd estimate":   {model: "m", tokens: core.PromptTokens{UnclassifiedCacheWrite: int64(maxTokenCount) + 1}},
-		"negative requests": {model: "m", webSearch: -3},
-		"absurd requests":   {model: "m", webSearch: int64(maxTokenCount) + 1},
+	for name, e := range map[string]agent.UsageEvent{
+		"negative count":    {Model: "m", Tokens: core.PromptTokens{Input: -5}},
+		"absurd count":      {Model: "m", Tokens: core.PromptTokens{Input: int64(maxTokenCount) + 1}},
+		"absurd estimate":   {Model: "m", Tokens: core.PromptTokens{UnclassifiedCacheWrite: int64(maxTokenCount) + 1}},
+		"negative requests": {Model: "m", WebSearch: -3},
+		"absurd requests":   {Model: "m", WebSearch: int64(maxTokenCount) + 1},
 	} {
 		if p := c.priceWith(e, nil); p.total.List.Known() {
 			t.Errorf("%s = %+v, want unknown", name, p.total.List)
@@ -1249,10 +1250,10 @@ func TestCorruptTokenCountsPriceUnknown(t *testing.T) {
 func TestDerivedPriceCeiling(t *testing.T) {
 	over, edge, full := 0.000003, 0.000001, int64(maxTokenCount)
 	c := catalog{"m": {standard: tokenRates{input: &over, cacheWrite5m: &over}, webSearch: &over}}
-	for _, e := range []usageEvent{
-		{model: "m", tokens: core.PromptTokens{Input: full}},
-		{model: "m", tokens: core.PromptTokens{UnclassifiedCacheWrite: full}},
-		{model: "m", webSearch: full},
+	for _, e := range []agent.UsageEvent{
+		{Model: "m", Tokens: core.PromptTokens{Input: full}},
+		{Model: "m", Tokens: core.PromptTokens{UnclassifiedCacheWrite: full}},
+		{Model: "m", WebSearch: full},
 	} {
 		var warns []string
 		assertCost(t, c.priceWith(e, func(err error) { warns = append(warns, err.Error()) }), 0, false)
@@ -1263,14 +1264,14 @@ func TestDerivedPriceCeiling(t *testing.T) {
 	// Independent valid tiers can exceed the event ceiling when summed.
 	both := catalog{"m": {standard: tokenRates{input: &over, output: &over}}}
 	var warns []string
-	p := both.priceWith(usageEvent{model: "m", tokens: core.PromptTokens{Input: 300_000_000_000, Output: 300_000_000_000}}, func(err error) { warns = append(warns, err.Error()) })
+	p := both.priceWith(agent.UsageEvent{Model: "m", Tokens: core.PromptTokens{Input: 300_000_000_000, Output: 300_000_000_000}}, func(err error) { warns = append(warns, err.Error()) })
 	assertCost(t, p, 0, false)
 	if !p.tiers[core.TierInput].List.Known() || !p.tiers[core.TierOutput].List.Known() || len(warns) != 1 {
 		t.Errorf("event=%+v warnings=%q; want valid tiers and one total warning", p, warns)
 	}
 	// 1e-6 USD/token × 1e12 tokens is exactly maxSessionCost: still exact money.
 	edgeCat := catalog{"m": {standard: tokenRates{input: &edge}}}
-	assertCost(t, edgeCat.priceWith(usageEvent{model: "m", tokens: core.PromptTokens{Input: full}}, nil), maxSessionCost, true)
+	assertCost(t, edgeCat.priceWith(agent.UsageEvent{Model: "m", Tokens: core.PromptTokens{Input: full}}, nil), maxSessionCost, true)
 }
 
 // TestColdStartDoesNotWarnAboutMissingCache pins that a first run is a normal
@@ -1575,7 +1576,7 @@ func TestRatesRefreshStatFailureKeepsCachePath(t *testing.T) {
 // context: valid sibling tokens stay priced and the corrupt tier stays unknown.
 func TestCorruptPromptKeepsStandardOnlyPrice(t *testing.T) {
 	c := catalog{"m": {standard: tokenRates{input: fptr(0.000001), output: fptr(0.000002)}}}
-	p := c.priceWith(usageEvent{model: "m", tokens: core.PromptTokens{
+	p := c.priceWith(agent.UsageEvent{Model: "m", Tokens: core.PromptTokens{
 		Input: 10, Output: 5, Corrupt: core.TierMask(0).With(core.TierInput),
 	}}, nil)
 	assertCost(t, p, 0, false)
@@ -1596,7 +1597,7 @@ func TestBareIDCorruptRowStaysUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := c.priceWith(usageEvent{model: "gpt-6-20250101", tokens: core.PromptTokens{Input: 100}}, nil)
+	p := c.priceWith(agent.UsageEvent{Model: "gpt-6-20250101", Tokens: core.PromptTokens{Input: 100}}, nil)
 	assertCost(t, p, 0, false) // unknown, never 0.10 from the alias
 	if p.tiers[core.TierInput].List.Known() {
 		t.Errorf("input tier = %+v, want unknown: the alias must not substitute", p.tiers[core.TierInput].List)
@@ -1618,14 +1619,14 @@ func TestMalformedAboveRateStaysUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertCost(t, c.priceWith(usageEvent{model: "m", tokens: core.PromptTokens{Input: 300_000}}, nil), 0, false)
+	assertCost(t, c.priceWith(agent.UsageEvent{Model: "m", Tokens: core.PromptTokens{Input: 300_000}}, nil), 0, false)
 	if len(warns) != 1 || !strings.Contains(warns[0], "above_200k") || !strings.Contains(warns[0], "not a number") {
 		t.Errorf("warnings = %q, want one naming the broken above-200k figure", warns)
 	}
 	valid, _ := parseCatalog(strings.NewReader(`{"m":{"input_cost_per_token":0.000001,"input_cost_per_token_above_200k_tokens":0.000002}}`), nil)
-	assertCost(t, valid.priceWith(usageEvent{model: "m", tokens: core.PromptTokens{Input: 300_000}}, nil), 0.6, true)
+	assertCost(t, valid.priceWith(agent.UsageEvent{Model: "m", Tokens: core.PromptTokens{Input: 300_000}}, nil), 0.6, true)
 	unlisted, _ := parseCatalog(strings.NewReader(`{"m":{"input_cost_per_token":0.000001}}`), nil)
-	assertCost(t, unlisted.priceWith(usageEvent{model: "m", tokens: core.PromptTokens{Input: 300_000}}, nil), 0.3, true)
+	assertCost(t, unlisted.priceWith(agent.UsageEvent{Model: "m", Tokens: core.PromptTokens{Input: 300_000}}, nil), 0.3, true)
 }
 
 // TestSearchRateBrokenPreferredStaysUnknown pins the search-rate precedence: the
@@ -1639,7 +1640,7 @@ func TestSearchRateBrokenPreferredStaysUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertCost(t, c.priceWith(usageEvent{model: "m", tokens: core.PromptTokens{Input: 10}, webSearch: 4}, nil), 0, false)
+	assertCost(t, c.priceWith(agent.UsageEvent{Model: "m", Tokens: core.PromptTokens{Input: 10}, WebSearch: 4}, nil), 0, false)
 	if len(warns) != 1 || !strings.Contains(warns[0], "search_context_size_medium") {
 		t.Errorf("warnings = %q, want one naming the broken medium", warns)
 	}
@@ -1649,7 +1650,7 @@ func TestSearchRateBrokenPreferredStaysUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertCost(t, valid.priceWith(usageEvent{model: "m", tokens: core.PromptTokens{Input: 10}, webSearch: 4}, nil), 0.08001, true)
+	assertCost(t, valid.priceWith(agent.UsageEvent{Model: "m", Tokens: core.PromptTokens{Input: 10}, WebSearch: 4}, nil), 0.08001, true)
 	if len(warns2) != 1 || !strings.Contains(warns2[0], "search_context_size_low") {
 		t.Errorf("warnings = %q, want one naming the broken low", warns2)
 	}

@@ -7,10 +7,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/testutil"
 )
 
-func purgeSafetyFixture(t *testing.T, a agent) (string, string, sessionIndex) {
+func purgeSafetyFixture(t *testing.T, a agent.Agent) (string, string, sessionIndex) {
 	t.Helper()
 	owner := t.TempDir()
 	p := safetySession(t, a, "owned", fmt.Sprintf("{\"cwd\":%q}\n", owner), time.Now())
@@ -34,7 +35,7 @@ func requirePurgeRefused(t *testing.T, owner string, idx sessionIndex, keep stri
 }
 
 func TestPurgeRevalidatesCurrentOwner(t *testing.T) {
-	forSessionAgents(t, func(t *testing.T, a agent) {
+	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
 		for _, replacement := range []string{fmt.Sprintf("{\"cwd\":%q}\n", t.TempDir()), "{}\n", "{broken}\n", "{\"cwd\":\"relative\"}\n"} {
 			owner, p, idx := purgeSafetyFixture(t, a)
 			testutil.WriteFile(t, p, replacement, 0o600)
@@ -44,7 +45,7 @@ func TestPurgeRevalidatesCurrentOwner(t *testing.T) {
 }
 
 func TestPurgeRejectsReplacedFileLink(t *testing.T) {
-	forSessionAgents(t, func(t *testing.T, a agent) {
+	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
 		owner, p, idx := purgeSafetyFixture(t, a)
 		if err := os.Remove(p); err != nil {
 			t.Fatal(err)
@@ -57,10 +58,10 @@ func TestPurgeRejectsReplacedFileLink(t *testing.T) {
 }
 
 func TestPurgeUsesHarnessOwnerParser(t *testing.T) {
-	forSessionAgents(t, func(t *testing.T, a agent) {
+	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
 		owner, p, idx := purgeSafetyFixture(t, a)
 		testutil.WriteFile(t, p, cwdAfterRecords(owner, 1), 0o600)
-		if a.name == piAgent.name {
+		if a.Name == agent.PiAgent.Name {
 			requirePurgeRefused(t, owner, idx, p)
 		} else {
 			assertOwnedSessionPurged(t, owner, idx, p)
@@ -86,7 +87,7 @@ func redirectSessionBoundary(t *testing.T, owner, p, boundary string) string {
 }
 
 func TestPurgeRejectsRedirectedAncestors(t *testing.T) {
-	forSessionAgents(t, func(t *testing.T, a agent) {
+	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
 		for depth := 0; depth < 4; depth++ {
 			t.Run(fmt.Sprint(depth), func(t *testing.T) {
 				sandbox(t)
@@ -105,8 +106,8 @@ func TestPurgeRejectsRedirectedAncestors(t *testing.T) {
 }
 
 func TestPurgeSupportsIndexedRootSymlink(t *testing.T) {
-	forSessionAgents(t, func(t *testing.T, a agent) {
-		root := filepath.Join(a.configDir(), a.sessionSubdir)
+	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
+		root := filepath.Join(a.ConfigDir(), a.SessionSubdir)
 		if err := os.RemoveAll(root); err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +126,7 @@ func requireRootPolicy(t *testing.T, root string) {
 		t.Fatalf("strict scan accepted unreadable root: %v", err)
 	}
 	warning := captureStderr(t, func() {
-		if _, err := indexSessions(agents(), sessionErrPolicy{}); err != nil {
+		if _, err := indexSessions(agent.Agents(), sessionErrPolicy{}); err != nil {
 			t.Fatalf("display scan failed: %v", err)
 		}
 	})
@@ -135,8 +136,8 @@ func requireRootPolicy(t *testing.T, root string) {
 }
 
 func TestSessionRootFailurePolicy(t *testing.T) {
-	forSessionAgents(t, func(t *testing.T, a agent) {
-		root := filepath.Join(a.configDir(), a.sessionSubdir)
+	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
+		root := filepath.Join(a.ConfigDir(), a.SessionSubdir)
 		if err := os.RemoveAll(root); err != nil {
 			t.Fatal(err)
 		}
@@ -146,7 +147,7 @@ func TestSessionRootFailurePolicy(t *testing.T) {
 }
 
 func TestSessionUnreadableRootPolicy(t *testing.T) {
-	forSessionAgents(t, func(t *testing.T, a agent) {
+	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
 		_, p, _ := purgeSafetyFixture(t, a)
 		root := filepath.Dir(filepath.Dir(p))
 		if err := os.Chmod(root, 0); err != nil {

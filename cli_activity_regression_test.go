@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/testutil"
 )
@@ -499,7 +500,7 @@ func TestPiStatusLargeTranscriptTotals(t *testing.T) {
 	if got := row["activeSeconds"]; got != float64(turns) {
 		t.Fatalf("activeSeconds = %v, want %d", got, turns)
 	}
-	if got := statusModel(t, row, piAgent.name, "m")["activeSeconds"]; got != float64(turns) {
+	if got := statusModel(t, row, agent.PiAgent.Name, "m")["activeSeconds"]; got != float64(turns) {
 		t.Fatalf("model activeSeconds = %v, want %d", got, turns)
 	}
 }
@@ -524,7 +525,7 @@ func BenchmarkLargeTranscriptFold(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		var u core.WorktreeUsage
-		addBilledSession(&u, "pi", parsed.events, parsed.activity, nil, func(usageEvent) pricedEvent { return unpriced() }, now)
+		addBilledSession(&u, "pi", parsed.Events, parsed.Activity, nil, func(agent.UsageEvent) pricedEvent { return unpriced() }, now)
 		if u.Active() != time.Duration(turns)*time.Second {
 			b.Fatalf("active = %v", u.Active())
 		}

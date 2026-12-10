@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
@@ -137,7 +138,7 @@ func TestStrictActivityRejectsMissingSessionCWD(t *testing.T) {
 
 func TestStrictActivityRejectsInvalidSessionsDirectory(t *testing.T) {
 	repo, store := strictActivityFixture(t)
-	base := filepath.Join(piAgent.configDir(), "sessions")
+	base := filepath.Join(agent.PiAgent.ConfigDir(), "sessions")
 	if err := os.Remove(base); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +190,7 @@ func TestStrictActivityRejectsSessionStatFailure(t *testing.T) {
 
 func TestStrictActivityAllowsAbsentSessionsDirectory(t *testing.T) {
 	repo, _ := strictActivityFixture(t)
-	if err := os.Remove(filepath.Join(piAgent.configDir(), "sessions")); err != nil {
+	if err := os.Remove(filepath.Join(agent.PiAgent.ConfigDir(), "sessions")); err != nil {
 		t.Fatal(err)
 	}
 	idx, unverified, err := indexSessionsStrict(nil)

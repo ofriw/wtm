@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
@@ -25,7 +26,7 @@ func discoveryEvidenceFixture(t *testing.T) (string, core.Worktree, string) {
 	return repo, temp, permanent
 }
 
-func discoveryUnknownSession(t *testing.T, a agent, kind string, age time.Time) string {
+func discoveryUnknownSession(t *testing.T, a agent.Agent, kind string, age time.Time) string {
 	t.Helper()
 	if kind == "unknown-age" {
 		return unknownAgeSession(t, a, kind, age)
@@ -39,7 +40,7 @@ func discoveryUnknownSession(t *testing.T, a agent, kind string, age time.Time) 
 
 // unknownAgeSession replaces an existing session file with a dangling symlink,
 // so the file has no readable age.
-func unknownAgeSession(t *testing.T, a agent, name string, age time.Time) string {
+func unknownAgeSession(t *testing.T, a agent.Agent, name string, age time.Time) string {
 	t.Helper()
 	p := safetySession(t, a, name, "{broken}\n", age)
 	if err := os.Remove(p); err != nil {
@@ -108,9 +109,9 @@ func stageFreshPermanentActivity(t *testing.T, path string) time.Time {
 }
 
 func TestIdleGCDiscoveryOlderFileEvidenceReachesFreshTempCheck(t *testing.T) {
-	for _, a := range agents() {
+	for _, a := range agent.Agents() {
 		for _, kind := range []string{"unknown", "unreadable"} {
-			t.Run(a.name+"/"+kind, func(t *testing.T) {
+			t.Run(a.Name+"/"+kind, func(t *testing.T) {
 				repo, temp, permanent := discoveryEvidenceFixture(t)
 				recent := stageFreshPermanentActivity(t, permanent)
 				p := discoveryUnknownSession(t, a, kind, tempTestTime.Add(-time.Hour))
@@ -133,9 +134,9 @@ func TestIdleGCDiscoveryOlderFileEvidenceReachesFreshTempCheck(t *testing.T) {
 }
 
 func TestIdleGCDiscoveryNewOrUnknownAgeEvidenceBlocksFreshTempCheck(t *testing.T) {
-	for _, a := range agents() {
+	for _, a := range agent.Agents() {
 		for _, kind := range []string{"unknown", "unknown-age"} {
-			t.Run(a.name+"/"+kind, func(t *testing.T) {
+			t.Run(a.Name+"/"+kind, func(t *testing.T) {
 				repo, temp, permanent := discoveryEvidenceFixture(t)
 				p := discoveryUnknownSession(t, a, kind, time.Now())
 				ws, warning := idleGCEvidenceWorkspace(t, repo)
@@ -152,8 +153,8 @@ func TestIdleGCDiscoveryNewOrUnknownAgeEvidenceBlocksFreshTempCheck(t *testing.T
 }
 
 func TestExplicitGCPathFailsClosedOnUnreadableSession(t *testing.T) {
-	for _, a := range agents() {
-		t.Run(a.name, func(t *testing.T) {
+	for _, a := range agent.Agents() {
+		t.Run(a.Name, func(t *testing.T) {
 			repo, temp, permanent := discoveryEvidenceFixture(t)
 			p := discoveryUnknownSession(t, a, "unreadable", tempTestTime.Add(-time.Hour))
 			_, warning, rc := runWTM(t, repo, nil, "gc", "--path", temp.Path, "--yes", "--keep-remote")
@@ -170,9 +171,9 @@ func TestExplicitGCPathFailsClosedOnUnreadableSession(t *testing.T) {
 	}
 }
 
-func discoveryStructuralFailure(t *testing.T, a agent, kind string) string {
+func discoveryStructuralFailure(t *testing.T, a agent.Agent, kind string) string {
 	t.Helper()
-	root := filepath.Join(a.configDir(), a.sessionSubdir)
+	root := filepath.Join(a.ConfigDir(), a.SessionSubdir)
 	if kind == "root-file" {
 		if err := os.RemoveAll(root); err != nil {
 			t.Fatal(err)
@@ -201,8 +202,8 @@ func makeUnreadableDirectory(t *testing.T, dir string) {
 }
 
 func TestDisplayDiscoveryKeepsLenientSessionWarning(t *testing.T) {
-	for _, a := range agents() {
-		t.Run(a.name, func(t *testing.T) {
+	for _, a := range agent.Agents() {
+		t.Run(a.Name, func(t *testing.T) {
 			repo, _, permanent := discoveryEvidenceFixture(t)
 			p := discoveryUnknownSession(t, a, "unknown", tempTestTime)
 			var w core.Worktree
@@ -215,9 +216,9 @@ func TestDisplayDiscoveryKeepsLenientSessionWarning(t *testing.T) {
 }
 
 func TestIdleGCDiscoveryStructuralSessionErrorsRemainFatal(t *testing.T) {
-	for _, a := range agents() {
+	for _, a := range agent.Agents() {
 		for _, kind := range []string{"root-file", "root-unreadable", "child-unreadable"} {
-			t.Run(a.name+"/"+kind, func(t *testing.T) {
+			t.Run(a.Name+"/"+kind, func(t *testing.T) {
 				repo, temp, permanent := discoveryEvidenceFixture(t)
 				bad := discoveryStructuralFailure(t, a, kind)
 				_, err := loadGCWorkspace(&globals{root: repo}, nil)
@@ -240,7 +241,7 @@ func TestIdleGCDiscoveryScopedPermanentProtection(t *testing.T) {
 	fresh := fs.Canonical(filepath.Join(filepath.Dir(repo), "fresh"))
 	testutil.GitWorktreeAdd(t, repo, fresh, "fresh", "HEAD")
 	backdateGitActivity(t, fresh, tempNow.Add(-time.Minute))
-	discoveryUnknownSession(t, claudeAgent, "unknown", tempTestTime.Add(30*time.Minute))
+	discoveryUnknownSession(t, agent.ClaudeAgent, "unknown", tempTestTime.Add(30*time.Minute))
 	ws, _ := idleGCEvidenceWorkspace(t, repo)
 	var stale, active core.Worktree
 	for _, w := range ws.wts {
@@ -270,7 +271,7 @@ func TestIdleGCDiscoveryScopedPermanentProtection(t *testing.T) {
 	}
 	// An unknown-age session preserves the original fail-closed behavior:
 	// all permanent worktrees stay active.
-	unknownAgeSession(t, claudeAgent, "unknown", tempTestTime.Add(30*time.Minute))
+	unknownAgeSession(t, agent.ClaudeAgent, "unknown", tempTestTime.Add(30*time.Minute))
 	ws, _ = idleGCEvidenceWorkspace(t, repo)
 	for _, w := range ws.wts {
 		if !w.Temp && !w.LastUsed.After(now.Add(-time.Minute)) {
@@ -325,7 +326,7 @@ func TestIdleGCDiscoveryGuardProtectsOnExactSessionAge(t *testing.T) {
 	commitIdleBaseline(t, later)
 	backdateGitActivity(t, later, tempTestTime.Add(45*time.Minute))
 	// The session age equals edge's activity exactly: protect-on-== must bump.
-	discoveryUnknownSession(t, claudeAgent, "unknown", tempTestTime.Add(30*time.Minute))
+	discoveryUnknownSession(t, agent.ClaudeAgent, "unknown", tempTestTime.Add(30*time.Minute))
 	ws, _ := idleGCEvidenceWorkspace(t, repo)
 	requireProtectedNow(t, mustFindWorktree(t, ws, edge))
 	// WHY: protect-on-equality is the intentional fail-closed asymmetry —
@@ -349,8 +350,8 @@ func TestIdleGCDiscoveryNewestSessionDecidesProtection(t *testing.T) {
 	backdateGitActivity(t, recent, tempNow.Add(-time.Minute))
 	// WHY: safetySession names must differ — discoveryUnknownSession reuses
 	// one file path per kind, so two calls with "unknown" would overwrite.
-	safetySession(t, claudeAgent, "old", "{broken}\n", tempTestTime.Add(-time.Hour))
-	safetySession(t, claudeAgent, "new", "{broken}\n", tempTestTime.Add(30*time.Minute))
+	safetySession(t, agent.ClaudeAgent, "old", "{broken}\n", tempTestTime.Add(-time.Hour))
+	safetySession(t, agent.ClaudeAgent, "new", "{broken}\n", tempTestTime.Add(30*time.Minute))
 	ws, _ := idleGCEvidenceWorkspace(t, repo)
 	// WHY: mid sits between the two sessions — max() protects it (bump to
 	// now); a min() regression would leave it backdated and unguarded.

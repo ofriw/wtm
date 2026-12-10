@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/testutil"
 )
 
@@ -23,7 +24,7 @@ func requireSessionTime(t *testing.T, owner string, idx sessionIndex, want time.
 }
 
 func TestSharedSessionSafetyLastUsedContract(t *testing.T) {
-	forSessionAgents(t, func(t *testing.T, a agent) {
+	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
 		owner := t.TempDir()
 		requireSessionTime(t, owner, sessionIndex{}, time.Time{})
 		newest := time.Unix(2_000_000, 0)
@@ -39,7 +40,7 @@ func TestSharedSessionSafetyLastUsedContract(t *testing.T) {
 }
 
 func TestSharedSessionSafetyReplacedIndexedFile(t *testing.T) {
-	forSessionAgents(t, func(t *testing.T, a agent) {
+	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
 		owner := t.TempDir()
 		p := safetySession(t, a, "owned", fmt.Sprintf("{\"cwd\":%q}\n", owner), time.Now())
 		idx := mustIndexSessions(t)
@@ -56,8 +57,8 @@ func TestSharedSessionSafetyReplacedIndexedFile(t *testing.T) {
 }
 
 func TestSharedSessionSafetySymlinkedRoot(t *testing.T) {
-	forSessionAgents(t, func(t *testing.T, a agent) {
-		root := filepath.Join(a.configDir(), a.sessionSubdir)
+	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
+		root := filepath.Join(a.ConfigDir(), a.SessionSubdir)
 		if err := os.RemoveAll(root); err != nil {
 			t.Fatal(err)
 		}

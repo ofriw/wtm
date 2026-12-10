@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"wtm/internal/agent"
 	"wtm/internal/core"
 )
 
@@ -14,40 +15,6 @@ import (
 // records themselves: a human prompt opens a turn, tool use and tool results
 // keep it open, and an end/error/abort closes it. ACTIVE is the union of those
 // turns, so idle between turns never counts and no arbitrary cutoff is needed.
-
-// sessionParse is one session file's parsed facts. events price the session;
-// activity reconstructs its turns; dropped counts records that could have
-// carried billed usage; unsupported names the record types that dropped because
-// a readable type carried usage at a billing location, so the disclosure can
-// call them out.
-type sessionParse struct {
-	events      []usageEvent
-	activity    []activityEvent
-	dropped     int
-	unsupported map[string]int
-}
-
-// activityKind is one record's effect on the open agent turn.
-type activityKind uint8
-
-const (
-	// activityWork keeps a turn open: assistant tool use, a tool result, or an
-	// agent-side usage record such as compaction.
-	activityWork activityKind = iota
-	// activityHuman is a prompt typed by the user; it opens a new turn.
-	activityHuman
-	// activityEnd is end_turn/error/abort; it closes the open turn.
-	activityEnd
-)
-
-// activityEvent is one turn boundary or work marker. answer carries an
-// assistant record's model: only that explicit answer may own a turn's opening,
-// so a warmup or summary usage record (work without an answer) never can.
-type activityEvent struct {
-	at     time.Time
-	kind   activityKind
-	answer string
-}
 
 // turn is one causal turn and the model that answered it. answerAt is that
 // model's first assistant record, which bounds the turn's opening; a turn with
@@ -61,8 +28,8 @@ type turn struct {
 // sortActivity orders turn markers by time. Stable, so records at the same
 // instant keep file order: an answer that closes the previous turn at a shared
 // boundary stays with that turn.
-func sortActivity(events []activityEvent) {
-	sort.SliceStable(events, func(i, j int) bool { return events[i].at.Before(events[j].at) })
+func sortActivity(events []agent.ActivityEvent) {
+	sort.SliceStable(events, func(i, j int) bool { return events[i].At.Before(events[j].At) })
 }
 
 // answerMark is one assistant record inside the open turn, in file order.
@@ -93,23 +60,23 @@ func (s *turnState) closeAt(end time.Time) {
 
 func (s *turnState) openAt(at time.Time) { s.open, s.start, s.last, s.marks = true, at, at, nil }
 
-func (s *turnState) apply(e activityEvent) {
-	switch e.kind {
-	case activityHuman:
+func (s *turnState) apply(e agent.ActivityEvent) {
+	switch e.Kind {
+	case agent.ActivityHuman:
 		if s.open {
 			s.closeAt(s.last)
 		}
-		s.openAt(e.at)
-	case activityWork:
+		s.openAt(e.At)
+	case agent.ActivityWork:
 		if s.open {
-			s.last = core.MaxTime(s.last, e.at)
+			s.last = core.MaxTime(s.last, e.At)
 		} else {
-			s.openAt(e.at)
+			s.openAt(e.At)
 		}
 		s.mark(e)
-	case activityEnd:
+	case agent.ActivityEnd:
 		if s.open {
-			s.last = core.MaxTime(s.last, e.at)
+			s.last = core.MaxTime(s.last, e.At)
 			s.mark(e)
 			s.closeAt(s.last)
 		}
@@ -117,9 +84,9 @@ func (s *turnState) apply(e activityEvent) {
 }
 
 // mark records an assistant record; the last one is the turn's answer.
-func (s *turnState) mark(e activityEvent) {
-	if e.answer != "" {
-		s.marks = append(s.marks, answerMark{model: e.answer, at: e.at})
+func (s *turnState) mark(e agent.ActivityEvent) {
+	if e.Answer != "" {
+		s.marks = append(s.marks, answerMark{model: e.Answer, at: e.At})
 	}
 }
 
@@ -142,7 +109,7 @@ func turnAnswer(marks []answerMark) (string, time.Time) {
 // buildTurns reconstructs one session's turns. Records are sorted by time so
 // file order cannot open or close a turn out of sequence. EOF closes at the last
 // work record, so trailing idle never counts.
-func buildTurns(events []activityEvent) []turn {
+func buildTurns(events []agent.ActivityEvent) []turn {
 	if len(events) == 0 {
 		return nil
 	}
@@ -172,12 +139,12 @@ func turnSpans(turns []turn) []core.Span {
 // activity records (tests and older parse paths). It treats the whole event
 // range as one turn, preserving the pre-causal behavior rather than inventing
 // boundaries the transcript did not record.
-func activityFromEvents(events []usageEvent) []activityEvent {
-	out := make([]activityEvent, 0, 2*len(events))
+func activityFromEvents(events []agent.UsageEvent) []agent.ActivityEvent {
+	out := make([]agent.ActivityEvent, 0, 2*len(events))
 	for _, e := range events {
-		out = append(out, activityEvent{at: e.at, kind: activityWork})
-		if end := e.endAt(); end.After(e.at) {
-			out = append(out, activityEvent{at: end, kind: activityWork})
+		out = append(out, agent.ActivityEvent{At: e.At, Kind: agent.ActivityWork})
+		if end := e.EndAt(); end.After(e.At) {
+			out = append(out, agent.ActivityEvent{At: end, Kind: agent.ActivityWork})
 		}
 	}
 	return out
@@ -186,7 +153,7 @@ func activityFromEvents(events []usageEvent) []activityEvent {
 // sessionTurns reconstructs the session's complete causal turns without the
 // report-clock bound. Attribution needs the full turn so a turn that crosses
 // the clock still credits its answering model; the caller clamps the result.
-func sessionTurns(activity []activityEvent, events []usageEvent) []turn {
+func sessionTurns(activity []agent.ActivityEvent, events []agent.UsageEvent) []turn {
 	if len(activity) == 0 {
 		activity = activityFromEvents(events)
 	}
@@ -216,7 +183,7 @@ func clampSpans(spans []core.Span, now time.Time) []core.Span {
 // names no assistant model falls back to its first point usage event after the
 // turn start; the boundary record stays with the turn it closed. covered is the
 // session's merged clipped model time, which an opening may not duplicate.
-func turnOpenings(turns []turn, events []usageEvent, covered []core.Span) map[string][]core.Span {
+func turnOpenings(turns []turn, events []agent.UsageEvent, covered []core.Span) map[string][]core.Span {
 	out := map[string][]core.Span{}
 	if len(turns) == 0 {
 		return out
@@ -225,8 +192,8 @@ func turnOpenings(turns []turn, events []usageEvent, covered []core.Span) map[st
 	for _, t := range turns {
 		points = skipThrough(points, t.Start)
 		model, end := t.answer, t.answerAt
-		if model == "" && len(points) > 0 && !points[0].at.After(t.End) {
-			model, end = points[0].model, points[0].at
+		if model == "" && len(points) > 0 && !points[0].At.After(t.End) {
+			model, end = points[0].Model, points[0].At
 		}
 		points = skipThrough(points, t.End)
 		if model == "" || !end.After(t.Start) {
@@ -241,24 +208,24 @@ func turnOpenings(turns []turn, events []usageEvent, covered []core.Span) map[st
 
 // pointsForFallback lists the session's point events in time order, but only
 // when some turn has no assistant answer; answered sessions pay nothing.
-func pointsForFallback(turns []turn, events []usageEvent) []usageEvent {
+func pointsForFallback(turns []turn, events []agent.UsageEvent) []agent.UsageEvent {
 	if !slices.ContainsFunc(turns, func(t turn) bool { return t.answer == "" }) {
 		return nil
 	}
-	points := make([]usageEvent, 0, len(events))
+	points := make([]agent.UsageEvent, 0, len(events))
 	for _, e := range events {
-		if e.endAt().Equal(e.at) {
+		if e.EndAt().Equal(e.At) {
 			points = append(points, e)
 		}
 	}
-	sort.SliceStable(points, func(i, j int) bool { return points[i].at.Before(points[j].at) })
+	sort.SliceStable(points, func(i, j int) bool { return points[i].At.Before(points[j].At) })
 	return points
 }
 
 // skipThrough drops points at or before an instant. The boundary record belongs
 // to the turn it closed, so the next turn never rescans it.
-func skipThrough(points []usageEvent, before time.Time) []usageEvent {
-	for len(points) > 0 && !points[0].at.After(before) {
+func skipThrough(points []agent.UsageEvent, before time.Time) []agent.UsageEvent {
+	for len(points) > 0 && !points[0].At.After(before) {
 		points = points[1:]
 	}
 	return points

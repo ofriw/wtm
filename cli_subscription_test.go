@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/testutil"
 )
 
@@ -574,7 +575,7 @@ func TestSubscriptionBinaryCorruptOverageStillEstimated(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, _ := subscriptionBinaryRepo(t)
-			writeClaudeAccountAt(t, filepath.Join(claudeAgent.configDir(), ".claude.json"),
+			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"),
 				claudeAccountBody("stripe_subscription", "2020-01-01T00:00:00Z", "true"))
 			seedSubscriptionSession(t, repo, "main", tc.usage)
 			rows := subscriptionStatus(t, repo)
