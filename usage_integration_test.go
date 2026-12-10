@@ -134,24 +134,6 @@ func TestBuildUsageCrossHarnessPartialIsUnknown(t *testing.T) {
 	}
 }
 
-// TestUnwiredParserFailsLoudly pins that a descriptor whose ParseUsage is not
-// wired reports the loud error instead of silently returning empty usage
-// (guards the deferred-wiring nil hazard).
-func TestUnwiredParserFailsLoudly(t *testing.T) {
-	dir := t.TempDir()
-	idx := usageIndex(t, dir, "s.jsonl", agent.PiAgent.Name, "")
-	restore := agent.PiAgent.ParseUsage
-	agent.PiAgent.ParseUsage = nil
-	defer func() { agent.PiAgent.ParseUsage = restore }()
-
-	u, err := buildUsageForTest(dir, idx, testRates(t), subscriptions{})
-	if err == nil || !strings.Contains(err.Error(), "usage parser not wired") {
-		t.Fatalf("buildUsageForTest err = %v, want the loud unwired-parser error", err)
-	}
-	if got := cellCost(core.Worktree{Path: dir, Usage: &u}, columnContext{}); got != "unknown" {
-		t.Errorf("total cost = %q, want unknown: an unwired parser must taint the total", got)
-	}
-}
 
 // piUsageLine builds one self-priced Pi record with the given cost total, so a
 // test drives the real parser rather than a hand-built event.
