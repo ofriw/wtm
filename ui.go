@@ -839,18 +839,6 @@ func interactive() bool {
 	return term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd())
 }
 
-// multiSelect shows candidates: nothing selected by default, ctrl+a selects
-// all (huh default keymap), space toggles. header becomes the field description
-// and must already carry the indent that lines it up with the option keys; an
-// empty header is a huh no-op. budget is the label width the caller fitted the
-// labels to. Returns indices into labels.
-func multiSelect(title, header string, labels []string, budget int) ([]int, error) {
-	var sel []int
-	f := newPickerField(title, header, labels, budget)
-	f.Value(&sel)
-	return sel, f.run()
-}
-
 // pickerField wraps the MultiSelect so a width change also recomputes the
 // chrome-carrying height. huh re-applies the terminal width to every field on
 // each resize (huh/v2 form.go WindowSizeMsg); with a construction-time height
@@ -884,7 +872,7 @@ func newPickerField(title, header string, labels []string, budget int) *pickerFi
 // width - pickerChromeWidth.
 func (p *pickerField) WithWidth(width int) huh.Field {
 	p.MultiSelect.WithWidth(width)
-	p.MultiSelect.Height(multiSelectHeight(p.title, p.header, len(p.labels), max(0, width-pickerChromeWidth)))
+	p.Height(multiSelectHeight(p.title, p.header, len(p.labels), max(0, width-pickerChromeWidth)))
 	return p
 }
 
