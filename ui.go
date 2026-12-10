@@ -857,20 +857,36 @@ type pickerField struct {
 	labels []string
 }
 
-// newPickerField builds the picker field for a label budget; budget is the
-// label width the caller fitted the labels to, exactly like multiSelect.
-func newPickerField(title, header string, labels []string, budget int) *pickerField {
+// pickerContentWidth is huh's render width inside the field frame: the field
+// width minus the chrome. The picker derives its label budget and its heights
+// from it, so the two can never drift.
+func pickerContentWidth(width int) int {
+	return max(0, width-pickerChromeWidth)
+}
+
+// newPickerField builds the picker field for a field width; the label budget
+// the grid was composed at is derived from the same width.
+func newPickerField(title, header string, labels []string, width int) *pickerField {
 	opts := make([]huh.Option[int], len(labels))
 	for i, l := range labels {
 		opts[i] = huh.NewOption(l, i)
 	}
-	content := budget + pickerOptionPrefixWidth // huh's render width inside the frame
 	base := huh.NewMultiSelect[int]().
 		Title(title).
 		Description(header).
 		Options(opts...).
-		Height(multiSelectHeight(title, header, len(labels), content))
+		Height(multiSelectHeight(title, header, len(labels), pickerContentWidth(width)))
 	return &pickerField{MultiSelect: base, title: title, header: header, labels: labels}
+}
+
+// Update forwards the message to the embedded MultiSelect but returns the
+// wrapper, so huh's group keeps the wrapper in place and every later
+// WindowSizeMsg reaches WithWidth. Returning the bare MultiSelect would evict
+// the wrapper after the first update and freeze the height at the construction
+// width; huh/v2 group.go replaces each field slot with Update's result.
+func (p *pickerField) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
+	_, cmd := p.MultiSelect.Update(msg)
+	return p, cmd
 }
 
 // WithWidth re-applies the width and the height that fits every option at that
@@ -878,7 +894,7 @@ func newPickerField(title, header string, labels []string, budget int) *pickerFi
 // width - pickerChromeWidth.
 func (p *pickerField) WithWidth(width int) huh.Field {
 	p.MultiSelect.WithWidth(width)
-	p.Height(multiSelectHeight(p.title, p.header, len(p.labels), max(0, width-pickerChromeWidth)))
+	p.Height(multiSelectHeight(p.title, p.header, len(p.labels), pickerContentWidth(width)))
 	return p
 }
 

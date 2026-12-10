@@ -324,7 +324,7 @@ func promptCandidateSelection(candidates []core.Worktree, now time.Time, ttl tim
 		return nil, usagef("gc: nothing selected; use --all or --path")
 	}
 	var sel []int
-	f := gcPickerField(candidates, now, ttl, keepRemote, pickerBudget())
+	f := gcPickerField(candidates, now, ttl, keepRemote, pickerWidth())
 	f.Value(&sel)
 	if err := f.run(); err != nil {
 		return nil, err
@@ -337,10 +337,13 @@ func promptCandidateSelection(candidates []core.Worktree, now time.Time, ttl tim
 }
 
 // gcPickerField composes the production picker field and returns it unrun so
-// both interactive picks and headless tests render the exact same field.
-func gcPickerField(candidates []core.Worktree, now time.Time, ttl time.Duration, keepRemote bool, budget int) *pickerField {
+// both interactive picks and headless tests render the exact same field. width
+// is the terminal width; the label budget for the grid and the field height are
+// both derived from it.
+func gcPickerField(candidates []core.Worktree, now time.Time, ttl time.Duration, keepRemote bool, width int) *pickerField {
+	budget := pickerBudgetFromWidth(width)
 	header, body, _ := pickerGrid(candidates, columnContext{now: now, ttl: ttl}, budget)
-	return newPickerField(gcPickerTitle(len(candidates)), gcPickerDescription(candidates, keepRemote, header), body, budget)
+	return newPickerField(gcPickerTitle(len(candidates)), gcPickerDescription(candidates, keepRemote, header), body, width)
 }
 
 // pickerGrid renders the candidate grid at a width budget. Budgeting the
@@ -368,7 +371,7 @@ func pickerBudget() int {
 // pickerBudgetFromWidth is the label width for a given terminal width: the
 // field width minus huh's chrome and the option prefix.
 func pickerBudgetFromWidth(width int) int {
-	return max(0, width-pickerChromeWidth-pickerOptionPrefixWidth)
+	return max(0, pickerContentWidth(width)-pickerOptionPrefixWidth)
 }
 
 // gcPickerDescription is the picker's description: the policy line, then the

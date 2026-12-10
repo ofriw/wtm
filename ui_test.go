@@ -682,7 +682,7 @@ func multiSelectFixtureCandidates(n int) []core.Worktree {
 
 // renderMultiSelectAt renders the production picker field at cols.
 func renderMultiSelectAt(cols int) string {
-	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, pickerBudgetFromWidth(cols))
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, cols)
 	f.WithWidth(cols)
 	return f.View()
 }
