@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
@@ -677,21 +679,44 @@ func TestMultiSelectRendersEveryOption(t *testing.T) {
 	}
 }
 
-// TestMultiSelectResizeKeepsEveryOption pins the resize contract: huh re-applies
-// the terminal width on every window-size message (huh/v2 form.go), so the field
-// height must follow the width or a narrower terminal hides a candidate row.
-// Within the envelope where the composed grid row still fits the narrower width,
-// the height recompute keeps every candidate visible (200→80: baseline hides
-// wt4, recompute shows all four). At widths below the row's composition width
-// the row wraps and the picker must be re-composed at that width instead, which
-// the start-at-that-width path already does.
+// TestMultiSelectResizeKeepsEveryOption pins the resize contract through the
+// real form update path: huh re-applies the terminal width on every window-size
+// message (huh/v2 form.go WindowSizeMsg → group.WithWidth → group.WithHeight →
+// group.Update). The wrapper must survive those updates so a later resize
+// recomputes the chrome-carrying height at the new width; otherwise a narrower
+// terminal wraps the title/description into more lines and clips candidate rows
+// again (200→60).
 func TestMultiSelectResizeKeepsEveryOption(t *testing.T) {
-	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, pickerBudgetFromWidth(200))
-	f.WithWidth(80)
-	v := f.View()
+	base := time.Now().Add(-48 * time.Hour)
+	cands := make([]core.Worktree, 4)
+	for i := 1; i <= 4; i++ {
+		// Short paths keep the composed row inside the 60-col envelope, so the
+		// only thing a stale height can hide is candidate rows.
+		cands[i-1] = core.Worktree{Path: fmt.Sprintf("/w%d", i), Branch: fmt.Sprintf("wt%d", i), LastUsed: base}
+	}
+	var sel []int
+	f := gcPickerField(cands, time.Now(), 0, false, 200)
+	f.Value(&sel)
+	g := huh.NewGroup(f)
+
+	// First WindowSizeMsg at 200 cols, mirroring form.go's WindowSizeMsg branch:
+	// apply the width, refresh the group viewport height, then update the group.
+	g.WithWidth(200)
+	g.WithHeight(100)
+	m, _ := g.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	g = m.(*huh.Group)
+
+	// Resize to 60 cols: the wrapper must still be in the group (Update returns
+	// it, so huh keeps it), and WithWidth recomputes the height at 60.
+	g.WithWidth(60)
+	g.WithHeight(100)
+	m, _ = g.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+	g = m.(*huh.Group)
+
+	v := g.View()
 	for i := 1; i <= 4; i++ {
 		if want := fmt.Sprintf("wt%d", i); !strings.Contains(v, want) {
-			t.Errorf("narrowed picker hid candidate %s:\n%s", want, v)
+			t.Errorf("resized picker hid candidate %s:\n%s", want, v)
 		}
 	}
 }
