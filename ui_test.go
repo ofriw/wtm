@@ -666,7 +666,9 @@ func TestResolveWidth(t *testing.T) {
 // so the grid header fills the budget and the wrap-width contract is exercised.
 func multiSelectFixtureCandidates(n int) []core.Worktree {
 	base := time.Now().Add(-48 * time.Hour)
-	const long = "/var/folders/vh/w3nkblh95zqf92tktt4mdrzm0000gn/T/sbx/wt"
+	// Synthetic portable sandbox root of comparable length to a real macOS
+	// TMPDIR, so the wrap-width contract is exercised identically on every host.
+	long := "sbx/" + strings.Repeat("sandbox/", 7) + "wt"
 	out := make([]core.Worktree, n)
 	for i := 1; i <= n; i++ {
 		out[i-1] = core.Worktree{
