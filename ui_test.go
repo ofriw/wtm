@@ -740,6 +740,31 @@ func TestMultiSelectHeaderNotSplit(t *testing.T) {
 
 // BenchmarkReviewStatusCell tracks per-cell allocations in the status style
 // path: the registry lookup must be built once per render, not per cell.
+// TestMultiSelectHeightIncludesFieldChrome pins the height formula itself: the
+// field height carries the title/description chrome so huh's viewport leaves
+// every option visible. Locked at the boundary so a refactor of the height math
+// surfaces immediately.
+func TestMultiSelectHeightIncludesFieldChrome(t *testing.T) {
+	cases := []struct {
+		name        string
+		title, desc string
+		options     int
+		width       int
+	}{
+		{"wide", "worktrees", "policy: keep remote", 4, 100},
+		{"narrow", "worktrees", "policy: keep remote", 4, 20},
+		{"unbounded", "worktrees", "policy: keep remote", 4, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			want := len(wrapLines(tc.title, tc.width)) + len(wrapLines(tc.desc, tc.width)) + tc.options
+			if got := multiSelectHeight(tc.title, tc.desc, tc.options, tc.width); got != want {
+				t.Errorf("multiSelectHeight(%q, %q, %d, %d) = %d, want %d", tc.title, tc.desc, tc.options, tc.width, got, want)
+			}
+		})
+	}
+}
+
 func BenchmarkReviewStatusCell(b *testing.B) {
 	render := statusCellRenderer(columnRegistry())
 	headers := []string{"PATH", "BRANCH", "UPSTREAM", "LAST USED", "AGE", "ACTIVE", "COST", "LIST", "STATUS", "TEMP", "INTEGRATIONS"}
