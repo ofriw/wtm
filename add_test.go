@@ -1226,3 +1226,42 @@ func TestResolveLocalBranchAmbiguousIsUsage(t *testing.T) {
 		t.Fatalf("ambiguous resolve = %v, want ErrAmbiguousBranch that isUsage", err)
 	}
 }
+
+// TestReportAddResultDisplayPath pins the privacy contract of human add output:
+// paths under $HOME render as ~/..., while JSON keeps canonical absolute paths.
+// The demo GIFs and any scripted output depend on the human form never leaking
+// an absolute local path.
+func TestReportAddResultDisplayPath(t *testing.T) {
+	home := t.TempDir()
+	setHomeEnv(t, home)
+	homeDev := filepath.Join(home, "dev")
+	res := addResult{
+		Path:    filepath.Join(homeDev, "app-feature-billing-fix"),
+		Branch:  "feature/billing-fix",
+		Base:    "refs/heads/main",
+		Source:  filepath.Join(homeDev, "app"),
+		Indexed: true,
+	}
+
+	out := captureStdout(t, func() {
+		if err := reportAddResult(&globals{}, res, 0); err != nil {
+			t.Fatalf("reportAddResult: %v", err)
+		}
+	})
+	if strings.Contains(out, home) {
+		t.Fatalf("human add output leaks absolute home path:\n%s", out)
+	}
+	if !strings.Contains(out, "~"+string(os.PathSeparator)) {
+		t.Fatalf("human add output must relativize $HOME to ~:\n%s", out)
+	}
+
+	jsonOut := captureStdout(t, func() {
+		g := &globals{json: true}
+		if err := reportAddResult(g, res, 0); err != nil {
+			t.Fatalf("reportAddResult json: %v", err)
+		}
+	})
+	if !strings.Contains(jsonOut, home) {
+		t.Fatalf("JSON add output must keep canonical absolute paths:\n%s", jsonOut)
+	}
+}

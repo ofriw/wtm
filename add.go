@@ -357,8 +357,10 @@ func reportAddResult(g *globals, res addResult, ttl time.Duration) error {
 	if res.Attached {
 		branch += " (existing)"
 	}
+	// Relativize $HOME to ~ like status does, so human output never leaks an
+	// absolute local path (the JSON form keeps canonical paths).
 	fmt.Printf("worktree: %s\nbranch:   %s\nbase:     %s (%s)\nsource:   %s\nindexed:  %v\n",
-		res.Path, branch, res.Base, origin, res.Source, res.Indexed)
+		core.DisplayPath(res.Path), branch, res.Base, origin, core.DisplayPath(res.Source), res.Indexed)
 	if res.Temp {
 		fmt.Printf("temp:     true (expires in %s)\n", compactWindow(ttl))
 	}

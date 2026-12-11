@@ -824,7 +824,7 @@ func pruneWorktrees(res *gcResult, root string, p *progress) {
 
 func printGCOutcomes(res gcResult) {
 	for _, p := range res.Removed {
-		fmt.Printf("removed %s\n", p)
+		fmt.Printf("removed %s\n", core.DisplayPath(p))
 	}
 	for _, b := range res.DeletedBranches {
 		fmt.Printf("deleted branch %s\n", b)

@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -53,16 +54,30 @@ func FirstDiscoveryFailure(abortErr, rawErr, sessionsErr error) error {
 
 // DisplayPath shortens the home directory to ~ so the PATH column budgets for
 // the path a human recognizes, not for an invariant absolute prefix.
+// Both sides are canonicalized best-effort: on macOS /var and /tmp are
+// symlinks to /private/..., so git's canonical paths may differ from $HOME by
+// a symlink prefix. A raw string compare would miss the rewrite and leak an
+// absolute path; EvalSymlinks closes that gap when a path exists.
 func DisplayPath(p string) string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return p
 	}
-	if p == home {
-		return "~"
+	canonHome := home
+	if ch, err := filepath.EvalSymlinks(home); err == nil {
+		canonHome = ch
 	}
-	if strings.HasPrefix(p, home+string(os.PathSeparator)) {
-		return "~" + p[len(home):]
+	canonP := p
+	if cp, err := filepath.EvalSymlinks(p); err == nil {
+		canonP = cp
+	}
+	for _, h := range []string{home, canonHome} {
+		if canonP == h {
+			return "~"
+		}
+		if strings.HasPrefix(canonP, h+string(os.PathSeparator)) {
+			return "~" + canonP[len(h):]
+		}
 	}
 	return p
 }
