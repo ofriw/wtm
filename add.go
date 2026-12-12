@@ -347,6 +347,14 @@ func rollbackAdd(root, path, branch string, attached bool, seedErr error) error 
 
 func reportAddResult(g *globals, res addResult, ttl time.Duration) error {
 	if g.json {
+		// Machine contract: always emit canonical absolute paths regardless of
+		// caller spelling; Windows 8.3 aliases (RUNNER~1) resolve to long form.
+		if res.Path != "" {
+			res.Path = fs.Canonical(res.Path)
+		}
+		if res.Source != "" {
+			res.Source = fs.Canonical(res.Source)
+		}
 		return printJSON(res)
 	}
 	origin := "local"
