@@ -36,11 +36,7 @@ func addResultOf(t *testing.T, g *globals, args ...string) addResult {
 	if err != nil {
 		t.Fatalf("cmdAdd(%v): %v", args, err)
 	}
-	var res addResult
-	if err := json.Unmarshal([]byte(out), &res); err != nil {
-		t.Fatalf("add JSON %q: %v", out, err)
-	}
-	return res
+	return decodeAddResult(t, out)
 }
 
 // addTarget is the derived sibling directory for a branch: the project prefix
@@ -1248,7 +1244,9 @@ func TestReportAddResultDisplayPath(t *testing.T) {
 			t.Fatalf("reportAddResult: %v", err)
 		}
 	})
-	if strings.Contains(out, home) {
+	// mentionsPath canonicalizes both sides, so a leaked absolute path is caught
+	// under any alias/casing spelling (Windows 8.3, macOS /var symlinks).
+	if mentionsPath(out, home) {
 		t.Fatalf("human add output leaks absolute home path:\n%s", out)
 	}
 	if !strings.Contains(out, "~"+string(os.PathSeparator)) {
@@ -1261,7 +1259,17 @@ func TestReportAddResultDisplayPath(t *testing.T) {
 			t.Fatalf("reportAddResult json: %v", err)
 		}
 	})
-	if !strings.Contains(jsonOut, home) {
-		t.Fatalf("JSON add output must keep canonical absolute paths:\n%s", jsonOut)
+	got := decodeAddResult(t, jsonOut)
+	for _, tc := range []struct{ name, want, have string }{
+		{"path", fs.Canonical(res.Path), got.Path},
+		{"source", fs.Canonical(res.Source), got.Source},
+	} {
+		if tc.have != tc.want {
+			t.Fatalf("JSON add output must keep canonical absolute paths: %s = %q, want %q\n%s",
+				tc.name, tc.have, tc.want, jsonOut)
+		}
+		if !filepath.IsAbs(tc.have) {
+			t.Fatalf("JSON add %s must be an absolute path: %q", tc.name, tc.have)
+		}
 	}
 }
