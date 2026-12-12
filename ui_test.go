@@ -6,9 +6,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"wtm/internal/core"
 )
 
 // ui_test.go — pure width-budget and color contracts for ui.go. No TTY, no clock.
@@ -633,8 +638,133 @@ func TestStatusCellStyleNonValuesRecede(t *testing.T) {
 	}
 }
 
+// multiSelectFixtureCandidates seeds n candidates with long sandbox-like paths
+// so the grid header fills the budget and the wrap-width contract is exercised.
+func multiSelectFixtureCandidates(n int) []core.Worktree {
+	base := time.Now().Add(-48 * time.Hour)
+	// Synthetic portable sandbox root of comparable length to a real macOS
+	// TMPDIR, so the wrap-width contract is exercised identically on every host.
+	long := "sbx/" + strings.Repeat("sandbox/", 7) + "wt"
+	out := make([]core.Worktree, n)
+	for i := 1; i <= n; i++ {
+		out[i-1] = core.Worktree{
+			Path:     fmt.Sprintf("%s%d", long, i),
+			Branch:   fmt.Sprintf("wt%d", i),
+			LastUsed: base,
+		}
+	}
+	return out
+}
+
+// renderMultiSelectAt renders the production picker field at cols.
+func renderMultiSelectAt(cols int) string {
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, cols)
+	f.WithWidth(cols)
+	return f.View()
+}
+
+// TestMultiSelectRendersEveryOption pins the candidate-visibility contract: the
+// rendered field must show every option label at wide, medium, and narrow
+// widths, the way the picker promises.
+func TestMultiSelectRendersEveryOption(t *testing.T) {
+	for _, cols := range []int{200, 80, 60} {
+		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
+			v := renderMultiSelectAt(cols)
+			for i := 1; i <= 4; i++ {
+				if want := fmt.Sprintf("wt%d", i); !strings.Contains(v, want) {
+					t.Errorf("picker hid candidate %s at %d cols:\n%s", want, cols, v)
+				}
+			}
+		})
+	}
+}
+
+// TestMultiSelectResizeKeepsEveryOption pins the resize contract through the
+// real form update path: huh re-applies the terminal width on every window-size
+// message (huh/v2 form.go WindowSizeMsg → group.WithWidth → group.WithHeight →
+// group.Update). The wrapper must survive those updates so a later resize
+// recomputes the chrome-carrying height at the new width; otherwise a narrower
+// terminal wraps the title/description into more lines and clips candidate rows
+// again (200→60).
+func TestMultiSelectResizeKeepsEveryOption(t *testing.T) {
+	base := time.Now().Add(-48 * time.Hour)
+	cands := make([]core.Worktree, 4)
+	for i := 1; i <= 4; i++ {
+		// Short paths keep the composed row inside the 60-col envelope, so the
+		// only thing a stale height can hide is candidate rows.
+		cands[i-1] = core.Worktree{Path: fmt.Sprintf("/w%d", i), Branch: fmt.Sprintf("wt%d", i), LastUsed: base}
+	}
+	var sel []int
+	f := gcPickerField(cands, time.Now(), 0, false, 200)
+	f.Value(&sel)
+	g := huh.NewGroup(f)
+
+	// First WindowSizeMsg at 200 cols, mirroring form.go's WindowSizeMsg branch:
+	// apply the width, refresh the group viewport height, then update the group.
+	g.WithWidth(200)
+	g.WithHeight(100)
+	m, _ := g.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	g = m.(*huh.Group)
+
+	// Resize to 60 cols: the wrapper must still be in the group (Update returns
+	// it, so huh keeps it), and WithWidth recomputes the height at 60.
+	g.WithWidth(60)
+	g.WithHeight(100)
+	m, _ = g.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+	g = m.(*huh.Group)
+
+	v := g.View()
+	for i := 1; i <= 4; i++ {
+		if want := fmt.Sprintf("wt%d", i); !strings.Contains(v, want) {
+			t.Errorf("resized picker hid candidate %s:\n%s", want, v)
+		}
+	}
+}
+
+// TestMultiSelectHeaderNotSplit pins the header-fit contract: the indented grid
+// header must render as one line. Wrapping the description at the label budget
+// splits it (the header line is budget+4 wide); wrapping at huh's content width
+// keeps it intact.
+func TestMultiSelectHeaderNotSplit(t *testing.T) {
+	for _, cols := range []int{80, 70} {
+		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
+			v := renderMultiSelectAt(cols)
+			for _, line := range strings.Split(v, "\n") {
+				if strings.Contains(line, "UPSTREAM") && !strings.Contains(line, "PATH") {
+					t.Errorf("grid header split at %d cols; UPSTREAM landed unindented:\n%s", cols, v)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkReviewStatusCell tracks per-cell allocations in the status style
 // path: the registry lookup must be built once per render, not per cell.
+// TestMultiSelectHeightIncludesFieldChrome pins the height formula itself: the
+// field height carries the title/description chrome so huh's viewport leaves
+// every option visible. Locked at the boundary so a refactor of the height math
+// surfaces immediately.
+func TestMultiSelectHeightIncludesFieldChrome(t *testing.T) {
+	cases := []struct {
+		name        string
+		title, desc string
+		options     int
+		width       int
+	}{
+		{"wide", "worktrees", "policy: keep remote", 4, 100},
+		{"narrow", "worktrees", "policy: keep remote", 4, 20},
+		{"unbounded", "worktrees", "policy: keep remote", 4, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			want := len(wrapLines(tc.title, tc.width)) + len(wrapLines(tc.desc, tc.width)) + tc.options
+			if got := multiSelectHeight(tc.title, tc.desc, tc.options, tc.width); got != want {
+				t.Errorf("multiSelectHeight(%q, %q, %d, %d) = %d, want %d", tc.title, tc.desc, tc.options, tc.width, got, want)
+			}
+		})
+	}
+}
+
 func BenchmarkReviewStatusCell(b *testing.B) {
 	render := statusCellRenderer(columnRegistry())
 	headers := []string{"PATH", "BRANCH", "UPSTREAM", "LAST USED", "AGE", "ACTIVE", "COST", "LIST", "STATUS", "TEMP", "INTEGRATIONS"}

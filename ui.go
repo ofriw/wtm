@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
@@ -446,15 +447,59 @@ func writeTable(out string, profile colorprofile.Profile) {
 // callers and goldens can pin a width without a TTY; otherwise the stdout TTY
 // width; otherwise 0, meaning unbounded.
 func widthBudget() int {
+	return resolveWidth(ttyWidth(os.Stdout.Fd()), columnsEnv(), false)
+}
+
+// pickerWidth picks the width the interactive picker renders at: the live stderr
+// TTY size wins over a stale COLUMNS (an exported COLUMNS from a shrunk or
+// closed terminal must not under-size the field and hide candidates); when
+// stderr is not a terminal (e.g. wtm gc 2>file) the stdout TTY is the next
+// best live size, then COLUMNS. stderr is the fd huh renders to (huh forms
+// default to os.Stderr), so the picker sizes match what the user actually sees.
+func pickerWidth() int {
+	if w := ttyWidth(os.Stderr.Fd()); w > 0 {
+		return w
+	}
+	if w := ttyWidth(os.Stdout.Fd()); w > 0 {
+		return w
+	}
+	return columnsEnv()
+}
+
+// columnsEnv returns COLUMNS when it parses to a positive width, else 0.
+func columnsEnv() int {
 	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 {
 		return n
 	}
-	if term.IsTerminal(os.Stdout.Fd()) {
-		if w, _, err := term.GetSize(os.Stdout.Fd()); err == nil && w > 0 {
+	return 0
+}
+
+// ttyWidth returns fd's terminal width when fd is a TTY with a positive size,
+// else 0.
+func ttyWidth(fd uintptr) int {
+	if term.IsTerminal(fd) {
+		if w, _, err := term.GetSize(fd); err == nil && w > 0 {
 			return w
 		}
 	}
 	return 0
+}
+
+// resolveWidth applies one precedence rule to a TTY probe and COLUMNS. ttysFirst
+// prefers the live TTY (the interactive picker, where a stale COLUMNS must not
+// under-size the field); false prefers COLUMNS (tables, where env and goldens
+// pin the width deterministically).
+func resolveWidth(ttyW, colsW int, ttysFirst bool) int {
+	if ttysFirst {
+		if ttyW > 0 {
+			return ttyW
+		}
+		return colsW
+	}
+	if colsW > 0 {
+		return colsW
+	}
+	return ttyW
 }
 
 func dispWidth(s string) int { return ansi.StringWidth(s) }
@@ -801,23 +846,81 @@ func interactive() bool {
 	return term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd())
 }
 
-// multiSelect shows candidates: nothing selected by default, ctrl+a selects
-// all (huh default keymap), space toggles. header becomes the field description
-// and must already carry the indent that lines it up with the option keys; an
-// empty header is a huh no-op. Returns indices into labels.
-func multiSelect(title, header string, labels []string) ([]int, error) {
+// pickerField wraps the MultiSelect so a width change also recomputes the
+// chrome-carrying height. huh re-applies the terminal width to every field on
+// each resize (huh/v2 form.go WindowSizeMsg); with a construction-time height
+// snapshot, a narrower terminal wraps the title/description into more lines and
+// clips candidate rows. The override keeps the height in lockstep with huh.
+type pickerField struct {
+	*huh.MultiSelect[int]
+	title  string
+	header string
+	labels []string
+}
+
+// pickerContentWidth is huh's render width inside the field frame: the field
+// width minus the chrome. The picker derives its label budget and its heights
+// from it, so the two can never drift.
+func pickerContentWidth(width int) int {
+	return max(0, width-pickerChromeWidth)
+}
+
+// newPickerField builds the picker field for a field width; the label budget
+// the grid was composed at is derived from the same width.
+func newPickerField(title, header string, labels []string, width int) *pickerField {
 	opts := make([]huh.Option[int], len(labels))
 	for i, l := range labels {
 		opts[i] = huh.NewOption(l, i)
 	}
-	var sel []int
-	err := huh.NewMultiSelect[int]().
+	base := huh.NewMultiSelect[int]().
 		Title(title).
 		Description(header).
 		Options(opts...).
-		Value(&sel).
-		Run()
-	return sel, err
+		Height(multiSelectHeight(title, header, len(labels), pickerContentWidth(width)))
+	return &pickerField{MultiSelect: base, title: title, header: header, labels: labels}
+}
+
+// Update forwards the message to the embedded MultiSelect but returns the
+// wrapper, so huh's group keeps the wrapper in place and every later
+// WindowSizeMsg reaches WithWidth. Returning the bare MultiSelect would evict
+// the wrapper after the first update and freeze the height at the construction
+// width; huh/v2 group.go replaces each field slot with Update's result.
+func (p *pickerField) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
+	_, cmd := p.MultiSelect.Update(msg)
+	return p, cmd
+}
+
+// WithWidth re-applies the width and the height that fits every option at that
+// width. width is the field width; the content width inside the frame is
+// width - pickerChromeWidth.
+func (p *pickerField) WithWidth(width int) huh.Field {
+	p.MultiSelect.WithWidth(width)
+	p.Height(multiSelectHeight(p.title, p.header, len(p.labels), pickerContentWidth(width)))
+	return p
+}
+
+// run drives the field through a form, mirroring huh's single-field Run (huh
+// v2 run.go) but keeping the wrapper in the form so WithWidth overrides apply.
+func (p *pickerField) run() error {
+	return huh.NewForm(huh.NewGroup(p)).WithShowHelp(false).Run()
+}
+
+// multiSelectHeight is the total huh field height that shows every option.
+// huh sizes its option viewport as (field height - title - description)
+// (huh/v2 field_multiselect.go updateViewportSize), so leaving the height unset
+// makes it measure the whole field and subtract the title and description
+// twice: options past n-chrome are silently clipped. The height must therefore
+// carry the chrome itself. width is huh's content width — the field width minus
+// the frame — so the wrapped line counts match what huh draws.
+func multiSelectHeight(title, description string, options, width int) int {
+	return len(wrapLines(title, width)) + len(wrapLines(description, width)) + options
+}
+
+// wrapLines breaks s at width and returns every rendered line. The breakpoints
+// mirror huh's own wrap (huh/v2 wrap.go); pass huh's content width so the counts
+// agree with what huh draws. width <= 0 keeps the explicit lines unbroken.
+func wrapLines(s string, width int) []string {
+	return strings.Split(lipgloss.Wrap(s, width, ",.-; "), "\n")
 }
 
 // confirm asks a yes/no question; def is the preselected answer.

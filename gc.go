@@ -323,9 +323,10 @@ func promptCandidateSelection(candidates []core.Worktree, now time.Time, ttl tim
 	if !interactive() {
 		return nil, usagef("gc: nothing selected; use --all or --path")
 	}
-	header, body, _ := pickerGrid(candidates, columnContext{now: now, ttl: ttl}, pickerBudget())
-	sel, err := multiSelect(gcPickerTitle(len(candidates)), gcPickerDescription(candidates, keepRemote, header), body)
-	if err != nil {
+	var sel []int
+	f := gcPickerField(candidates, now, ttl, keepRemote, pickerWidth())
+	f.Value(&sel)
+	if err := f.run(); err != nil {
 		return nil, err
 	}
 	out := make([]core.Worktree, 0, len(sel))
@@ -335,10 +336,22 @@ func promptCandidateSelection(candidates []core.Worktree, now time.Time, ttl tim
 	return out, nil
 }
 
+// gcPickerField composes the production picker field and returns it unrun so
+// both interactive picks and headless tests render the exact same field. width
+// is the terminal width; the label budget for the grid and the field height are
+// both derived from it.
+func gcPickerField(candidates []core.Worktree, now time.Time, ttl time.Duration, keepRemote bool, width int) *pickerField {
+	budget := pickerBudgetFromWidth(width)
+	header, body, _ := pickerGrid(candidates, columnContext{now: now, ttl: ttl}, budget)
+	return newPickerField(gcPickerTitle(len(candidates)), gcPickerDescription(candidates, keepRemote, header), body, width)
+}
+
 // pickerGrid renders the candidate grid at a width budget. Budgeting the
 // terminal minus huh's chrome and option prefix is mandatory: with either
 // omitted, lipgloss wraps the row and the columns visibly misalign. The budget
-// is a parameter so tests pin deterministic widths without a terminal.
+// is a parameter so tests pin deterministic widths without a terminal. The same
+// budget pins the field height, so every candidate row is visible, not only
+// aligned (see multiSelectHeight).
 func pickerGrid(candidates []core.Worktree, ctx columnContext, budget int) (string, []string, []int) {
 	cols := gcPickerColumns
 	headers := columnHeaders(cols)
@@ -348,9 +361,17 @@ func pickerGrid(candidates []core.Worktree, ctx columnContext, budget int) (stri
 	return header, body, widths
 }
 
-// pickerBudget is the label width huh can render without wrapping.
+// pickerBudget is the label width huh can render without wrapping. It derives
+// from pickerWidth, so the live TTY size wins over a stale COLUMNS; a stale
+// export would otherwise under-size the field and hide candidates.
 func pickerBudget() int {
-	return max(0, widthBudget()-pickerChromeWidth-pickerOptionPrefixWidth)
+	return pickerBudgetFromWidth(pickerWidth())
+}
+
+// pickerBudgetFromWidth is the label width for a given terminal width: the
+// field width minus huh's chrome and the option prefix.
+func pickerBudgetFromWidth(width int) int {
+	return max(0, pickerContentWidth(width)-pickerOptionPrefixWidth)
 }
 
 // gcPickerDescription is the picker's description: the policy line, then the
