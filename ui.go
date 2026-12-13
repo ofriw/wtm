@@ -857,7 +857,6 @@ type pickerField struct {
 	*huh.MultiSelect[int]
 	title  string
 	header string
-	labels []string
 	// compose rebuilds the grid description and option labels for a field
 	// width; nil when no resize-aware rebuild is needed (see WithWidth).
 	compose func(width int) (description string, labels []string)
@@ -883,7 +882,7 @@ func newPickerField(title, header string, labels []string, width int) *pickerFie
 		Options(opts...).
 		Height(multiSelectHeight(title, header, len(labels), pickerContentWidth(width))).
 		Value(new([]int))
-	return &pickerField{MultiSelect: base, title: title, header: header, labels: labels}
+	return &pickerField{MultiSelect: base, title: title, header: header}
 }
 
 // Update forwards the message to the embedded MultiSelect but returns the
@@ -926,8 +925,7 @@ func (p *pickerField) rebuild(description string, labels []string, width int) {
 	}
 	p.MultiSelect = p.MultiSelect.Options(opts...).Description(description)
 	p.header = description
-	p.labels = labels
-	p.Height(multiSelectHeight(p.title, p.header, len(p.labels), width))
+	p.Height(multiSelectHeight(p.title, p.header, len(labels), width))
 }
 
 // run drives the field through a form, mirroring huh's single-field Run (huh
