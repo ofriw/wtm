@@ -447,7 +447,15 @@ func writeTable(out string, profile colorprofile.Profile) {
 // callers and goldens can pin a width without a TTY; otherwise the stdout TTY
 // width; otherwise 0, meaning unbounded.
 func widthBudget() int {
-	return resolveWidth(ttyWidth(os.Stdout.Fd()), columnsEnv(), false)
+	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 {
+		return n
+	}
+	if term.IsTerminal(os.Stdout.Fd()) {
+		if w, _, err := term.GetSize(os.Stdout.Fd()); err == nil && w > 0 {
+			return w
+		}
+	}
+	return 0
 }
 
 // pickerWidth picks the width the interactive picker renders at: the live stderr
@@ -483,23 +491,6 @@ func ttyWidth(fd uintptr) int {
 		}
 	}
 	return 0
-}
-
-// resolveWidth applies one precedence rule to a TTY probe and COLUMNS. ttysFirst
-// prefers the live TTY (the interactive picker, where a stale COLUMNS must not
-// under-size the field); false prefers COLUMNS (tables, where env and goldens
-// pin the width deterministically).
-func resolveWidth(ttyW, colsW int, ttysFirst bool) int {
-	if ttysFirst {
-		if ttyW > 0 {
-			return ttyW
-		}
-		return colsW
-	}
-	if colsW > 0 {
-		return colsW
-	}
-	return ttyW
 }
 
 func dispWidth(s string) int { return ansi.StringWidth(s) }
