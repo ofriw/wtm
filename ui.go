@@ -900,7 +900,11 @@ func (p *pickerField) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
 // inside the frame is width - pickerChromeWidth.
 func (p *pickerField) WithWidth(width int) huh.Field {
 	p.MultiSelect.WithWidth(width)
-	if p.compose != nil {
+	// While filtering, rebuild must not run: Options() resets huh's
+	// filteredOptions to every option while the filter text stays, so a resize
+	// would desync the list from the query and reset the cursor to the first
+	// selected row.
+	if p.compose != nil && !p.GetFiltering() {
 		desc, labels := p.compose(width)
 		p.rebuild(desc, labels, pickerContentWidth(width))
 	}
