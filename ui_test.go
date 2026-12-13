@@ -663,17 +663,36 @@ func renderMultiSelectAt(cols int) string {
 	return f.View()
 }
 
+// renderedCandidateRows counts the option rows in a rendered picker view: each
+// candidate label (wtN) appears on exactly one line, so the line count equals
+// the number of visible candidates.
+func renderedCandidateRows(v string, n int) int {
+	count := 0
+	for _, line := range strings.Split(v, "\n") {
+		for i := 1; i <= n; i++ {
+			if strings.Contains(line, fmt.Sprintf("wt%d", i)) {
+				count++
+				break
+			}
+		}
+	}
+	return count
+}
+
 // TestMultiSelectRendersEveryOption pins the candidate-visibility contract: the
-// rendered field must show every option label at wide, medium, and narrow
-// widths, the way the picker promises.
+// rendered field must show one option row per candidate at every width, the way
+// the picker promises. The sweep covers the fencepost widths between the pinned
+// cases so wrap parity drift cannot clip a trailing row unnoticed.
 func TestMultiSelectRendersEveryOption(t *testing.T) {
-	for _, cols := range []int{200, 80, 60} {
+	widths := []int{200, 80, 60}
+	for w := 61; w <= 199; w++ {
+		widths = append(widths, w)
+	}
+	for _, cols := range widths {
 		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
 			v := renderMultiSelectAt(cols)
-			for i := 1; i <= 4; i++ {
-				if want := fmt.Sprintf("wt%d", i); !strings.Contains(v, want) {
-					t.Errorf("picker hid candidate %s at %d cols:\n%s", want, cols, v)
-				}
+			if got := renderedCandidateRows(v, 4); got != 4 {
+				t.Errorf("picker rendered %d/4 candidate rows at %d cols:\n%s", got, cols, v)
 			}
 		})
 	}
@@ -698,10 +717,8 @@ func TestMultiSelectResizeKeepsEveryOption(t *testing.T) {
 	form = m.(*huh.Form)
 
 	v := form.View()
-	for i := 1; i <= 4; i++ {
-		if want := fmt.Sprintf("wt%d", i); !strings.Contains(v, want) {
-			t.Errorf("resized picker hid candidate %s:\n%s", want, v)
-		}
+	if got := renderedCandidateRows(v, 4); got != 4 {
+		t.Errorf("resized picker rendered %d/4 candidate rows:\n%s", got, v)
 	}
 }
 
