@@ -846,16 +846,21 @@ func interactive() bool {
 	return term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd())
 }
 
-// pickerField wraps the MultiSelect so a width change also recomputes the
-// chrome-carrying height. huh re-applies the terminal width to every field on
-// each resize (huh/v2 form.go WindowSizeMsg); with a construction-time height
-// snapshot, a narrower terminal wraps the title/description into more lines and
-// clips candidate rows. The override keeps the height in lockstep with huh.
+// pickerField wraps the MultiSelect so a width change recomputes the
+// chrome-carrying height and rebuilds the grid description and option labels at
+// the new width. huh re-applies the terminal width to every field on each
+// resize (huh/v2 form.go WindowSizeMsg); with a construction-time height or
+// label snapshot, a narrower terminal wraps the title/description into more
+// lines and clips or truncates candidate rows. The override keeps height and
+// labels in lockstep with huh.
 type pickerField struct {
 	*huh.MultiSelect[int]
 	title  string
 	header string
 	labels []string
+	// compose rebuilds the grid description and option labels for a field
+	// width; nil when no resize-aware rebuild is needed (see WithWidth).
+	compose func(width int) (description string, labels []string)
 }
 
 // pickerContentWidth is huh's render width inside the field frame: the field
@@ -876,7 +881,8 @@ func newPickerField(title, header string, labels []string, width int) *pickerFie
 		Title(title).
 		Description(header).
 		Options(opts...).
-		Height(multiSelectHeight(title, header, len(labels), pickerContentWidth(width)))
+		Height(multiSelectHeight(title, header, len(labels), pickerContentWidth(width))).
+		Value(new([]int))
 	return &pickerField{MultiSelect: base, title: title, header: header, labels: labels}
 }
 
@@ -890,13 +896,38 @@ func (p *pickerField) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
 	return p, cmd
 }
 
-// WithWidth re-applies the width and the height that fits every option at that
-// width. width is the field width; the content width inside the frame is
-// width - pickerChromeWidth.
+// WithWidth re-applies the width, the label grid, and the height that fits
+// every option at that width. width is the field width; the content width
+// inside the frame is width - pickerChromeWidth.
 func (p *pickerField) WithWidth(width int) huh.Field {
 	p.MultiSelect.WithWidth(width)
-	p.Height(multiSelectHeight(p.title, p.header, len(p.labels), pickerContentWidth(width)))
+	if p.compose != nil {
+		desc, labels := p.compose(width)
+		p.rebuild(desc, labels, pickerContentWidth(width))
+	}
 	return p
+}
+
+// rebuild swaps the description and option labels for a new width while
+// preserving the selected candidate ids (options are keyed by candidate index,
+// so selection survives the rebuild). The height is recomputed from the new
+// labels so every candidate stays visible at the new width.
+func (p *pickerField) rebuild(description string, labels []string, width int) {
+	var chosen map[int]bool
+	if vals, ok := p.GetValue().([]int); ok {
+		chosen = make(map[int]bool, len(vals))
+		for _, v := range vals {
+			chosen[v] = true
+		}
+	}
+	opts := make([]huh.Option[int], len(labels))
+	for i, l := range labels {
+		opts[i] = huh.NewOption(l, i).Selected(chosen[i])
+	}
+	p.MultiSelect = p.MultiSelect.Options(opts...).Description(description)
+	p.header = description
+	p.labels = labels
+	p.Height(multiSelectHeight(p.title, p.header, len(p.labels), width))
 }
 
 // run drives the field through a form, mirroring huh's single-field Run (huh

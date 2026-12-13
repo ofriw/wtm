@@ -341,9 +341,18 @@ func promptCandidateSelection(candidates []core.Worktree, now time.Time, ttl tim
 // is the terminal width; the label budget for the grid and the field height are
 // both derived from it.
 func gcPickerField(candidates []core.Worktree, now time.Time, ttl time.Duration, keepRemote bool, width int) *pickerField {
-	budget := pickerBudgetFromWidth(width)
-	header, body, _ := pickerGrid(candidates, columnContext{now: now, ttl: ttl}, budget)
-	return newPickerField(gcPickerTitle(len(candidates)), gcPickerDescription(candidates, keepRemote, header), body, width)
+	// compose re-derives the grid from the live width so a terminal resize
+	// rebuilds both the description (policy + grid header) and the option
+	// labels; a stale grid would render every row truncated and identical.
+	compose := func(width int) (string, []string) {
+		budget := pickerBudgetFromWidth(width)
+		header, body, _ := pickerGrid(candidates, columnContext{now: now, ttl: ttl}, budget)
+		return gcPickerDescription(candidates, keepRemote, header), body
+	}
+	desc, body := compose(width)
+	p := newPickerField(gcPickerTitle(len(candidates)), desc, body, width)
+	p.compose = compose
+	return p
 }
 
 // pickerGrid renders the candidate grid at a width budget. Budgeting the
