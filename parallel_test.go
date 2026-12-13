@@ -11,14 +11,14 @@ import (
 )
 
 // indexPaths projects the index to its comparable content: owner cwd → ordered
-// session paths. sessionRef holds a parse function, which DeepEqual cannot
+// session paths. agent.SessionRef holds a parse function, which DeepEqual cannot
 // compare, and the order is exactly what "deterministic" means here.
-func indexPaths(idx sessionIndex) map[string][]string {
+func indexPaths(idx agent.SessionIndex) map[string][]string {
 	out := make(map[string][]string, len(idx))
 	for cwd, refs := range idx {
 		paths := make([]string, len(refs))
 		for i, r := range refs {
-			paths[i] = r.path
+			paths[i] = r.Path
 		}
 		out[cwd] = paths
 	}
@@ -59,7 +59,7 @@ func TestIndexSessionsIndependentOfWorkers(t *testing.T) {
 
 // indexWithWorkers indexes the sandbox with a pinned pool size. The global is
 // restored on return, so a later read can never observe a pinned value.
-func indexWithWorkers(t *testing.T, workers int) sessionIndex {
+func indexWithWorkers(t *testing.T, workers int) agent.SessionIndex {
 	t.Helper()
 	old := fs.ScanWorkers
 	fs.ScanWorkers = workers

@@ -1,4 +1,4 @@
-package main
+package usage
 
 import (
 	"bufio"
@@ -106,7 +106,7 @@ func (s *claudeServerToolUse) UnmarshalJSON(b []byte) error {
 
 // claudeUsageEvents parses one Claude session into cost events and causal turn
 // activity. Unreadable records are counted so the caller can warn.
-func claudeUsageEvents(r *bufio.Reader) (agent.SessionParse, error) {
+func ClaudeUsageEvents(r *bufio.Reader) (agent.SessionParse, error) {
 	var out agent.SessionParse
 	return runSessionDriver(r, func(line []byte, oversized bool, prefix []byte) {
 		claudeConsumeLine(&out, line, oversized, prefix)
@@ -217,7 +217,7 @@ const claudeSyntheticModel = "<synthetic>"
 // a truncated or third-party write never renders a blank model row or JSON key.
 func claudeModelName(model string) string {
 	if model == "" {
-		return unknownValue
+		return UnknownValue
 	}
 	return model
 }

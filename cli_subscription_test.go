@@ -29,7 +29,12 @@ func subscriptionBinaryRepo(t *testing.T) (string, sandboxEnv) {
 	pinRates(t)
 	// sandbox already clears the production rule list; this keeps the binary
 	// test explicit if the sandbox changes.
-	for _, key := range claudeMeteredKeys() {
+	for _, key := range []string{
+		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_UNIX_SOCKET",
+		"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "CLAUDE_CODE_USE_BEDROCK",
+		"CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_MANTLE",
+	} {
 		t.Setenv(key, "")
 	}
 	writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
@@ -516,7 +521,12 @@ func TestSubscriptionBinaryRootSettingsVoidSubdirSession(t *testing.T) {
 func TestSubscriptionBinaryDescendantSeedsRootProof(t *testing.T) {
 	sandbox(t)
 	pinRates(t)
-	for _, key := range claudeMeteredKeys() {
+	for _, key := range []string{
+		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_UNIX_SOCKET",
+		"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "CLAUDE_CODE_USE_BEDROCK",
+		"CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_MANTLE",
+	} {
 		t.Setenv(key, "")
 	}
 	writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")

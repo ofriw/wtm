@@ -1,8 +1,9 @@
-package main
+package usage
 
 import (
 	"encoding/json"
 	"testing"
+
 	"wtm/internal/agent"
 )
 

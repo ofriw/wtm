@@ -131,6 +131,17 @@ func (p *progress) detail(text string) {
 	p.send(progressEvent{kind: evDetail, text: text})
 }
 
+// The usage subsystem's Progress seam. Detail/Abort/Context delegate to the
+// equivalent internal methods; Warnf routes through warnProgress so warnings
+// ride the renderer's notice path when one runs, else plain stderr.
+func (p *progress) Detail(text string) { p.detail(text) }
+
+func (p *progress) Abort() error { return p.abort() }
+
+func (p *progress) Context() context.Context { return p.context() }
+
+func (p *progress) Warnf(format string, a ...any) { warnProgress(p, format, a...) }
+
 // notice asks the renderer to print a persistent line above the progress line.
 // A plain stderr write during the renderer would be overwritten by the next
 // frame, which would silently drop a destructive-action disclosure.

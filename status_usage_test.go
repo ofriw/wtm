@@ -13,6 +13,7 @@ import (
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
+	"wtm/internal/usage"
 )
 
 // status_usage_test.go — status-level contracts for cost and active time: the
@@ -137,22 +138,22 @@ func TestStatusJSONEstimatedFlag(t *testing.T) {
 // line, the LIST column prints its own line, and an unset one stays silent. The
 // asserts reference the constants, so prose edits move both sides together.
 func TestStatusCostLegend(t *testing.T) {
-	cacheOnly := captureStdout(t, func() { printCostLegend(costLegend{tableReasons: estimateReasons{cache: true}}, colorNever, 0) })
-	if !strings.Contains(cacheOnly, estimateLabel+" = "+estimateCacheWriteLifetime) {
+	cacheOnly := captureStdout(t, func() { printCostLegend(costLegend{tableReasons: usage.EstimateReasons{Cache: true}}, colorNever, 0) })
+	if !strings.Contains(cacheOnly, estimateLabel+" = "+usage.EstimateCacheWriteLifetime) {
 		t.Fatalf("cache-only legend missing its line:\n%s", cacheOnly)
 	}
-	if strings.Contains(cacheOnly, estimateSubscriptionOverage) {
+	if strings.Contains(cacheOnly, usage.EstimateSubscriptionOverage) {
 		t.Fatalf("cache-only legend must not explain overage:\n%s", cacheOnly)
 	}
-	overageOnly := captureStdout(t, func() { printCostLegend(costLegend{tableReasons: estimateReasons{overage: true}}, colorNever, 0) })
-	if !strings.Contains(overageOnly, estimateLabel+" = "+estimateSubscriptionOverage) {
+	overageOnly := captureStdout(t, func() { printCostLegend(costLegend{tableReasons: usage.EstimateReasons{Overage: true}}, colorNever, 0) })
+	if !strings.Contains(overageOnly, estimateLabel+" = "+usage.EstimateSubscriptionOverage) {
 		t.Fatalf("overage-only legend missing its line:\n%s", overageOnly)
 	}
-	if strings.Contains(overageOnly, estimateCacheWriteLifetime) {
+	if strings.Contains(overageOnly, usage.EstimateCacheWriteLifetime) {
 		t.Fatalf("overage-only legend must not explain the cache split:\n%s", overageOnly)
 	}
 	both := captureStdout(t, func() {
-		printCostLegend(costLegend{tableReasons: estimateReasons{cache: true, overage: true}, list: true}, colorNever, 0)
+		printCostLegend(costLegend{tableReasons: usage.EstimateReasons{Cache: true, Overage: true}, list: true}, colorNever, 0)
 	})
 	if strings.Count(both, estimateLabel+" = ") != 2 || !strings.Contains(both, listLegend.text) {
 		t.Fatalf("full legend must print 2 estimate lines and the list line, got:\n%s", both)
@@ -165,7 +166,7 @@ func TestStatusCostLegend(t *testing.T) {
 	if got := captureStdout(t, func() { printCostLegend(costLegend{list: true}, colorNever, 0) }); !strings.Contains(got, listLegend.text) {
 		t.Fatalf("a table-kept list line must print under the table, got:\n%q", got)
 	}
-	detail := captureStdout(t, func() { printDetailLegend(estimateReasons{}, true, false, true, colorNever, 0) })
+	detail := captureStdout(t, func() { printDetailLegend(usage.EstimateReasons{}, true, false, true, colorNever, 0) })
 	// The token group is a titled block: the heading prints alone, its clauses
 	// indent under it, and every "=" still shares one column with the LIST line.
 	wantDetail := "\nlist   = " + listLegend.text + "\n" +
@@ -176,7 +177,7 @@ func TestStatusCostLegend(t *testing.T) {
 	if detail != wantDetail {
 		t.Fatalf("breakdown legend = \n%s\nwant:\n%s", detail, wantDetail)
 	}
-	if got := captureStdout(t, func() { printDetailLegend(estimateReasons{}, false, false, false, colorNever, 0) }); got != "" {
+	if got := captureStdout(t, func() { printDetailLegend(usage.EstimateReasons{}, false, false, false, colorNever, 0) }); got != "" {
 		t.Fatalf("an empty breakdown legend must print nothing, got:\n%q", got)
 	}
 	partial := captureStdout(t, func() { printCostLegend(costLegend{partial: true}, colorNever, 0) })
@@ -186,7 +187,7 @@ func TestStatusCostLegend(t *testing.T) {
 	if strings.Contains(partial, estimateLabel+" = ") {
 		t.Fatalf("partial-only legend must not explain an estimate:\n%s", partial)
 	}
-	detailPartial := captureStdout(t, func() { printDetailLegend(estimateReasons{}, false, true, false, colorNever, 0) })
+	detailPartial := captureStdout(t, func() { printDetailLegend(usage.EstimateReasons{}, false, true, false, colorNever, 0) })
 	if !strings.Contains(detailPartial, partialLabel+" = "+partialLegend) {
 		t.Fatalf("partial detail legend missing its line:\n%s", detailPartial)
 	}
@@ -240,10 +241,10 @@ func TestLegendFlagsEqualRendered(t *testing.T) {
 func TestCostLegendNeededFollowsRenderedCells(t *testing.T) {
 	with := core.Worktree{Path: "/with", Usage: estimatedUsage()}
 	cols := statusSchema(false, []core.Worktree{with})
-	if r := fitTable(cols, []core.Worktree{with}, columnContext{now: at(0), ttl: 10 * time.Hour}, 0).legend(); !r.tableReasons.any() {
+	if r := fitTable(cols, []core.Worktree{with}, columnContext{now: at(0), ttl: 10 * time.Hour}, 0).legend(); !r.tableReasons.Any() {
 		t.Fatal("an estimated table total must ask for the legend")
 	}
-	if r := fitTable(cols, []core.Worktree{with}, columnContext{now: at(0), ttl: 10 * time.Hour}, 5).legend(); r.tableReasons.any() {
+	if r := fitTable(cols, []core.Worktree{with}, columnContext{now: at(0), ttl: 10 * time.Hour}, 5).legend(); r.tableReasons.Any() {
 		t.Fatal("a dropped COST column must not ask for the legend")
 	}
 }
@@ -284,7 +285,7 @@ func TestCostLegendSelectivity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := core.Worktree{Path: "/with", Usage: pairUsage(tc.pair)}
 			r := fitTable(cols, []core.Worktree{w}, columnContext{now: at(0), ttl: 10 * time.Hour}, 0).legend().tableReasons
-			if r.cache != tc.wantCache || r.overage != tc.wantOver {
+			if r.Cache != tc.wantCache || r.Overage != tc.wantOver {
 				t.Fatalf("reasons = %+v, want cache=%v overage=%v", r, tc.wantCache, tc.wantOver)
 			}
 			out := captureStdout(t, func() { printCostLegend(costLegend{tableReasons: r}, colorNever, 0) })
@@ -305,7 +306,7 @@ func TestCostLegendSelectivity(t *testing.T) {
 		both.List = cacheEst
 		w := core.Worktree{Path: "/with", Usage: pairUsage(both)}
 		r := fitTable(cols, []core.Worktree{w}, columnContext{now: at(0), ttl: 10 * time.Hour}, 0).legend().tableReasons
-		if !r.cache || !r.overage {
+		if !r.Cache || !r.Overage {
 			t.Fatalf("reasons = %+v, want both", r)
 		}
 		if out := captureStdout(t, func() { printCostLegend(costLegend{tableReasons: r}, colorNever, 0) }); strings.Count(out, estimateLabel+" = ") != 2 {
@@ -578,7 +579,7 @@ func TestCostLegendSplitsTableAndDetail(t *testing.T) {
 	tableWT := core.Worktree{Path: filepath.Join(env.Home, "wt-table"), Usage: estimatedUsage()}
 	cols := statusSchema(false, []core.Worktree{tableWT})
 	l := fitTable(cols, []core.Worktree{tableWT}, columnContext{now: now, ttl: 10 * time.Hour}, 0).legend()
-	if !l.tableReasons.any() {
+	if !l.tableReasons.Any() {
 		t.Fatal("estimated table total must set tableReasons")
 	}
 	// The current worktree is not in the list, so printStatusDetail is a no-op.
@@ -647,11 +648,11 @@ func TestStatusPartialDerivedValuesAreMarked(t *testing.T) {
 	testutil.WriteFile(t, good, `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"input":100,"output":10,"cacheRead":20,"cost":{"total":1}}}}
 {"type":"message","timestamp":"2026-01-01T00:00:10Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 `, 0o644)
-	idx := sessionIndex{fs.Canonical(dir): {
-		{path: filepath.Join(dir, "missing.jsonl"), harness: agent.PiAgent.Name},
-		{path: good, harness: agent.PiAgent.Name},
+	idx := agent.SessionIndex{fs.Canonical(dir): {
+		{Path: filepath.Join(dir, "missing.jsonl"), Harness: agent.PiAgent.Name},
+		{Path: good, Harness: agent.PiAgent.Name},
 	}}
-	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
+	u, err := buildUsageForTest(dir, idx, nil, usage.Subscriptions{})
 	if err == nil {
 		t.Fatal("buildUsageForTest must report the unreadable session")
 	}
@@ -698,8 +699,8 @@ func TestStatusPartialDerivedValuesAreMarked(t *testing.T) {
 // with the partial flag, never as no usage.
 func TestLoadUsageKeepsAllUnreadable(t *testing.T) {
 	dir := t.TempDir()
-	ws := workspace{wts: []core.Worktree{{Path: dir}}, idx: sessionIndex{fs.Canonical(dir): {
-		{path: filepath.Join(dir, "missing.jsonl"), harness: "pi"},
+	ws := workspace{wts: []core.Worktree{{Path: dir}}, idx: agent.SessionIndex{fs.Canonical(dir): {
+		{Path: filepath.Join(dir, "missing.jsonl"), Harness: "pi"},
 	}}}
 	captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 	u := ws.wts[0].Usage
@@ -736,11 +737,11 @@ func TestBuildUsagePricesHarnesses(t *testing.T) {
 `, 0o644)
 	cat := testRates(t)
 	wt := dir
-	idx := sessionIndex{fs.Canonical(wt): {
-		{path: piFile, harness: "pi"},
-		{path: claudeFile, harness: "claude"},
+	idx := agent.SessionIndex{fs.Canonical(wt): {
+		{Path: piFile, Harness: "pi"},
+		{Path: claudeFile, Harness: "claude"},
 	}}
-	u, err := buildUsageForTest(wt, idx, cat, subscriptions{})
+	u, err := buildUsageForTest(wt, idx, cat, usage.Subscriptions{})
 	if err != nil {
 		t.Fatalf("buildUsageForTest: %v", err)
 	}
@@ -760,8 +761,8 @@ func TestBuildUsageMissingCatalogIsUnknown(t *testing.T) {
 	claudeFile := filepath.Join(dir, "claude.jsonl")
 	testutil.WriteFile(t, claudeFile, `{"type":"assistant","timestamp":"2026-01-01T00:00:02Z","requestId":"r","message":{"id":"x","model":"m1","usage":{"input_tokens":100,"service_tier":"standard"}}}
 `, 0o644)
-	idx := sessionIndex{fs.Canonical(dir): {{path: claudeFile, harness: "claude"}}}
-	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
+	idx := agent.SessionIndex{fs.Canonical(dir): {{Path: claudeFile, Harness: "claude"}}}
+	u, err := buildUsageForTest(dir, idx, nil, usage.Subscriptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -859,8 +860,8 @@ func TestBuildUsageUnionsOverlappingSessions(t *testing.T) {
 	testutil.WriteFile(t, b, `{"type":"message","timestamp":"2026-01-01T00:00:05Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 {"type":"message","timestamp":"2026-01-01T00:00:20Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 `, 0o644)
-	idx := sessionIndex{fs.Canonical(dir): {{path: a, harness: "pi"}, {path: b, harness: "pi"}}}
-	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
+	idx := agent.SessionIndex{fs.Canonical(dir): {{Path: a, Harness: "pi"}, {Path: b, Harness: "pi"}}}
+	u, err := buildUsageForTest(dir, idx, nil, usage.Subscriptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -880,12 +881,12 @@ func TestBuildUsageUnreadableSessionIsUnknown(t *testing.T) {
 	testutil.WriteFile(t, spanned, `{"type":"message","timestamp":"2026-01-01T00:00:10Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 {"type":"message","timestamp":"2026-01-01T00:00:20Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}
 `, 0o644)
-	idx := sessionIndex{fs.Canonical(dir): {
-		{path: filepath.Join(dir, "missing.jsonl"), harness: "pi"},
-		{path: good, harness: "pi"},
-		{path: spanned, harness: "pi"},
+	idx := agent.SessionIndex{fs.Canonical(dir): {
+		{Path: filepath.Join(dir, "missing.jsonl"), Harness: "pi"},
+		{Path: good, Harness: "pi"},
+		{Path: spanned, Harness: "pi"},
 	}}
-	u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
+	u, err := buildUsageForTest(dir, idx, nil, usage.Subscriptions{})
 	if err == nil {
 		t.Fatal("buildUsageForTest must report the unreadable session")
 	}
@@ -956,7 +957,7 @@ func TestStatusPartialLegendNeedsRenderedMarker(t *testing.T) {
 	if lostFit.partial {
 		t.Error("detail legend must not print a partial clause without a marker")
 	}
-	if got := captureStdout(t, func() { printDetailLegend(estimateReasons{}, false, lostFit.partial, false, colorNever, 0) }); strings.Contains(got, partialLabel) {
+	if got := captureStdout(t, func() { printDetailLegend(usage.EstimateReasons{}, false, lostFit.partial, false, colorNever, 0) }); strings.Contains(got, partialLabel) {
 		t.Errorf("detail legend printed a dangling partial clause:\n%s", got)
 	}
 
@@ -987,7 +988,7 @@ func TestStatusPartialLegendNeedsRenderedMarker(t *testing.T) {
 	if !mixedFit.partial {
 		t.Error("detail legend must explain the rendered partial marker")
 	}
-	if got := captureStdout(t, func() { printDetailLegend(estimateReasons{}, false, mixedFit.partial, false, colorNever, 0) }); !strings.Contains(got, partialLabel) {
+	if got := captureStdout(t, func() { printDetailLegend(usage.EstimateReasons{}, false, mixedFit.partial, false, colorNever, 0) }); !strings.Contains(got, partialLabel) {
 		t.Errorf("detail legend missing the partial clause:\n%s", got)
 	}
 }
@@ -1049,7 +1050,7 @@ func TestStatusPartialZeroSecondsJSONStaysQualified(t *testing.T) {
 // breakdown without parsing the table.
 func TestStatusJSONTiers(t *testing.T) {
 	var u core.WorktreeUsage
-	price := usagePricer(agent.Agent{Name: "pi"}, nil, subscriptions{}, nil)
+	price := usage.UsagePricer(agent.Agent{Name: "pi"}, nil, usage.Subscriptions{}, nil)
 	addSession(&u, "pi", []agent.UsageEvent{{
 		At: at(0), Model: "m", Cost: fptr(0.30),
 		Tokens:   core.PromptTokens{Input: 1000, Output: 500, CacheRead: 2000, CacheWrite5m: 100},
@@ -1092,7 +1093,7 @@ func TestStatusJSONTiers(t *testing.T) {
 // recorded build omits only the rate, so the contract never carries a 100%.
 func TestStatusJSONCacheMetricsOmitted(t *testing.T) {
 	var u core.WorktreeUsage
-	price := usagePricer(agent.Agent{Name: "pi"}, nil, subscriptions{}, nil)
+	price := usage.UsagePricer(agent.Agent{Name: "pi"}, nil, usage.Subscriptions{}, nil)
 	addSession(&u, "pi", []agent.UsageEvent{
 		{At: at(0), Model: "notokens", Cost: fptr(0.10)},
 		{At: at(0), Model: "outputonly", Cost: fptr(0.10), Tokens: core.PromptTokens{Output: 500}},
@@ -1125,7 +1126,7 @@ func TestStatusJSONCacheMetricsOmitted(t *testing.T) {
 // count but omit the rate, so no consumer ever reads a false 100%.
 func TestStatusJSONCacheKeysConsumer(t *testing.T) {
 	var u core.WorktreeUsage
-	price := usagePricer(agent.Agent{Name: "pi"}, nil, subscriptions{}, nil)
+	price := usage.UsagePricer(agent.Agent{Name: "pi"}, nil, usage.Subscriptions{}, nil)
 	addSession(&u, "pi", []agent.UsageEvent{
 		{At: at(0), Model: "withtokens", Cost: fptr(0.30), Tokens: core.PromptTokens{Input: 1000, CacheRead: 2000}},
 		{At: at(0), Model: "notokens", Cost: fptr(0.10)},
@@ -1213,11 +1214,11 @@ func TestListColumnFollowsTheData(t *testing.T) {
 // billed $0 metered $list, so the LIST column has a value to carry.
 func subscriptionUsage(now time.Time, list float64) *core.WorktreeUsage {
 	var u core.WorktreeUsage
-	addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "m"}}, func(agent.UsageEvent) pricedEvent {
+	addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "m"}}, func(agent.UsageEvent) usage.PricedEvent {
 		var l, billed core.Money
 		l.AddKnown(list)
 		billed.AddKnown(0)
-		return pricedEvent{total: core.CostPair{List: l, Billed: billed, Subscription: true}}
+		return usage.NewPricedEvent(core.CostPair{List: l, Billed: billed, Subscription: true})
 	})
 	return &u
 }
@@ -1263,8 +1264,8 @@ func TestHitRateCappedBelowOne(t *testing.T) {
 	if rate > core.MaxHitRate {
 		t.Errorf("hitRate = %v, want <= %v", rate, core.MaxHitRate)
 	}
-	if got := formatPercent(rate); got != "99.9%" {
-		t.Errorf("formatPercent(%v) = %q, want 99.9%%", rate, got)
+	if got := usage.FormatPercent(rate); got != "99.9%" {
+		t.Errorf("usage.FormatPercent(%v) = %q, want 99.9%%", rate, got)
 	}
 	_, ratePtr := cacheJSON(tokens)
 	if ratePtr == nil {
@@ -1440,7 +1441,7 @@ func TestStatusJSONInvalidCatalogWarns(t *testing.T) {
 	writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
 	repo := nativeRepo(t)
 	seedSubscriptionSession(t, repo, "session", `{"input_tokens":100000}`)
-	stdout, stderr, rc := runWTM(t, repo, []string{ratesEnv + "=" + rates}, "status", "--json")
+	stdout, stderr, rc := runWTM(t, repo, []string{"WTM_RATES=" + rates}, "status", "--json")
 	if rc != 0 {
 		t.Fatalf("status exit %d: %s", rc, stderr)
 	}
@@ -1472,7 +1473,7 @@ func TestStatusJSONMalformedExactRateStaysUnknown(t *testing.T) {
 			writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
 			repo := nativeRepo(t)
 			seedClaudeModelSession(t, repo, "session", "vendor/m", `{"input_tokens":100,"output_tokens":10}`)
-			stdout, stderr, rc := runWTM(t, repo, []string{ratesEnv + "=" + rates}, "status", "--json")
+			stdout, stderr, rc := runWTM(t, repo, []string{"WTM_RATES=" + rates}, "status", "--json")
 			if rc != 0 {
 				t.Fatalf("status exit %d: %s", rc, stderr)
 			}
@@ -1511,7 +1512,7 @@ func TestStatusJSONAllMalformedExactRateStaysUnknown(t *testing.T) {
 	writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
 	repo := nativeRepo(t)
 	seedClaudeModelSession(t, repo, "session", "vendor/m", `{"input_tokens":100,"output_tokens":10}`)
-	stdout, stderr, rc := runWTM(t, repo, []string{ratesEnv + "=" + rates}, "status", "--json")
+	stdout, stderr, rc := runWTM(t, repo, []string{"WTM_RATES=" + rates}, "status", "--json")
 	if rc != 0 {
 		t.Fatalf("status exit %d: %s", rc, stderr)
 	}
@@ -1547,7 +1548,7 @@ func TestLoadUsageUsesReportInstant(t *testing.T) {
 `, 0o644)
 	ws := workspace{
 		wts: []core.Worktree{{Path: dir}},
-		idx: sessionIndex{fs.Canonical(dir): {{path: session, harness: agent.PiAgent.Name}}},
+		idx: agent.SessionIndex{fs.Canonical(dir): {{Path: session, Harness: agent.PiAgent.Name}}},
 	}
 	if err := ws.loadUsage(nil, report); err != nil {
 		t.Fatalf("loadUsage: %v", err)
@@ -1601,7 +1602,7 @@ func TestHostileModelNameStaysSingleLine(t *testing.T) {
 	testutil.WriteFile(t, rates, `{`+
 		`"a\nBREAK\tEND": {"input_cost_per_token": -3, "output_cost_per_token": 1e-05}`+`
 }`+"\n", 0o644)
-	t.Setenv(ratesEnv, rates)
+	t.Setenv("WTM_RATES", rates)
 	repo := nativeRepo(t)
 	seedClaudeModelSession(t, repo, "hostile", hostile, `{"input_tokens":-5,"output_tokens":10}`)
 

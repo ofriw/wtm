@@ -1,4 +1,4 @@
-package main
+package usage
 
 import (
 	"bytes"
@@ -87,13 +87,6 @@ func doWarnSink(warn warnSink, err error) {
 	if warn != nil {
 		warn(err)
 	}
-}
-
-// progressWarn adapts a progress handle to the catalog warning seam. Warnings
-// ride the renderer when one runs and fall back to plain stderr otherwise:
-// money must not vanish silently in machine-output modes.
-func progressWarn(p *progress) warnSink {
-	return func(err error) { warnProgress(p, "%v", err) }
 }
 
 // dedupeWarn drops identical warning texts after the first, so one cause is
@@ -370,12 +363,12 @@ func mergeRate(dst **float64, base *float64) {
 }
 
 // catalog maps a model name to its rate.
-type catalog map[string]modelRate
+type Catalog map[string]modelRate
 
 // estimateCacheWriteLifetime is the exact reason a cost reads estimated. wtm
 // prints it verbatim in the status legend, and a test asserts it, so the stated
 // reason can never drift from the estimate it explains.
-const estimateCacheWriteLifetime = "a usage record omitted the cache-write lifetime (5m vs 1h), so wtm priced those tokens at the 5-minute rate; a 1-hour write costs more, so the value is a lower bound, not exact data"
+const EstimateCacheWriteLifetime = "a usage record omitted the cache-write lifetime (5m vs 1h), so wtm priced those tokens at the 5-minute rate; a 1-hour write costs more, so the value is a lower bound, not exact data"
 
 // priceWith turns one event into its price pair and per-tier breakdown and
 // reports rejected derived amounts through warn (nil keeps them silent). A
@@ -386,7 +379,7 @@ const estimateCacheWriteLifetime = "a usage record omitted the cache-write lifet
 // substitution (usagePricer) replaces billed per tier. A corrupt web-search
 // count is named before the rate lookup, so an event no rate set can price
 // still discloses it.
-func (c catalog) priceWith(e agent.UsageEvent, warn warnSink) pricedEvent {
+func (c Catalog) priceWith(e agent.UsageEvent, warn warnSink) PricedEvent {
 	searchCorrupt := rejectSearchCount(&e, warn)
 	r, ok := resolveModel(c, e.Model)
 	if !ok {
@@ -404,8 +397,8 @@ func (c catalog) priceWith(e agent.UsageEvent, warn warnSink) pricedEvent {
 // count joins the total only (it is priced per query, not per token). A rejected
 // search count leaves the total unknown even when the tokens priced fine. The
 // billed side mirrors the list here; usagePricer substitutes coverage per tier.
-func priceRates(r modelRate, rates tokenRates, e agent.UsageEvent, searchCorrupt bool, warn warnSink) pricedEvent {
-	p := pricedEvent{tiers: priceTiers(rates, e.Tokens, e.Model, warn)}
+func priceRates(r modelRate, rates tokenRates, e agent.UsageEvent, searchCorrupt bool, warn warnSink) PricedEvent {
+	p := PricedEvent{tiers: priceTiers(rates, e.Tokens, e.Model, warn)}
 	p.tiers.TaintCorrupt(e.Tokens.Corrupt)
 	p.total.List.AddKnown(0)           // resolved: a zero is a real zero
 	p.total.List.Add(p.tiers.Totals()) // a tainted tier taints the total
@@ -422,8 +415,8 @@ func priceRates(r modelRate, rates tokenRates, e agent.UsageEvent, searchCorrupt
 }
 
 // unpriced is an event with no resolvable rate: both sides unknown and no tiers.
-func unpriced() pricedEvent {
-	var p pricedEvent
+func unpriced() PricedEvent {
+	var p PricedEvent
 	p.total.List.AddUnknown()
 	p.total.Billed.AddUnknown()
 	return p
@@ -529,8 +522,8 @@ func classProduct(m *core.Money, rate *float64, n int64, model, class string, wa
 // aliases (provider prefixes, version/date suffixes), so it tries the exact
 // name first, then normalized candidates. The reserved unknown label is not a
 // model id: an unnamed session must never borrow a pinned "unknown" catalog entry.
-func resolveModel(c catalog, name string) (modelRate, bool) {
-	if name == unknownValue {
+func resolveModel(c Catalog, name string) (modelRate, bool) {
+	if name == UnknownValue {
 		return modelRate{}, false
 	}
 	for _, candidate := range modelCandidates(name) {
@@ -788,12 +781,12 @@ type badFigure struct{ key, cause string }
 
 // parseCatalog reads the catalog object. Entries that are not priced models
 // (the sample spec, comment rows) are skipped instead of failing the parse.
-func parseCatalog(r io.Reader, warn warnSink) (catalog, error) {
+func ParseCatalog(r io.Reader, warn warnSink) (Catalog, error) {
 	var raw map[string]json.RawMessage
 	if err := json.NewDecoder(r).Decode(&raw); err != nil {
 		return nil, err
 	}
-	c := catalog{}
+	c := Catalog{}
 	for name, v := range raw {
 		if rate, ok := pricedEntry(name, v, warn); ok {
 			c[name] = validateEntry(name, rate, warn)
@@ -931,25 +924,34 @@ const (
 	catalogStale    catalogSource = "stale cache"
 )
 
-// loadCatalog resolves the catalog: env override, fresh cache, network fetch,
+// LoadCatalog resolves the catalog: env override, fresh cache, network fetch,
 // then a stale cache as the last resort. The returned error means no catalog is
-// available at all, so callers report unknown costs.
-func loadCatalog() (catalog, error) { return loadCatalogFrom(ratesURL) }
+// available at all, so callers report unknown costs. now is the report instant,
+// so a slow fetch cannot split the run's clock.
+func LoadCatalog(now time.Time) (Catalog, error) { return loadCatalogFrom(ratesURL, now) }
 
-// loadCatalogReporting is loadCatalog that announces each resolution point, so
+// LoadCatalogReporting is LoadCatalog that announces each resolution point, so
 // a long network fetch is visible instead of looking like a hang. The handle is
 // also the warning sink: fetch failures inside the renderer must ride it.
-func loadCatalogReporting(p *progress, now time.Time) (catalog, error) {
-	return loadCatalogFromNotify(ratesURL, p, now)
+func LoadCatalogReporting(p Progress, now time.Time) (Catalog, error) {
+	return loadCatalogFromNotify(ratesURL, progressOrNop(p), now)
 }
 
-// loadCatalogFrom is loadCatalog with an injectable source URL, so tests drive
-// the real fetch chain against a local server instead of the network.
-func loadCatalogFrom(url string) (catalog, error) { return loadCatalogFromNotify(url, nil, nowFunc()) }
+// LoadCatalogFromURL is LoadCatalogReporting with an injectable source URL, so
+// root renderer tests drive the real fetch chain against a local server.
+func LoadCatalogFromURL(url string, p Progress, now time.Time) (Catalog, error) {
+	return loadCatalogFromNotify(url, progressOrNop(p), now)
+}
 
-func loadCatalogFromNotify(url string, p *progress, now time.Time) (catalog, error) {
+// loadCatalogFrom is LoadCatalog with an injectable source URL, so tests drive
+// the real fetch chain against a local server instead of the network.
+func loadCatalogFrom(url string, now time.Time) (Catalog, error) {
+	return loadCatalogFromNotify(url, nopProgress{}, now)
+}
+
+func loadCatalogFromNotify(url string, p Progress, now time.Time) (Catalog, error) {
 	if path := os.Getenv(ratesEnv); path != "" {
-		p.detail(string(catalogEnv))
+		p.Detail(string(catalogEnv))
 		return parseCatalogFile(path, progressWarn(p))
 	}
 	path, err := ratesCachePath()
@@ -962,14 +964,14 @@ func loadCatalogFromNotify(url string, p *progress, now time.Time) (catalog, err
 // loadFromCachePath resolves a fresh cache, then a fetch, then the stale cache
 // as the last resort. One deduplicated sink is shared by every parse of the
 // same cache file, so a retry cannot repeat a warning.
-func loadFromCachePath(path, url string, p *progress, now time.Time) (catalog, error) {
+func loadFromCachePath(path, url string, p Progress, now time.Time) (Catalog, error) {
 	warn := dedupeWarn(progressWarn(p))
 	st := readFreshCache(path, warn, now)
 	if st.fresh {
-		p.detail(string(catalogCache))
+		p.Detail(string(catalogCache))
 		return st.catalog, nil
 	}
-	if err := p.abort(); err != nil {
+	if err := p.Abort(); err != nil {
 		return nil, err
 	}
 	c, fetchErr := tryFetch(path, url, p, st.cacheUnusable, warn, now)
@@ -989,17 +991,17 @@ func loadFromCachePath(path, url string, p *progress, now time.Time) (catalog, e
 // starts a cooldown to avoid repeated stalls. cacheUnusable is a cache path
 // whose stat already failed, so the write step stays silent: readFreshCache
 // disclosed that cause once, with its net effect.
-func tryFetch(path, url string, p *progress, cacheUnusable bool, warn warnSink, now time.Time) (catalog, error) {
+func tryFetch(path, url string, p Progress, cacheUnusable bool, warn warnSink, now time.Time) (Catalog, error) {
 	if cooling, cause := fetchCoolingDownAt(path, now); cooling {
 		if errors.Is(cause, errRateCatalogCoolingDown) {
 			return nil, cause
 		}
 		return nil, fmt.Errorf("%w: %w", errRateCatalogCoolingDown, cause)
 	}
-	p.detail(string(catalogFetching))
+	p.Detail(string(catalogFetching))
 	c, err := fetchAndCache(path, url, p, cacheUnusable, warn)
 	if err == nil {
-		p.detail(string(catalogFetched))
+		p.Detail(string(catalogFetched))
 		return c, nil
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -1009,7 +1011,7 @@ func tryFetch(path, url string, p *progress, cacheUnusable bool, warn warnSink, 
 		return nil, err
 	}
 	if markErr := markFetchAttempt(path, err); markErr != nil {
-		warnProgress(p, "rate cooldown marker write failed: %s; the next run may retry the fetch", markErr)
+		p.Warnf("rate cooldown marker write failed: %s; the next run may retry the fetch", markErr)
 	}
 	return nil, err
 }
@@ -1020,11 +1022,11 @@ func tryFetch(path, url string, p *progress, cacheUnusable bool, warn warnSink, 
 // cached copy itself fails to parse, both distinct causes are reported once.
 // warn is the run's deduplicated sink, so re-parsing the same cache file cannot
 // repeat corrupt-figure warnings.
-func staleCatalog(path string, warn warnSink, p *progress, fetchErr error, now time.Time) (catalog, error) {
+func staleCatalog(path string, warn warnSink, p Progress, fetchErr error, now time.Time) (Catalog, error) {
 	c, err := parseCatalogFile(path, warn)
 	if err == nil {
-		p.detail(string(catalogStale))
-		warnProgress(p, "rate catalog refresh failed: %s; using the cached copy (%s)", fetchErr, cacheAgeLabel(path, now))
+		p.Detail(string(catalogStale))
+		p.Warnf("rate catalog refresh failed: %s; using the cached copy (%s)", fetchErr, cacheAgeLabel(path, now))
 		return c, nil
 	}
 	// A missing cache is the normal cold start: stay silent, since the fetch
@@ -1212,7 +1214,7 @@ func clearAttemptMarkers(path string) {
 // cacheState is readFreshCache's verdict: the parsed catalog, whether it is
 // inside its TTL, and whether the cache path itself is unusable for writes.
 type cacheState struct {
-	catalog       catalog
+	catalog       Catalog
 	fresh         bool
 	cacheUnusable bool
 }
@@ -1261,12 +1263,12 @@ func cacheUnusableOrColdStart(path string, warn warnSink, err error) cacheState 
 	return cacheState{}
 }
 
-func fetchAndCache(path, url string, p *progress, cacheUnusable bool, warn warnSink) (catalog, error) {
-	raw, err := fetchRates(p.context(), url)
+func fetchAndCache(path, url string, p Progress, cacheUnusable bool, warn warnSink) (Catalog, error) {
+	raw, err := fetchRates(p.Context(), url)
 	if err != nil {
 		return nil, err
 	}
-	c, err := parseCatalog(bytes.NewReader(raw), warn)
+	c, err := ParseCatalog(bytes.NewReader(raw), warn)
 	if err != nil {
 		return nil, err
 	}
@@ -1282,17 +1284,17 @@ func fetchAndCache(path, url string, p *progress, cacheUnusable bool, warn warnS
 // retries the write next run. An unreadable mode is not a licence to widen it,
 // so the write is skipped; an already-disclosed unusable path skips it without
 // a second warning.
-func writeCacheSafe(path string, raw []byte, p *progress, cacheUnusable bool) {
+func writeCacheSafe(path string, raw []byte, p Progress, cacheUnusable bool) {
 	if cacheUnusable {
 		return
 	}
 	mode, err := fs.FileModeOrDefault(path)
 	if err != nil {
-		warnProgress(p, "rate cache mode %s: %s; skipping the cache write", path, err)
+		p.Warnf("rate cache mode %s: %s; skipping the cache write", path, err)
 		return
 	}
 	if err := fs.WriteFileAtomic(path, raw, mode); err != nil {
-		warnProgress(p, "rate cache write failed: %s; prices will be fetched again next run", err)
+		p.Warnf("rate cache write failed: %s; prices will be fetched again next run", err)
 	}
 }
 
@@ -1309,7 +1311,7 @@ func ratesCachePath() (string, error) {
 // device or directory before reading, so a hostile cache path cannot hang
 // status. fs.OpenNoBlock still shares delete, so the Windows atomic replace
 // (internal/fs/open_windows.go, internal/fs/rename_windows.go) keeps working.
-func parseCatalogFile(path string, warn warnSink) (catalog, error) {
+func parseCatalogFile(path string, warn warnSink) (Catalog, error) {
 	data, err := fs.ReadFileLimited(path, ratesMaxBytes)
 	if errors.Is(err, fs.ErrFileTooLarge) {
 		// Keep a size failure distinct from a parse failure, so the caller and
@@ -1319,7 +1321,7 @@ func parseCatalogFile(path string, warn warnSink) (catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseCatalog(bytes.NewReader(data), warn)
+	return ParseCatalog(bytes.NewReader(data), warn)
 }
 
 // cacheFresh reports whether the cache is inside its TTL. A future mtime is
@@ -1350,7 +1352,7 @@ func cacheAgeLabel(path string, now time.Time) string {
 	if age < 0 {
 		return "age unknown (mtime in the future)"
 	}
-	return humanDuration(age)
+	return HumanDuration(age)
 }
 
 // fetchRates retrieves the catalog under the run context, so an interrupted

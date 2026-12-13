@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +14,7 @@ import (
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
+	"wtm/internal/usage"
 )
 
 // subscription_test.go — the subscription proof and its two-price display. Every
@@ -33,13 +32,13 @@ func piProviderLine(provider string, total float64) string {
 func piUsageWorktree(t *testing.T, sessions ...string) core.WorktreeUsage {
 	t.Helper()
 	dir := t.TempDir()
-	refs := make([]sessionRef, 0, len(sessions))
+	refs := make([]agent.SessionRef, 0, len(sessions))
 	for i, body := range sessions {
 		path := filepath.Join(dir, fmt.Sprintf("s%d.jsonl", i))
 		testutil.WriteFile(t, path, body, 0o644)
-		refs = append(refs, sessionRef{path: path, harness: agent.PiAgent.Name})
+		refs = append(refs, agent.SessionRef{Path: path, Harness: agent.PiAgent.Name})
 	}
-	u, err := buildUsageForTest(dir, sessionIndex{fs.Canonical(dir): refs}, nil, loadSubscriptions(false))
+	u, err := buildUsageForTest(dir, agent.SessionIndex{fs.Canonical(dir): refs}, nil, loadSubscriptions(false))
 	if err != nil {
 		t.Fatalf("buildUsageForTest: %v", err)
 	}
@@ -86,7 +85,7 @@ func writeClaudeAccountAt(t *testing.T, path, body string) {
 
 // claudeWorktreeDir seeds one Claude session in a fresh dir and returns the dir
 // with its index, so a test can seed project settings beside it.
-func claudeWorktreeDir(t *testing.T) (string, sessionIndex) {
+func claudeWorktreeDir(t *testing.T) (string, agent.SessionIndex) {
 	t.Helper()
 	dir := t.TempDir()
 	return dir, usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name, claudeUsageLine(`{"input_tokens":100000}`))
@@ -101,7 +100,7 @@ func claudeUsageWorktree(t *testing.T) core.WorktreeUsage {
 }
 
 // buildClaudeUsage folds a seeded Claude worktree through the run's proof.
-func buildClaudeUsage(t *testing.T, dir string, idx sessionIndex) core.WorktreeUsage {
+func buildClaudeUsage(t *testing.T, dir string, idx agent.SessionIndex) core.WorktreeUsage {
 	t.Helper()
 	u, err := buildUsageForTest(dir, idx, testRates(t), loadSubscriptions(true))
 	if err != nil {
@@ -133,7 +132,7 @@ func TestPiProviderCapture(t *testing.T) {
 {"type":"message","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","provider":"anthropic","model":"claude","usage":{"cost":{"total":2}}}}
 {"type":"message","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","model":"claude","usage":{"cost":{"total":3}}}}
 `
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(session)))
+	parsed, err := usage.PiUsageEvents(bufio.NewReader(strings.NewReader(session)))
 	if err != nil {
 		t.Fatalf("piUsageEvents: %v", err)
 	}
@@ -305,21 +304,6 @@ func TestSubscriptionSpawnLegacyChildStaysList(t *testing.T) {
 	}
 	if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
 		t.Error("a legacy child with no route must not produce a covered pair")
-	}
-}
-
-// TestSubscriptionClaudeCovered pins the account proof: stripe_subscription with
-// an event after the subscription start makes the turn covered.
-func TestClaudeSettingsMeteredOverrideKeys(t *testing.T) {
-	for _, key := range []string{"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_FOUNDRY"} {
-		t.Run(key, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "settings.json")
-			testutil.WriteFile(t, path, fmt.Sprintf(`{"env":{%q:"1"}}`, key), 0o600)
-			metered, err := settingsMetered(path)
-			if err != nil || !metered {
-				t.Fatalf("settings with %s must invalidate proof: metered=%v err=%v", key, metered, err)
-			}
-		})
 	}
 }
 
@@ -563,48 +547,6 @@ func TestSubscriptionClaudeUnprovenStaysList(t *testing.T) {
 	}
 }
 
-// TestClaudeProviderFlagBooleanSemantics pins Claude's boolean grammar on both
-// proof paths: only 1/true/yes/on disable coverage; a disabled flag keeps it.
-func TestClaudeProviderFlagBooleanSemantics(t *testing.T) {
-	boolKeys := []string{
-		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
-		"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS",
-		"CLAUDE_CODE_USE_MANTLE",
-	}
-	values := []struct {
-		value string
-		true  bool
-	}{
-		{"", false}, {"0", false}, {"false", false}, {"no", false}, {"off", false},
-		{"1", true}, {"true", true}, {"yes", true}, {"on", true},
-		{" TRUE ", true}, {"  On  ", true}, {" FALSE ", false},
-	}
-	for _, key := range boolKeys {
-		for _, scope := range []string{"process", "settings"} {
-			for _, tc := range values {
-				t.Run(key+"/"+scope+"/"+tc.value, func(t *testing.T) {
-					sandbox(t)
-					writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-					if scope == "process" {
-						t.Setenv(key, tc.value)
-					} else {
-						path := filepath.Join(agent.ClaudeAgent.ConfigDir(), "settings.local.json")
-						testutil.WriteFile(t, path, fmt.Sprintf(`{"env":{%q:%q}}`, key, tc.value), 0o600)
-					}
-					want := "$0.00/$0.10"
-					if tc.true {
-						want = "$0.10"
-					}
-					u := claudeUsageWorktree(t)
-					if got := costPairCell(u.Cost()); got != want {
-						t.Fatalf("%s=%q cost = %q, want %q", key, tc.value, got, want)
-					}
-				})
-			}
-		}
-	}
-}
-
 // TestSubscriptionClaudeProjectOverrideStaysList pins the repo-level rule:
 // Claude Code reads the worktree's own .claude/settings*.json, so an
 // apiKeyHelper or a metered env key there bills outside the subscription.
@@ -670,7 +612,7 @@ func TestSubscriptionClaudeCleanProjectStaysCovered(t *testing.T) {
 func TestSubscriptionClaudeParentSettingsIgnored(t *testing.T) {
 	for _, file := range []string{agent.ClaudeSettingsFile, agent.ClaudeLocalSettingsFile} {
 		t.Run(file, func(t *testing.T) {
-			seed := func(t *testing.T) (string, sessionIndex) {
+			seed := func(t *testing.T) (string, agent.SessionIndex) {
 				t.Helper()
 				sandbox(t)
 				writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
@@ -706,7 +648,7 @@ func TestSubscriptionClaudeParentSettingsIgnored(t *testing.T) {
 // proof, so a nested checkout cannot hide a helper one level up. The disabled
 // subtest proves the grandparent, not ambient host state, caused the verdict.
 func TestSubscriptionClaudeGrandparentSettingsVoidProof(t *testing.T) {
-	seed := func(t *testing.T) (string, sessionIndex) {
+	seed := func(t *testing.T) (string, agent.SessionIndex) {
 		t.Helper()
 		sandbox(t)
 		writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
@@ -780,37 +722,6 @@ func TestSubscriptionClaudeManagedDisabledFlagStaysCovered(t *testing.T) {
 	}
 }
 
-// TestSubscriptionClaudeWorktreeSettingsIsolation pins the per-worktree scope:
-// one loaded proof covers a clean worktree and drops only the worktree carrying
-// its own metered settings, with no leak either way.
-func TestSubscriptionClaudeWorktreeSettingsIsolation(t *testing.T) {
-	sandbox(t)
-	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-	base := t.TempDir()
-	dirty := filepath.Join(base, "dirty")
-	testutil.WriteFile(t, filepath.Join(dirty, agent.ClaudeSettingsFile), `{"apiKeyHelper":"/bin/fetch"}`, 0o600)
-	subs := loadSubscriptions(true)
-	if !subs.claude {
-		t.Fatal("the account proof must load before scoping")
-	}
-	for dir, want := range map[string]string{
-		filepath.Join(base, "clean"): "$0.00/$0.10",
-		dirty:                        "$0.10",
-	} {
-		idx := usageIndex(t, dir, "s.jsonl", agent.ClaudeAgent.Name, claudeUsageLine(`{"input_tokens":100000}`))
-		u, err := buildUsageForTest(dir, idx, testRates(t), subs)
-		if err != nil {
-			t.Fatalf("buildUsageForTest(%s): %v", dir, err)
-		}
-		if got := costPairCell(u.Cost()); got != want {
-			t.Errorf("%s cost = %q, want %q", dir, got, want)
-		}
-	}
-	if !subs.claude {
-		t.Error("scoping one worktree must not poison the shared proof")
-	}
-}
-
 // TestSubscriptionClaudeMissingSinceDatedStaysList pins the fail-closed rule:
 // an absent or unparseable start mark proves nothing about dated history, so
 // a dated event stays at list price. Only a dateless event (no timestamp to
@@ -828,30 +739,6 @@ func TestSubscriptionClaudeMissingSinceDatedStaysList(t *testing.T) {
 				t.Error("an unproven dated event must omit listCost")
 			}
 		})
-	}
-}
-
-// TestClaudeProvenMissingSince pins the zero-since boundary directly (both
-// parsers drop dateless records, so no fixture can produce one end to end):
-// with no known start, dated events are unproven, dateless ones covered.
-func TestClaudeProvenMissingSince(t *testing.T) {
-	s := subscriptions{claude: true}
-	if s.claudeProven(at(0)) {
-		t.Error("dated event with unknown start must be unproven")
-	}
-	if !s.claudeProven(time.Time{}) {
-		t.Error("dateless event with unknown start must stay covered")
-	}
-}
-
-// TestSubscriptionClaudeBoundaryAtSince pins the exact boundary: an event at
-// the subscription start time is covered (not before).
-func TestSubscriptionClaudeBoundaryAtSince(t *testing.T) {
-	sandbox(t)
-	writeClaudeAccount(t, "stripe_subscription", "2026-01-01T00:00:00Z")
-	u := claudeUsageWorktree(t)
-	if got := costPairCell(u.Cost()); got != "$0.00/$0.10" {
-		t.Fatalf("cost = %q, want $0.00/$0.10 (event at exact since is covered)", got)
 	}
 }
 
@@ -985,78 +872,6 @@ func TestSubscriptionClaudeZeroTokenStaysExact(t *testing.T) {
 	}
 }
 
-// TestClaudeAccountFileBaseMapping pins the config-dir owner: claudeAccountFile
-// builds its suffixed path from CLAUDE_CONFIG_DIR when set, else HOME. The
-// .config.json primary must be absent so the resolver reaches the suffixed
-// candidate.
-func TestClaudeAccountFileBaseMapping(t *testing.T) {
-	env := sandbox(t)
-	t.Setenv("CLAUDE_CONFIG_DIR", env.ClaudeDir)
-	if p, ok, err := claudeAccountFile(); !ok || err != nil {
-		t.Fatalf("claudeAccountFile with env dir = %q, ok=%v, err=%v; want ok", p, ok, err)
-	} else if got := filepath.Dir(p); got != env.ClaudeDir {
-		t.Errorf("base = %q, want the CLAUDE_CONFIG_DIR value %q", got, env.ClaudeDir)
-	}
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	if p, ok, err := claudeAccountFile(); !ok || err != nil {
-		t.Fatalf("claudeAccountFile without env dir = %q, ok=%v, err=%v; want ok", p, ok, err)
-	} else if got := filepath.Dir(p); got != env.Home {
-		t.Errorf("base = %q, want HOME %q", got, env.Home)
-	}
-}
-
-// TestClaudeAccountFileMatrix pins 1B: the resolver precedence across HOME,
-// the selected config dir, the .config.json primary, the custom-oauth suffix,
-// and a missing file. It drives the real files and the real parser, so a HOME
-// regression fails here instead of hiding.
-func TestClaudeAccountFileMatrix(t *testing.T) {
-	sub := claudeAccountBody("stripe_subscription", "2020-01-01T00:00:00Z", "false")
-	metered := claudeAccountBody("invoice", "2020-01-01T00:00:00Z", "")
-	cases := map[string]struct {
-		setup func(t *testing.T, env sandboxEnv)
-		oauth bool
-		want  string
-	}{
-		"selected config dir wins over HOME": {func(t *testing.T, env sandboxEnv) {
-			writeClaudeAccountAt(t, filepath.Join(env.Home, ".claude.json"), sub)
-			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), metered)
-		}, false, "$0.10"},
-		"HOME subscription loses to selected metered": {func(t *testing.T, env sandboxEnv) {
-			writeClaudeAccountAt(t, filepath.Join(env.Home, ".claude.json"), metered)
-			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), sub)
-		}, false, "$0.00/$0.10"},
-		"HOME file decides when config dir unset": {func(t *testing.T, env sandboxEnv) {
-			t.Setenv("CLAUDE_CONFIG_DIR", "")
-			writeClaudeAccountAt(t, filepath.Join(env.Home, ".claude.json"), sub)
-		}, false, "$0.00/$0.10"},
-		"config.json primary wins over selected claude file": {func(t *testing.T, env sandboxEnv) {
-			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".config.json"), sub)
-			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), metered)
-		}, false, "$0.00/$0.10"},
-		"custom-oauth suffix wins when endpoint set": {func(t *testing.T, env sandboxEnv) {
-			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude-custom-oauth.json"), sub)
-			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), metered)
-		}, true, "$0.00/$0.10"},
-		"plain file ignored when endpoint set": {func(t *testing.T, env sandboxEnv) {
-			writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), sub)
-		}, true, "$0.10"},
-		"missing file stays list": {func(t *testing.T, env sandboxEnv) {}, false, "$0.10"},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			env := sandbox(t)
-			if tc.oauth {
-				t.Setenv("CLAUDE_CODE_CUSTOM_OAUTH_URL", "https://oauth.example")
-			}
-			tc.setup(t, env)
-			u := claudeUsageWorktree(t)
-			if got := costPairCell(u.Cost()); got != tc.want {
-				t.Fatalf("cost = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
 // TestSubscriptionOverageUnknownListShape pins 3B: a proven overage-possible
 // turn with no catalog bills ~$0.00 against an unknown list, and the JSON keeps
 // the number, the estimate flag, and an explicit null listCost.
@@ -1121,35 +936,19 @@ func TestParentScopeKillSwitchWarnsOncePerRun(t *testing.T) {
 	sandbox(t)
 	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
 	t.Setenv("WTM_CLAUDE_PARENT_SCOPE", "0")
-	if subs := loadSubscriptions(true); !subs.claude {
-		t.Fatal("fixture must seed a proven Claude subscription")
+	if subs := loadSubscriptions(true); subs.ClaudeErr != nil {
+		t.Fatalf("fixture must seed a proven Claude subscription: %v", subs.ClaudeErr)
 	}
 	dir, idx := claudeWorktreeDir(t)
 	ratesPath := filepath.Join(t.TempDir(), "rates.json")
 	testutil.WriteFile(t, ratesPath, testCatalog, 0o644)
-	t.Setenv(ratesEnv, ratesPath)
+	t.Setenv("WTM_RATES", ratesPath)
 	ws := workspace{wts: []core.Worktree{{Path: dir}}, idx: idx}
 	for run := 1; run <= 2; run++ {
 		errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 		if got := strings.Count(errOut, "WTM_CLAUDE_PARENT_SCOPE=0"); got != 1 {
 			t.Fatalf("run %d warnings = %d, want exactly 1 per run:\n%s", run, got, errOut)
 		}
-	}
-}
-
-// TestClaudeAccountLargeHistoryProves pins the streaming read: a multi-MB
-// history field ahead of oauthAccount must not void the proof.
-func TestClaudeAccountLargeHistoryProves(t *testing.T) {
-	sandbox(t)
-	history := strings.Repeat("x", 4<<20)
-	body := fmt.Sprintf(`{"projects":{"p":{"history":[%q]}},"oauthAccount":{"billingType":"stripe_subscription","subscriptionCreatedAt":"2020-01-01T00:00:00Z","hasExtraUsageEnabled":false}}`, history)
-	writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"), body)
-	subs := loadSubscriptions(true)
-	if !subs.claude {
-		t.Fatal("a large history field must not void the proof")
-	}
-	if want := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC); !subs.since.Equal(want) {
-		t.Fatalf("since = %v, want %v", subs.since, want)
 	}
 }
 
@@ -1163,121 +962,21 @@ func TestClaudeAccountOversizedWarns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	if err := f.Truncate(claudeAccountMaxBytes + 1); err != nil {
+	if err := f.Truncate((64 << 20) + 1); err != nil {
 		t.Fatal(err)
 	}
 	subs := loadSubscriptions(true)
-	if subs.claude || !errors.Is(subs.claudeErr, fs.ErrFileTooLarge) {
-		t.Fatalf("proof = %v, err = %v; want no proof and ErrFileTooLarge", subs.claude, subs.claudeErr)
+	if !errors.Is(subs.ClaudeErr, fs.ErrFileTooLarge) {
+		t.Fatalf("proof err = %v; want no proof and ErrFileTooLarge", subs.ClaudeErr)
 	}
 	dir, idx := claudeWorktreeDir(t)
 	ratesPath := filepath.Join(t.TempDir(), "rates.json")
 	testutil.WriteFile(t, ratesPath, testCatalog, 0o644)
-	t.Setenv(ratesEnv, ratesPath)
+	t.Setenv("WTM_RATES", ratesPath)
 	ws := workspace{wts: []core.Worktree{{Path: dir}}, idx: idx}
 	errOut := captureStderr(t, func() { _ = ws.loadUsage(nil, nowFunc()) })
 	if !strings.Contains(errOut, "67108865") || !strings.Contains(errOut, "list price") {
 		t.Fatalf("warning must name the size and the list-price fallback:\n%s", errOut)
-	}
-}
-
-// TestClaudeAccountTrailingDataStaysUnproven pins strict decoding: a valid
-// object followed by garbage is a corrupt file, not a proof.
-func TestClaudeAccountTrailingDataStaysUnproven(t *testing.T) {
-	sandbox(t)
-	writeClaudeAccountAt(t, filepath.Join(agent.ClaudeAgent.ConfigDir(), ".claude.json"),
-		claudeAccountBody("stripe_subscription", "2020-01-01T00:00:00Z", "false")+" trailing")
-	if loadSubscriptions(true).claude {
-		t.Fatal("trailing data must not prove the subscription")
-	}
-}
-
-// TestLoadSubscriptionsSkipsUnusedClaude pins the gated read: a Pi-only run must
-// not let a Claude account file prove anything, while the Pi proof still loads.
-func TestLoadSubscriptionsSkipsUnusedClaude(t *testing.T) {
-	sandbox(t)
-	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-	writeAuthJSON(t, `{"anthropic":{"type":"oauth"}}`)
-	subs := loadSubscriptions(false)
-	if subs.claude || subs.managed {
-		t.Fatal("a Pi-only run must not read the Claude account or its managed verdict")
-	}
-	if !subs.piOAuth["anthropic"] {
-		t.Fatal("the Pi credential proof must still load")
-	}
-	if !loadSubscriptions(true).claude {
-		t.Fatal("the same fixture must prove when Claude is used")
-	}
-}
-
-// TestManagedSettingsPathsEmptyMeansDefault pins the override grammar: an empty
-// value or an all-empty list cannot disable the enterprise check.
-func TestManagedSettingsPathsEmptyMeansDefault(t *testing.T) {
-	for _, raw := range []string{"", string(os.PathListSeparator)} {
-		t.Setenv("WTM_MANAGED_SETTINGS", raw)
-		if got, want := managedSettingsPaths(), defaultManagedSettingsPaths(); !slices.Equal(got, want) {
-			t.Errorf("value %q: paths = %v, want defaults %v", raw, got, want)
-		}
-	}
-	explicit := filepath.Join(t.TempDir(), "managed.json")
-	t.Setenv("WTM_MANAGED_SETTINGS", explicit)
-	if got := managedSettingsPaths(); len(got) != 1 || got[0] != explicit {
-		t.Errorf("paths = %v, want [%s]", got, explicit)
-	}
-}
-
-// TestForWorktreeReportMissingSettingsKeepsProof pins the harmless case: an
-// absent settings file leaves the subscription proof intact with no warning.
-func TestForWorktreeReportMissingSettingsKeepsProof(t *testing.T) {
-	sandbox(t)
-	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-	dir, _ := claudeWorktreeDir(t)
-	subs := loadSubscriptions(true)
-	if !subs.claude {
-		t.Fatal("account proof must load")
-	}
-	scoped, warnings := subs.forWorktree(dir)
-	if !scoped.claude || len(warnings) != 0 {
-		t.Fatalf("missing settings: claude=%v warnings=%v, want proof and silence", scoped.claude, warnings)
-	}
-}
-
-// TestForWorktreeReportRefusedSettingsFailsClosed pins the disclosure: a
-// directory at the settings path invalidates the proof and reports the path and
-// reason for the parent to emit.
-func TestForWorktreeReportRefusedSettingsFailsClosed(t *testing.T) {
-	sandbox(t)
-	writeClaudeAccount(t, "stripe_subscription", "2020-01-01T00:00:00Z")
-	dir, _ := claudeWorktreeDir(t)
-	settings := filepath.Join(dir, agent.ClaudeSettingsFile)
-	if err := os.MkdirAll(settings, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	subs := loadSubscriptions(true)
-	scoped, warnings := subs.forWorktree(dir)
-	if scoped.claude {
-		t.Fatal("a refused settings file must invalidate the proof")
-	}
-	if len(warnings) != 1 || !strings.Contains(warnings[0].Error(), settings) ||
-		!strings.Contains(warnings[0].Error(), "not a regular file") {
-		t.Fatalf("warnings = %v, want the path and the refusal reason", warnings)
-	}
-}
-
-// TestReadPiOAuthRefusalIsReported pins auth.json disclosure: a missing file is
-// silent, while an unreadable one returns the path and reason.
-func TestReadPiOAuthRefusalIsReported(t *testing.T) {
-	sandbox(t)
-	path := filepath.Join(agent.PiAgent.ConfigDir(), "auth.json")
-	if _, err := readPiOAuth(path); err != nil {
-		t.Fatalf("missing auth.json = %v, want silence", err)
-	}
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	_, err := readPiOAuth(path)
-	if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "not a regular file") {
-		t.Fatalf("unreadable auth.json = %v, want path and reason", err)
 	}
 }
 
@@ -1297,7 +996,7 @@ func TestStatusWarnsOnRefusedProjectSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(ratesEnv, rates)
+	t.Setenv("WTM_RATES", rates)
 	settings := filepath.Join(wt, agent.ClaudeSettingsFile)
 	if err := os.MkdirAll(settings, 0o700); err != nil {
 		t.Fatal(err)
@@ -1328,8 +1027,8 @@ func TestUsageReportCarriesWorktreeWarnings(t *testing.T) {
 	if err := os.MkdirAll(settings, 0o700); err != nil {
 		t.Fatalf("seed settings directory: %v", err)
 	}
-	parts := partitionSessions([]core.Worktree{{Path: dir}}, idx)
-	u, warnings, err := buildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), nil)
+	parts := usage.PartitionSessions([]core.Worktree{{Path: dir}}, idx)
+	u, warnings, err := usage.BuildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), nil)
 	if err != nil {
 		t.Fatalf("buildUsageForReport: %v", err)
 	}
@@ -1348,47 +1047,3 @@ func TestUsageReportCarriesWorktreeWarnings(t *testing.T) {
 // not fall back to the other path and invent a proof. A self-referential link
 // makes stat fail with a cause other than "missing", which is the case a plain
 // existence check hides.
-func TestClaudeAccountStatErrorVoidsProof(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("symlink loops need privileges on Windows")
-	}
-	env := sandbox(t)
-	link := filepath.Join(env.ClaudeDir, ".config.json")
-	if err := os.Symlink(".config.json", link); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
-	}
-	// A legacy-file proof must not be claimed when the primary is unknowable.
-	writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
-	subs := loadSubscriptions(true)
-	if subs.claude {
-		t.Fatal("an unstatable account file must not prove a subscription")
-	}
-	if subs.claudeErr == nil || !strings.Contains(subs.claudeErr.Error(), ".config.json") {
-		t.Fatalf("claudeErr = %v, want the account stat failure", subs.claudeErr)
-	}
-}
-
-// TestClaudeAccountDanglingSymlinkVoidsProof pins the ENOENT-distinction rule:
-// a present primary entry whose symlink target is missing is not absence. It is
-// an unreadable account, so it voids the proof instead of letting the fallback
-// prove a subscription. The loop (ELOOP) case stays covered by
-// TestClaudeAccountStatErrorVoidsProof.
-func TestClaudeAccountDanglingSymlinkVoidsProof(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("symlinks need privileges on Windows")
-	}
-	env := sandbox(t)
-	link := filepath.Join(env.ClaudeDir, ".config.json")
-	if err := os.Symlink(filepath.Join(env.ClaudeDir, "missing-target"), link); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
-	}
-	// A legacy-file proof must not be claimed when the primary is dangling.
-	writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
-	subs := loadSubscriptions(true)
-	if subs.claude {
-		t.Fatal("a dangling primary account must not prove a subscription")
-	}
-	if subs.claudeErr == nil || !strings.Contains(subs.claudeErr.Error(), ".config.json") {
-		t.Fatalf("claudeErr = %v, want the primary stat failure", subs.claudeErr)
-	}
-}

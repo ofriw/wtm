@@ -65,7 +65,7 @@ func TestSessionCWD(t *testing.T) {
 }
 
 // mustIndexSessions builds the session index once for a test, failing on error.
-func mustIndexSessions(t *testing.T) sessionIndex {
+func mustIndexSessions(t *testing.T) agent.SessionIndex {
 	t.Helper()
 	idx, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true})
 	if err != nil {
@@ -75,9 +75,9 @@ func mustIndexSessions(t *testing.T) sessionIndex {
 }
 
 // idxContains reports whether idx maps fs.Canonical(wt) to a ref holding p.
-func idxContains(idx sessionIndex, wt, p string) bool {
+func idxContains(idx agent.SessionIndex, wt, p string) bool {
 	for _, r := range idx[fs.Canonical(wt)] {
-		if r.path == p {
+		if r.Path == p {
 			return true
 		}
 	}
@@ -119,8 +119,8 @@ func TestIndexPiSessions(t *testing.T) {
 			t.Fatalf("recursive walk must index a loose jsonl session")
 		}
 		for _, r := range idx[fs.Canonical(wt)] {
-			if strings.HasSuffix(r.path, "notes.txt") {
-				t.Fatalf("non-session entry returned: %s", r.path)
+			if strings.HasSuffix(r.Path, "notes.txt") {
+				t.Fatalf("non-session entry returned: %s", r.Path)
 			}
 		}
 	})

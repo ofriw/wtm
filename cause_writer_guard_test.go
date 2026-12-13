@@ -23,7 +23,7 @@ type causeWriterRule struct {
 
 var causeWriterRules = []causeWriterRule{
 	{"CauseSubscriptionOverage", "internal/core/usage.go", "EstimatedZero"},
-	{"CauseCacheWrite", "rates.go", "addEstimatedClass"},
+	{"CauseCacheWrite", "internal/usage/rates.go", "addEstimatedClass"},
 }
 
 // isEstimateCaller reports whether a callee name is an estimate sink:

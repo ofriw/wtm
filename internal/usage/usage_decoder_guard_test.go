@@ -1,4 +1,4 @@
-package main
+package usage
 
 import (
 	"bufio"
@@ -50,9 +50,9 @@ func TestDecoderTypeSetGuard(t *testing.T) {
 		{"claude malformed assistant", `{"type":"assistant","timestamp":"bad"quote","message":{"id":"x","model":"m","usage":{"input_tokens":1}}}`, "claude", 0, 1, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := piUsageEvents
+			fn := PiUsageEvents
 			if tc.harness == "claude" {
-				fn = claudeUsageEvents
+				fn = ClaudeUsageEvents
 			}
 			p := roundTrip(tc.name, fn, tc.line)
 			if len(p.Events) != tc.wantEvents || p.Dropped != tc.wantDropped {

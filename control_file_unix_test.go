@@ -14,6 +14,7 @@ import (
 	"wtm/internal/agent"
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
+	"wtm/internal/usage"
 
 	"golang.org/x/sys/unix"
 )
@@ -50,9 +51,9 @@ func assertRefusedQuickly(t *testing.T, read func() error) {
 func TestLoadCatalogRejectsFIFO(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rates.json")
 	mkfifo(t, path)
-	t.Setenv(ratesEnv, path)
+	t.Setenv("WTM_RATES", path)
 	assertRefusedQuickly(t, func() error {
-		_, err := loadCatalog()
+		_, err := usage.LoadCatalog(nowFunc())
 		return err
 	})
 }
@@ -67,9 +68,9 @@ func TestLoadCatalogRejectsSymlinkToFIFO(t *testing.T) {
 	if err := os.Symlink(fifo, link); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(ratesEnv, link)
+	t.Setenv("WTM_RATES", link)
 	assertRefusedQuickly(t, func() error {
-		_, err := loadCatalog()
+		_, err := usage.LoadCatalog(nowFunc())
 		return err
 	})
 }
@@ -77,10 +78,18 @@ func TestLoadCatalogRejectsSymlinkToFIFO(t *testing.T) {
 func TestReadClaudeAccountRejectsFIFO(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".claude.json")
 	mkfifo(t, path)
-	assertRefusedQuickly(t, func() error {
-		_, err := readClaudeAccount(path)
-		return err
-	})
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Dir(path))
+	var subs usage.Subscriptions
+	done := make(chan struct{})
+	go func() { subs = usage.LoadSubscriptions(true); close(done) }()
+	select {
+	case <-done:
+		if !errors.Is(subs.ClaudeErr, fs.ErrNotRegularFile) {
+			t.Fatalf("claude err = %v, want ErrNotRegularFile", subs.ClaudeErr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("guarded read blocked on a FIFO")
+	}
 }
 
 // TestValidMCPConfigRejectsFIFO pins the unconditional repo vector: a committed

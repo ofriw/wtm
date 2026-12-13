@@ -1,18 +1,17 @@
 //go:build !windows
 
-package main
+package usage
 
 import (
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"wtm/internal/testutil"
-
-	"golang.org/x/sys/unix"
 )
 
 // TestFallbackAttemptDirIsPrivate requires a non-symlink directory with mode
@@ -43,7 +42,7 @@ func TestFetchCoolingDownRejectsFIFOMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(dir, fallbackAttemptName(path))
-	if err := unix.Mkfifo(marker, 0o600); err != nil {
+	if err := syscall.Mkfifo(marker, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Remove(marker) })
@@ -75,7 +74,7 @@ func TestMarkerWriteFailureWarns(t *testing.T) {
 	t.Setenv("TMPDIR", tmp)
 	url := serveRates(t, http.StatusInternalServerError, "")
 	var loadErr error
-	errOut := captureStderr(t, func() { _, loadErr = loadCatalogFrom(url) })
+	errOut := testutil.CaptureStderr(t, func() { _, loadErr = loadCatalogFrom(url, testutil.Now()) })
 	if loadErr == nil {
 		t.Fatal("a failed fetch with no cache must report an error")
 	}

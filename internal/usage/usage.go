@@ -1,4 +1,4 @@
-package main
+package usage
 
 import (
 	"bytes"
@@ -21,50 +21,62 @@ import (
 // estimateSubscriptionOverage is the exact reason a subscription-billed $0
 // reads estimated. status prints it verbatim beside the cache-write reason, so
 // the reader can tell an allowance caveat from a token-split guess.
-const estimateSubscriptionOverage = "a subscription covers the request inside its allowance, but extra usage may bill at list price, so the $0 billed cost is an estimate"
+const EstimateSubscriptionOverage = "a subscription covers the request inside its allowance, but extra usage may bill at list price, so the $0 billed cost is an estimate"
 
 // estimateReasons names which "~" caveats a rendered total carries: the cache-write
 // lifetime guess vs the subscription-overage allowance caveat. The legend prints
 // only the set reasons, so a table with one kind of estimate never explains the other.
-type estimateReasons struct{ cache, overage bool }
+type EstimateReasons struct{ Cache, Overage bool }
 
 func needsOverageLegend(p core.CostPair) bool {
 	return p.Billed.Known() && p.Billed.HasCause(core.CauseSubscriptionOverage)
 }
 
 func needsCacheLegend(p core.CostPair) bool {
-	if pairShowsList(p) && p.List.Known() && p.List.HasCause(core.CauseCacheWrite) {
+	if PairShowsList(p) && p.List.Known() && p.List.HasCause(core.CauseCacheWrite) {
 		return true
 	}
 	return p.Billed.Known() && p.Billed.HasCause(core.CauseCacheWrite)
 }
 
-func costReasons(p core.CostPair) estimateReasons {
-	return estimateReasons{cache: needsCacheLegend(p), overage: needsOverageLegend(p)}
+func CostReasons(p core.CostPair) EstimateReasons {
+	return EstimateReasons{Cache: needsCacheLegend(p), Overage: needsOverageLegend(p)}
 }
 
-// merge unions two reason sets, so table, summary and model rows accumulate.
-func (r estimateReasons) merge(o estimateReasons) estimateReasons {
-	return estimateReasons{cache: r.cache || o.cache, overage: r.overage || o.overage}
+// Merge unions two reason sets, so table, summary and model rows accumulate.
+func (r EstimateReasons) Merge(o EstimateReasons) EstimateReasons {
+	return EstimateReasons{Cache: r.Cache || o.Cache, Overage: r.Overage || o.Overage}
 }
 
-// any reports whether any legend line is needed.
-func (r estimateReasons) any() bool { return r.cache || r.overage }
+// Any reports whether any legend line is needed.
+func (r EstimateReasons) Any() bool { return r.Cache || r.Overage }
 
-// notExactMarker is the shared "not exact" glyph. One constant owns the mark:
+// NotExactMarker is the shared "not exact" glyph. One constant owns the mark:
 // a partial integration token, an estimated price, and a partial total all
 // render it, so readers decode one symbol.
-const notExactMarker = "~"
+const NotExactMarker = "~"
+
+// DashValue is the rendered absent-value token ("-").
+const DashValue = "-"
+
+// UnknownValue is the rendered unpriced-value token ("unknown").
+const UnknownValue = "unknown"
 
 // markNotExact prefixes a rendered value with the shared "not exact" marker.
-func markNotExact(s string) string { return notExactMarker + s }
+func MarkNotExact(s string) string { return NotExactMarker + s }
 
 // pricedEvent is one event's price: the total (token classes plus web search)
 // and the per-tier breakdown. Both sides are filled together, so the billed/list
 // rule reaches every figure the display draws from one event.
-type pricedEvent struct {
+type PricedEvent struct {
 	total core.CostPair
 	tiers core.TokenTiers
+}
+
+// NewPricedEvent is the external constructor for a list/billed total; root
+// renderer tests build rows through it instead of reaching into the fields.
+func NewPricedEvent(total core.CostPair) PricedEvent {
+	return PricedEvent{total: total}
 }
 
 // usageKey is the cheap byte pre-filter: a session line without it cannot bill,
@@ -278,7 +290,7 @@ func decodeObject[T any](f rawFields, key string) (*T, error) {
 // the billed subset contributes money. A nil mask bills every event, which is
 // the no-dedupe case. A nil activity slice is the test/older-parse fallback: it
 // treats the usage event range as one turn.
-func addBilledSession(u *core.WorktreeUsage, harness string, events []agent.UsageEvent, activity []agent.ActivityEvent, billed []bool, price func(agent.UsageEvent) pricedEvent, now time.Time) {
+func AddBilledSession(u *core.WorktreeUsage, harness string, events []agent.UsageEvent, activity []agent.ActivityEvent, billed []bool, price func(agent.UsageEvent) PricedEvent, now time.Time) {
 	turns := sessionTurns(activity, events)
 	if len(events) == 0 && len(turns) == 0 {
 		return
@@ -345,7 +357,7 @@ func clipModels(perModel map[string]*core.ModelUsage, turns []turn) (map[string]
 // raw usage spans and cost. The caller clips those spans to the session's
 // causal turns, so model TIME excludes idle between turns without losing a
 // spawn child's call-to-result attribution.
-func foldSession(events []agent.UsageEvent, h *core.HarnessUsage, billed []bool, price func(agent.UsageEvent) pricedEvent, barriers map[string][]core.Span) map[string]*core.ModelUsage {
+func foldSession(events []agent.UsageEvent, h *core.HarnessUsage, billed []bool, price func(agent.UsageEvent) PricedEvent, barriers map[string][]core.Span) map[string]*core.ModelUsage {
 	perModel := map[string]*core.ModelUsage{}
 	prev := ""
 	for i, e := range events {
@@ -360,7 +372,7 @@ func foldSession(events []agent.UsageEvent, h *core.HarnessUsage, billed []bool,
 // clips the raw runs to the session's causal turns, so idle never reaches a
 // model's TIME. An isolated event is a point. A non-billed event still chains
 // spans; only its money is skipped.
-func foldEvent(perModel map[string]*core.ModelUsage, h *core.HarnessUsage, e agent.UsageEvent, bill bool, prev string, price func(agent.UsageEvent) pricedEvent, barriers []core.Span) string {
+func foldEvent(perModel map[string]*core.ModelUsage, h *core.HarnessUsage, e agent.UsageEvent, bill bool, prev string, price func(agent.UsageEvent) PricedEvent, barriers []core.Span) string {
 	m := modelFor(perModel, e.Model)
 	extendRun(m, e, prev, barriers)
 	if bill {
@@ -445,7 +457,7 @@ func foreignAnswerSpans(name string, byAnswer map[string][]core.Span) []core.Spa
 }
 
 // foldBilled adds one event's priced pair to the model and harness totals.
-func foldBilled(m *core.ModelUsage, h *core.HarnessUsage, e agent.UsageEvent, price func(agent.UsageEvent) pricedEvent) {
+func foldBilled(m *core.ModelUsage, h *core.HarnessUsage, e agent.UsageEvent, price func(agent.UsageEvent) PricedEvent) {
 	p := price(e)
 	m.Cost.Add(p.total)
 	m.Tiers.Add(p.tiers)
@@ -644,7 +656,7 @@ var durationUnits = []struct {
 // per-model time): the non-zero units from years down to minutes, with seconds
 // only below a minute, so a span reads as one breakdown ("2d 5h 11m") and a
 // future mark never reads negative.
-func humanDuration(d time.Duration) string {
+func HumanDuration(d time.Duration) string {
 	if d < 0 {
 		d = 0
 	}
@@ -667,21 +679,21 @@ func humanDuration(d time.Duration) string {
 // formatPercent renders a 0..1 share as a one-decimal percent. The ceiling
 // lives in hitRate (core.MaxHitRate), so the caller never passes a value that
 // could round to a false 100%.
-func formatPercent(v float64) string {
+func FormatPercent(v float64) string {
 	return fmt.Sprintf("%.1f%%", v*100)
 }
 
 // formatRatio renders an input:output share with the output normalised to 1.
 // The shared denominator is what makes the summary's three ratios comparable
 // and additive.
-func formatRatio(v float64) string {
+func FormatRatio(v float64) string {
 	return fmt.Sprintf("%.1f:1", v)
 }
 
 // formatTokens renders a token count in a compact unit: exact below 1000, then
 // k/M/B with one decimal, rounded down so a value never crosses into the next
 // unit (999999 reads 999.9k, not 1000.0k). The exact count stays in JSON.
-func formatTokens(n int64) string {
+func FormatTokens(n int64) string {
 	switch {
 	case n < 1_000:
 		return fmt.Sprintf("%d", n)
@@ -695,7 +707,7 @@ func formatTokens(n int64) string {
 }
 
 // seconds is the JSON unit for every active-time value.
-func seconds(d time.Duration) int64 {
+func Seconds(d time.Duration) int64 {
 	if d < 0 {
 		return 0
 	}
@@ -712,8 +724,8 @@ func seconds(d time.Duration) int64 {
 // so a covered event never shows a bare $0.00 beside a metered list per tier.
 // API-key and otherwise metered usage still bills, so a proven $0 never claims
 // the whole invoice.
-func usagePricer(a agent.Agent, cat catalog, subs subscriptions, warn warnSink) func(agent.UsageEvent) pricedEvent {
-	return func(e agent.UsageEvent) pricedEvent {
+func UsagePricer(a agent.Agent, cat Catalog, subs Subscriptions, warn warnSink) func(agent.UsageEvent) PricedEvent {
+	return func(e agent.UsageEvent) PricedEvent {
 		p := listPrice(a, cat, e, warn)
 		switch subs.coverage(a.Name, e.Provider, e.At) {
 		case coverageAllowance:
@@ -736,7 +748,7 @@ func usagePricer(a agent.Agent, cat catalog, subs subscriptions, warn warnSink) 
 // figure carries the billed/list pair, so a proven subscription discounts each
 // tier exactly as it discounts the total. A tier the event never priced stays
 // absent rather than becoming a spurious $0.00.
-func coverTiers(p *pricedEvent, zero func() core.Money) {
+func coverTiers(p *PricedEvent, zero func() core.Money) {
 	p.total.Billed = zero()
 	p.total.Subscription = true
 	for i := range p.tiers {
@@ -752,7 +764,7 @@ func coverTiers(p *pricedEvent, zero func() core.Money) {
 // harness-supplied cost wins, a catalog-rated token record is priced from the
 // catalog, and everything else (including a catalog-rated record with no
 // catalog) is unknown.
-func listPrice(a agent.Agent, cat catalog, e agent.UsageEvent, warn warnSink) pricedEvent {
+func listPrice(a agent.Agent, cat Catalog, e agent.UsageEvent, warn warnSink) PricedEvent {
 	switch {
 	case e.Cost != nil || e.TierCost != nil:
 		return piPrice(e, warn)
@@ -768,8 +780,8 @@ func listPrice(a agent.Agent, cat catalog, e agent.UsageEvent, warn warnSink) pr
 // leaves every tier absent rather than inventing a breakdown, and a record with
 // only the split leaves the total unknown. A corrupt figure is unknown: a
 // negative subtracts money and an overflow reads as a real bill.
-func piPrice(e agent.UsageEvent, warn warnSink) pricedEvent {
-	var p pricedEvent
+func piPrice(e agent.UsageEvent, warn warnSink) PricedEvent {
+	var p PricedEvent
 	if e.Cost != nil {
 		addReportedCost(&p.total.List, *e.Cost, "cost.total", warn)
 	} else {
@@ -808,14 +820,14 @@ func formatCost(v float64) string { return fmt.Sprintf("$%.2f", core.RoundCost(v
 
 // moneyCell is the table contract: "-" absent, "unknown" unpriced, "~$d.dd"
 // when an assumption priced part of the total, else "$d.dd".
-func moneyCell(m core.Money) string {
+func MoneyCell(m core.Money) string {
 	switch {
 	case !m.Any:
-		return dashValue
+		return DashValue
 	case m.Unknown:
-		return unknownValue
+		return UnknownValue
 	case m.Causes != 0:
-		return markNotExact(formatCost(m.Amount))
+		return MarkNotExact(formatCost(m.Amount))
 	default:
 		return formatCost(m.Amount)
 	}
@@ -823,7 +835,7 @@ func moneyCell(m core.Money) string {
 
 // moneyJSONValue is the machine contract: null when absent or unknown. An
 // estimated total is a number; costEstimated carries the caveat.
-func moneyJSONValue(m core.Money) *float64 {
+func MoneyJSONValue(m core.Money) *float64 {
 	if !m.Any || m.Unknown {
 		return nil
 	}
@@ -833,29 +845,29 @@ func moneyJSONValue(m core.Money) *float64 {
 
 // moneyIsEstimated reports a numeric total that includes an assumed price, so
 // the JSON contract can flag it beside the amount it qualifies.
-func moneyIsEstimated(m core.Money) bool { return m.Known() && m.Causes != 0 }
+func MoneyIsEstimated(m core.Money) bool { return m.Known() && m.Causes != 0 }
 
 // pairShowsList reports whether the pair carries a list price worth rendering: a
 // proven subscription made the billed amount differ. The table and the JSON
 // both consume this one rule, so they can never disagree on when to show it.
-func pairShowsList(p core.CostPair) bool {
+func PairShowsList(p core.CostPair) bool {
 	return p.Subscription && (p.Billed.Known() != p.List.Known() || p.Billed.Amount != p.List.Amount)
 }
 
 // pairBothUnpriced reports a pair whose two sides are both unpriced, so a
 // partial taint collapses to one "unknown" instead of "unknown/unknown".
-func pairBothUnpriced(p core.CostPair) bool { return !p.List.Known() && !p.Billed.Known() }
+func PairBothUnpriced(p core.CostPair) bool { return !p.List.Known() && !p.Billed.Known() }
 
 // costPairCell is the table contract: the billed value, plus "/list" when a
 // proven subscription makes the two differ, so a reader sees the actual charge
 // and the price the same tokens would cost metered.
-func costPairCell(p core.CostPair) string {
-	if pairShowsList(p) {
+func CostPairCell(p core.CostPair) string {
+	if PairShowsList(p) {
 		// After markPartial taints both sides, collapse to single "unknown"
-		if pairBothUnpriced(p) {
-			return unknownValue
+		if PairBothUnpriced(p) {
+			return UnknownValue
 		}
-		return moneyCell(p.Billed) + "/" + moneyCell(p.List)
+		return MoneyCell(p.Billed) + "/" + MoneyCell(p.List)
 	}
-	return moneyCell(p.Billed)
+	return MoneyCell(p.Billed)
 }

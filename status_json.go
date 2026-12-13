@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 	"wtm/internal/core"
+	"wtm/internal/usage"
 )
 
 // status_json.go — the status machine contract: the JSON shape, its optional
@@ -108,10 +109,10 @@ func (o optCost) MarshalJSON() ([]byte, error) {
 // both-unknown partial all omit the key. When present, a null value means the
 // list is unknown.
 func listCostJSON(p core.CostPair) *optCost {
-	if !pairShowsList(p) || pairBothUnpriced(p) {
+	if !usage.PairShowsList(p) || usage.PairBothUnpriced(p) {
 		return nil
 	}
-	return &optCost{v: moneyJSONValue(p.List)}
+	return &optCost{v: usage.MoneyJSONValue(p.List)}
 }
 
 // printJSON writes indented JSON to stdout (machine output contract).
@@ -150,11 +151,11 @@ func jsonWorktreeFrom(w core.Worktree, now time.Time, ttl time.Duration, active 
 // applyCostJSON projects the billed/list pair; listCost is emitted only when a
 // proven subscription makes it differ, and its estimate flag qualifies it.
 func applyCostJSON(j *jsonWorktree, cost core.CostPair) {
-	j.Cost = moneyJSONValue(cost.Billed)
-	j.CostEstimated = moneyIsEstimated(cost.Billed)
+	j.Cost = usage.MoneyJSONValue(cost.Billed)
+	j.CostEstimated = usage.MoneyIsEstimated(cost.Billed)
 	if lc := listCostJSON(cost); lc != nil {
 		j.ListCost = lc
-		j.ListCostEst = moneyIsEstimated(cost.List)
+		j.ListCostEst = usage.MoneyIsEstimated(cost.List)
 	}
 }
 
@@ -180,7 +181,7 @@ func ageSeconds(w core.Worktree, now time.Time) *int64 {
 	if w.Created.IsZero() {
 		return nil
 	}
-	s := seconds(now.Sub(w.Created))
+	s := usage.Seconds(now.Sub(w.Created))
 	return &s
 }
 
@@ -195,7 +196,7 @@ func applyUsageJSON(j *jsonWorktree, u *core.WorktreeUsage) {
 	if !u.HasEvents() {
 		return
 	}
-	a := seconds(u.Active())
+	a := usage.Seconds(u.Active())
 	j.ActiveSeconds = &a
 	j.Usage = usageJSON(u)
 }
@@ -214,21 +215,21 @@ func harnessUsageJSON(h *core.HarnessUsage) jsonHarnessUsage {
 	for model, m := range h.Models {
 		models[model] = modelUsageJSON(m)
 	}
-	hu := jsonHarnessUsage{Cost: moneyJSONValue(h.Cost.Billed), CostEstimated: moneyIsEstimated(h.Cost.Billed), ActiveSeconds: seconds(h.Active()), Partial: h.Partial, Models: models}
+	hu := jsonHarnessUsage{Cost: usage.MoneyJSONValue(h.Cost.Billed), CostEstimated: usage.MoneyIsEstimated(h.Cost.Billed), ActiveSeconds: usage.Seconds(h.Active()), Partial: h.Partial, Models: models}
 	if lc := listCostJSON(h.Cost); lc != nil {
 		hu.ListCost = lc
-		hu.ListCostEst = moneyIsEstimated(h.Cost.List)
+		hu.ListCostEst = usage.MoneyIsEstimated(h.Cost.List)
 	}
 	return hu
 }
 
 // modelUsageJSON projects one model's totals, derived cache metrics and list price.
 func modelUsageJSON(m *core.ModelUsage) jsonModelUsage {
-	mu := jsonModelUsage{Cost: moneyJSONValue(m.Cost.Billed), CostEstimated: moneyIsEstimated(m.Cost.Billed), ActiveSeconds: seconds(m.Active()), Partial: m.Partial, Tiers: tiersJSON(m.Tokens, m.Tiers)}
+	mu := jsonModelUsage{Cost: usage.MoneyJSONValue(m.Cost.Billed), CostEstimated: usage.MoneyIsEstimated(m.Cost.Billed), ActiveSeconds: usage.Seconds(m.Active()), Partial: m.Partial, Tiers: tiersJSON(m.Tokens, m.Tiers)}
 	mu.CacheMissTokens, mu.CacheHitRate = cacheJSON(m.Tokens)
 	if lc := listCostJSON(m.Cost); lc != nil {
 		mu.ListCost = lc
-		mu.ListCostEst = moneyIsEstimated(m.Cost.List)
+		mu.ListCostEst = usage.MoneyIsEstimated(m.Cost.List)
 	}
 	return mu
 }
@@ -243,14 +244,14 @@ func tiersJSON(tokens core.PromptTokens, tiers core.TokenTiers) map[string]jsonT
 	}
 	out := make(map[string]jsonTierUsage, core.NumTiers)
 	for t := core.Tier(0); t < core.NumTiers; t++ {
-		tu := jsonTierUsage{Cost: moneyJSONValue(tiers[t].Billed), CostEstimated: moneyIsEstimated(tiers[t].Billed)}
+		tu := jsonTierUsage{Cost: usage.MoneyJSONValue(tiers[t].Billed), CostEstimated: usage.MoneyIsEstimated(tiers[t].Billed)}
 		if !tokens.Corrupt.Has(t) {
 			n := tokens.Tier(t)
 			tu.Tokens = &n
 		}
 		if lc := listCostJSON(tiers[t]); lc != nil {
 			tu.ListCost = lc
-			tu.ListCostEst = moneyIsEstimated(tiers[t].List)
+			tu.ListCostEst = usage.MoneyIsEstimated(tiers[t].List)
 		}
 		out[core.TierJSONKeys[t]] = tu
 	}

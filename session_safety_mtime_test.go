@@ -10,7 +10,7 @@ import (
 	"wtm/internal/testutil"
 )
 
-func requireSessionTime(t *testing.T, owner string, idx sessionIndex, want time.Time) {
+func requireSessionTime(t *testing.T, owner string, idx agent.SessionIndex, want time.Time) {
 	t.Helper()
 	for _, strict := range []bool{false, true} {
 		got, err := sessionLastUsed(owner, idx, strict, nil)
@@ -26,7 +26,7 @@ func requireSessionTime(t *testing.T, owner string, idx sessionIndex, want time.
 func TestSharedSessionSafetyLastUsedContract(t *testing.T) {
 	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
 		owner := t.TempDir()
-		requireSessionTime(t, owner, sessionIndex{}, time.Time{})
+		requireSessionTime(t, owner, agent.SessionIndex{}, time.Time{})
 		newest := time.Unix(2_000_000, 0)
 		content := fmt.Sprintf("{\"cwd\":%q}\n", owner)
 		safetySession(t, a, "old", content, newest.Add(-time.Hour))

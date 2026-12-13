@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"wtm/internal/agent"
 	"wtm/internal/core"
 )
 
@@ -79,14 +80,14 @@ func freshWorktreeActivity(path string, now time.Time) (time.Time, []core.Unveri
 // clock is the caller's report instant (the same now the status run read once):
 // future mtimes are clamped to it, so a session newer than the report clock
 // cannot break determinism.
-func worktreeLastUsed(path string, idx sessionIndex, p *progress, clock time.Time) time.Time {
+func worktreeLastUsed(path string, idx agent.SessionIndex, p *progress, clock time.Time) time.Time {
 	newest, _ := readWorktreeActivityLenient(path, idx, clock, p)
 	return newest
 }
 
 // readWorktreeActivityLenient collects activity timestamps relative to now,
 // ignoring errors. Used for display where failure must not block output.
-func readWorktreeActivityLenient(path string, idx sessionIndex, now time.Time, p *progress) (time.Time, error) {
+func readWorktreeActivityLenient(path string, idx agent.SessionIndex, now time.Time, p *progress) (time.Time, error) {
 	return collectActivity(path, idx, now, false, p)
 }
 
@@ -94,13 +95,13 @@ func readWorktreeActivityLenient(path string, idx sessionIndex, now time.Time, p
 // failing on any error. Used immediately before idle-based removal where
 // unreadable activity must prevent reclamation. Strict never warns, so it
 // needs no progress handle.
-func readWorktreeActivityStrict(path string, idx sessionIndex, now time.Time) (time.Time, error) {
+func readWorktreeActivityStrict(path string, idx agent.SessionIndex, now time.Time) (time.Time, error) {
 	return collectActivity(path, idx, now, true, nil)
 }
 
 // collectActivity merges agent sessions, the checkout backlink and Git
 // modification times, clamping any future timestamp to now.
-func collectActivity(path string, idx sessionIndex, now time.Time, strict bool, p *progress) (time.Time, error) {
+func collectActivity(path string, idx agent.SessionIndex, now time.Time, strict bool, p *progress) (time.Time, error) {
 	newest, err := sessionLastUsed(path, idx, strict, p)
 	if err != nil {
 		return newest, err

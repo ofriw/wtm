@@ -1,4 +1,4 @@
-package main
+package usage
 
 import (
 	"bufio"
@@ -30,7 +30,7 @@ const piFixture = `{"type":"session","version":3,"id":"s","timestamp":"2026-01-0
 
 func parsePi(t *testing.T, lines ...string) []agent.UsageEvent {
 	t.Helper()
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n")))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n")))
 	if err != nil {
 		t.Fatalf("piUsageEvents: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestPiUsageReadErrorKeepsCompletedRecords(t *testing.T) {
 		strings.NewReader(good+"\n"),
 		failReader{err: io.ErrUnexpectedEOF},
 	))
-	parsed, err := piUsageEvents(r)
+	parsed, err := PiUsageEvents(r)
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("err = %v, want io.ErrUnexpectedEOF", err)
 	}
@@ -80,7 +80,7 @@ func TestPiUsageReadErrorKeepsCompletedRecords(t *testing.T) {
 func TestPiUsageTruncatedFinalRecordKeepsCompleted(t *testing.T) {
 	good := `{"type":"message","timestamp":"2026-01-01T00:00:01Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}`
 	cut := `{"type":"message","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"hel`
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(good + "\n" + cut)))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(good + "\n" + cut)))
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("err = %v, want io.ErrUnexpectedEOF", err)
 	}
@@ -235,10 +235,10 @@ func TestPiSpawnTokensFoldIntoWorktree(t *testing.T) {
 	if got != want {
 		t.Errorf("worktree tokens = %+v, want %+v", got, want)
 	}
-	if rate, ok := got.HitRate(); !ok || formatPercent(rate) != "14.1%" {
+	if rate, ok := got.HitRate(); !ok || FormatPercent(rate) != "14.1%" {
 		t.Errorf("hit rate = %v/%v, want 14.1%%", rate, ok)
 	}
-	if ratio, ok := got.OutputRatio(got.Context()); !ok || formatRatio(ratio) != "11.8:1" {
+	if ratio, ok := got.OutputRatio(got.Context()); !ok || FormatRatio(ratio) != "11.8:1" {
 		t.Errorf("input:output ratio = %v/%v, want 11.8:1", ratio, ok)
 	}
 }
@@ -503,7 +503,7 @@ func TestPiUsageTimestamps(t *testing.T) {
 		t.Errorf("first event at = %v, want %v", events[0].At, want)
 	}
 	// A record without a usable timestamp contributes nothing and is counted.
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(
 		`{"type":"message","timestamp":"nope","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}` + "\n")))
 	if err != nil {
 		t.Fatal(err)
@@ -532,7 +532,7 @@ func TestPiUsageSkipsCorruptLines(t *testing.T) {
 		`{"type":"message","timestamp":"2026-01-01T00:00:0`,
 		good[5], good[6], good[7],
 	}
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n")))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +554,7 @@ func TestPiUsageSkipsCorruptLines(t *testing.T) {
 // reordered oversized record is counted once, and the next good record prices.
 func TestPiUsageOversizedRecordIsDropped(t *testing.T) {
 	big := `{"type":"message","pad":"` + strings.Repeat("a", agent.MaxSessionHeader) + `","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":9}}}}`
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(big + "\n" + piUsageLine(1.5) + "\n")))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(big + "\n" + piUsageLine(1.5) + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -698,15 +698,15 @@ func TestPiSpawnCopyPairingBillsOnce(t *testing.T) {
 			paired, unpaired := filepath.Join(dir, "paired.jsonl"), filepath.Join(dir, "unpaired.jsonl")
 			testutil.WriteFile(t, paired, call+"\n"+result+"\n", 0o644)
 			testutil.WriteFile(t, unpaired, result+"\n", 0o644)
-			idx := sessionIndex{fs.Canonical(dir): {
-				{path: paired, harness: agent.PiAgent.Name},
-				{path: unpaired, harness: agent.PiAgent.Name},
+			idx := agent.SessionIndex{fs.Canonical(dir): {
+				{Path: paired, Harness: agent.PiAgent.Name},
+				{Path: unpaired, Harness: agent.PiAgent.Name},
 			}}
-			u, err := buildUsageForTest(dir, idx, nil, subscriptions{})
+			u, err := buildUsageForTest(dir, idx, nil, Subscriptions{})
 			if err != nil {
 				t.Fatalf("buildUsageForTest: %v", err)
 			}
-			if got := costPairCell(u.Cost()); got != "$0.30" {
+			if got := CostPairCell(u.Cost()); got != "$0.30" {
 				t.Fatalf("cost = %q, want $0.30 (the copied child bills once)", got)
 			}
 			if got, want := u.Tokens(), (core.PromptTokens{Input: 100, Output: 50}); got != want {
@@ -744,9 +744,9 @@ func TestPiSpawnWithoutIDCrossSessionBillsOnce(t *testing.T) {
 		return m
 	})
 	billed := dedupeKeyedEvents([][]agent.UsageEvent{a, b}, nil)
-	addBilledSession(&u, "pi", a, nil, billed[0], price, nowFunc())
-	addBilledSession(&u, "pi", b, nil, billed[1], price, nowFunc())
-	if got := costPairCell(u.Cost()); got != "$0.30" {
+	AddBilledSession(&u, "pi", a, nil, billed[0], price, testutil.Now())
+	AddBilledSession(&u, "pi", b, nil, billed[1], price, testutil.Now())
+	if got := CostPairCell(u.Cost()); got != "$0.30" {
 		t.Fatalf("cost = %q, want $0.30 (cross-session spawn bills once)", got)
 	}
 	wantTokens := core.PromptTokens{Input: 300, Output: 30, CacheRead: 5, CacheWrite5m: 2}
@@ -814,7 +814,7 @@ func TestPiOversizedNonBilledRecordsDoNotDrop(t *testing.T) {
 	user := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":[{"type":"text","text":"` + pad + `"}]}}`
 	result := `{"type":"message","timestamp":"2026-01-01T00:00:01Z","message":{"role":"toolResult","toolName":"bash","content":[{"type":"text","text":"` + pad + `"}]}}`
 	good := `{"type":"message","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","model":"m","usage":{"cost":{"total":1}}}}`
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(user + "\n" + result + "\n" + good + "\n")))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(user + "\n" + result + "\n" + good + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -898,7 +898,7 @@ func TestPiOversizedToolResultTextDoesNotDrop(t *testing.T) {
 	if len(result) <= agent.MaxSessionHeader {
 		t.Fatalf("record = %d bytes, want oversized", len(result))
 	}
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(result + "\n" + good + "\n")))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(result + "\n" + good + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -916,7 +916,7 @@ func TestPiOversizedToolResultTextDoesNotDrop(t *testing.T) {
 func TestPiOversizedToolResultWithoutToolNameIsDropped(t *testing.T) {
 	pad := strings.Repeat("a", agent.MaxSessionHeader)
 	result := `{"type":"message","timestamp":"2026-01-01T00:00:00Z","message":{"role":"toolResult","content":[{"type":"text","text":"` + pad + `"}]}}`
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(result + "\n")))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(result + "\n")))
 	if err != nil || parsed.Dropped != 1 {
 		t.Fatalf("dropped = %d, err = %v, want 1", parsed.Dropped, err)
 	}
@@ -931,7 +931,7 @@ func TestPiOversizedToolResultUsageIsDropped(t *testing.T) {
 	if len(result) <= agent.MaxSessionHeader {
 		t.Fatalf("record = %d bytes, want oversized", len(result))
 	}
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(result + "\n")))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(result + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1000,7 +1000,7 @@ func TestPiFailOpenCornersStayClosed(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(tc.line + "\n")))
+			parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(tc.line + "\n")))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1041,7 +1041,7 @@ func TestPiOversizedToolResultUsageAfterPadTaints(t *testing.T) {
 	if len(result) <= agent.MaxSessionHeader {
 		t.Fatalf("record = %d bytes, want oversized", len(result))
 	}
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(result + "\n")))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(result + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}

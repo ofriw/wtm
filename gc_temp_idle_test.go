@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
@@ -52,7 +53,7 @@ func activateTemp(t *testing.T, w core.Worktree, activity string) {
 }
 
 // Cleanup reuses discovery's real ownership index, independent of idle refresh.
-func cleanupSessionIndex(t *testing.T, repo string) sessionIndex {
+func cleanupSessionIndex(t *testing.T, repo string) agent.SessionIndex {
 	t.Helper()
 	_, idx, err := discover(repo, nil, false, time.Now())
 	if err != nil {
@@ -61,7 +62,7 @@ func cleanupSessionIndex(t *testing.T, repo string) sessionIndex {
 	return idx
 }
 
-func runIdleCleanup(t *testing.T, repo string, w core.Worktree, idx sessionIndex) (gcResult, string) {
+func runIdleCleanup(t *testing.T, repo string, w core.Worktree, idx agent.SessionIndex) (gcResult, string) {
 	t.Helper()
 	var res gcResult
 	warnings := captureStderr(t, func() {

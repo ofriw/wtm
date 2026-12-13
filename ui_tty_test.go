@@ -109,7 +109,7 @@ func TestExplicitBudgetSurvivesCapture(t *testing.T) {
 		before := fitTable(cols, wts, ctx, 0).legend()
 		captureStdout(t, func() {
 			after := fitTable(cols, wts, ctx, 0).legend()
-			if before != after || !after.tableReasons.any() {
+			if before != after || !after.tableReasons.Any() {
 				t.Fatalf("capture changed explicit unbounded layout: before=%+v after=%+v", before, after)
 			}
 		})

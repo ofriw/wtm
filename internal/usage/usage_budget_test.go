@@ -1,10 +1,11 @@
-package main
+package usage
 
 import (
 	"strings"
 	"testing"
 	"wtm/internal/core"
 	"wtm/internal/fs"
+	"wtm/internal/testutil"
 )
 
 // TestUsageBudgetAllow pins the budget reservation semantics: reservations
@@ -39,15 +40,15 @@ func TestUsageBudgetAllow(t *testing.T) {
 // reading as complete; a nil budget leaves the same report clean.
 func TestBuildUsageOverBudgetSkipped(t *testing.T) {
 	dir, idx := claudeWorktreeDir(t)
-	parts := partitionSessions([]core.Worktree{{Path: dir}}, idx)
-	u, _, err := buildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), newUsageBudget(4))
+	parts := PartitionSessions([]core.Worktree{{Path: dir}}, idx)
+	u, _, err := BuildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), LoadSubscriptions(true), testutil.Now(), newUsageBudget(4))
 	if err == nil || !strings.Contains(err.Error(), "byte budget") {
 		t.Fatalf("err = %v, want the budget skip cause", err)
 	}
 	if !u.Partial {
 		t.Error("usage partial = false, want true (a skipped session must taint)")
 	}
-	u2, _, err2 := buildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), loadSubscriptions(true), nowFunc(), nil)
+	u2, _, err2 := BuildUsageSessionsReport(dir, parts[fs.Canonical(dir)], testRates(t), LoadSubscriptions(true), testutil.Now(), nil)
 	if err2 != nil {
 		t.Fatalf("nil budget err = %v", err2)
 	}
@@ -60,19 +61,19 @@ func TestBuildUsageOverBudgetSkipped(t *testing.T) {
 // and WTM_STATUS_SKIP_USAGE=1 opts out of loading.
 func TestUsageBudgetEnvSeams(t *testing.T) {
 	t.Setenv(usageByteBudgetEnv, "0")
-	if b := usageBudgetFromEnv(nil); b != nil {
+	if b := UsageBudgetFromEnv(nil); b != nil {
 		t.Fatal("WTM_USAGE_BYTE_BUDGET=0 produced a budget, want nil")
 	}
 	t.Setenv(usageByteBudgetEnv, "abc")
-	if b := usageBudgetFromEnv(nil); b == nil {
+	if b := UsageBudgetFromEnv(nil); b == nil {
 		t.Fatal("malformed budget env disabled the cap, want the default")
 	}
 	t.Setenv(statusSkipUsageEnv, "1")
-	if !statusSkipUsage() {
+	if !StatusSkipUsage() {
 		t.Fatal("WTM_STATUS_SKIP_USAGE=1 did not skip usage")
 	}
 	t.Setenv(statusSkipUsageEnv, "0")
-	if statusSkipUsage() {
+	if StatusSkipUsage() {
 		t.Fatal("WTM_STATUS_SKIP_USAGE=0 skipped usage")
 	}
 }

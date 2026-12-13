@@ -7,6 +7,7 @@ import (
 	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
+	"wtm/internal/usage"
 )
 
 // capability.go — the integration registry. The grouped INTEGRATIONS cell, the
@@ -138,7 +139,7 @@ func isCapabilityHeader(header string) bool {
 // reach here.
 func (c capability) groupedToken(s core.CapState) string {
 	if s == core.CapPartial {
-		return c.token + notExactMarker
+		return c.token + usage.NotExactMarker
 	}
 	return c.token
 }
@@ -156,7 +157,7 @@ func wideText(s core.CapState, inUse bool) string {
 	case core.CapPartial:
 		return "partial"
 	default:
-		return dashValue
+		return usage.DashValue
 	}
 }
 

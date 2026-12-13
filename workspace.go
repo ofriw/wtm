@@ -41,7 +41,7 @@ type workspace struct {
 	root string
 	ttl  time.Duration
 	wts  []core.Worktree
-	idx  sessionIndex
+	idx  agent.SessionIndex
 }
 
 // loadWorkspace resolves the repo, TTL and inventory against the caller's
@@ -83,7 +83,7 @@ func loadGCWorkspace(g *globals, paths []string) (workspace, error) {
 	return ws, err
 }
 
-type sessionDiscovery func(*progress) (sessionIndex, []core.UnverifiedSession, error)
+type sessionDiscovery func(*progress) (agent.SessionIndex, []core.UnverifiedSession, error)
 
 func loadWorkspaceWithSessions(g *globals, p *progress, sessions sessionDiscovery, now time.Time) (workspace, error) {
 	var ws workspace
@@ -100,13 +100,13 @@ func loadWorkspaceWithSessions(g *globals, p *progress, sessions sessionDiscover
 	return ws, err
 }
 
-func buildWorktree(g git.Worktree, idx sessionIndex, ups map[string]git.Upstream, temps tempStore, p *progress, now time.Time) core.Worktree {
+func buildWorktree(g git.Worktree, idx agent.SessionIndex, ups map[string]git.Upstream, temps tempStore, p *progress, now time.Time) core.Worktree {
 	w := worktreeInventory(g, idx, ups, p, now)
 	applyTempRecord(&w, temps, p)
 	return w
 }
 
-func worktreeInventory(g git.Worktree, idx sessionIndex, ups map[string]git.Upstream, p *progress, now time.Time) core.Worktree {
+func worktreeInventory(g git.Worktree, idx agent.SessionIndex, ups map[string]git.Upstream, p *progress, now time.Time) core.Worktree {
 	pth := fs.Canonical(g.Path)
 	configs := mcpConfigs(pth, p)
 	return core.Worktree{
@@ -164,11 +164,11 @@ func applyTempRecord(w *core.Worktree, temps tempStore, p *progress) {
 // now is the single report instant the caller already read: a status run
 // clamps every derived time (LastUsed, ACTIVE, cache freshness) to the same
 // clock, so a future filesystem timestamp cannot split the run.
-func discover(root string, p *progress, failClosed bool, now time.Time) ([]core.Worktree, sessionIndex, error) {
+func discover(root string, p *progress, failClosed bool, now time.Time) ([]core.Worktree, agent.SessionIndex, error) {
 	return discoverWithSessions(root, p, discoverySessions(failClosed), now)
 }
 
-func discoverWithSessions(root string, p *progress, sessions sessionDiscovery, now time.Time) ([]core.Worktree, sessionIndex, error) {
+func discoverWithSessions(root string, p *progress, sessions sessionDiscovery, now time.Time) ([]core.Worktree, agent.SessionIndex, error) {
 	in, err := discoverInputs(root, p, sessions)
 	if err != nil {
 		return nil, nil, err
@@ -186,7 +186,7 @@ func discoverWithSessions(root string, p *progress, sessions sessionDiscovery, n
 // once and reused by inventory, activity and reclamation.
 type discoveryInputs struct {
 	raw     []git.Worktree
-	idx     sessionIndex
+	idx     agent.SessionIndex
 	unknown []core.UnverifiedSession
 	ups     map[string]git.Upstream
 	temps   tempStore
@@ -208,7 +208,7 @@ func discoverInputs(root string, p *progress, sessions sessionDiscovery) (discov
 // batch runs on the one pool (internal/fs/parallel.go) instead of a hand-rolled WaitGroup.
 type discoveryResult struct {
 	raw     []git.Worktree
-	idx     sessionIndex
+	idx     agent.SessionIndex
 	unknown []core.UnverifiedSession
 	ups     map[string]git.Upstream
 	temps   tempStore
@@ -258,7 +258,7 @@ func emitWarning(p *progress, text string) {
 }
 
 func discoverySessions(failClosed bool) sessionDiscovery {
-	return func(p *progress) (sessionIndex, []core.UnverifiedSession, error) {
+	return func(p *progress) (agent.SessionIndex, []core.UnverifiedSession, error) {
 		idx, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: failClosed, p: p})
 		return idx, nil, err
 	}

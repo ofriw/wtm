@@ -1,13 +1,11 @@
-package main
+package usage
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
@@ -19,10 +17,10 @@ import (
 // follows the deepest containing worktree, so a nested checkout is never
 // double-counted. Destructive purge keeps using the exact index.
 
-func refPaths(refs []sessionRef) []string {
+func refPaths(refs []agent.SessionRef) []string {
 	out := make([]string, len(refs))
 	for i, r := range refs {
-		out[i] = r.path
+		out[i] = r.Path
 	}
 	return out
 }
@@ -34,19 +32,19 @@ func TestSessionsUnderIncludesAllDescendants(t *testing.T) {
 	nested := fs.Canonical(filepath.Join(root, "nested"))
 	deep := fs.Canonical(filepath.Join(nested, "deep"))
 	other := fs.Canonical(filepath.Join(base, "other"))
-	idx := sessionIndex{
-		root:   {{path: "root"}},
-		sub:    {{path: "sub"}},
-		nested: {{path: "nested"}},
-		deep:   {{path: "deep"}},
-		other:  {{path: "other"}},
+	idx := agent.SessionIndex{
+		root:   {{Path: "root"}},
+		sub:    {{Path: "sub"}},
+		nested: {{Path: "nested"}},
+		deep:   {{Path: "deep"}},
+		other:  {{Path: "other"}},
 	}
 	// Descendant refs follow in sorted cwd order (nested < website), so the
 	// deepest-owned session reads before a shallower sibling.
-	if got, want := refPaths(sessionsUnder(root, idx)), []string{"root", "nested", "deep", "sub"}; !slices.Equal(got, want) {
+	if got, want := refPaths(SessionsUnder(root, idx)), []string{"root", "nested", "deep", "sub"}; !slices.Equal(got, want) {
 		t.Fatalf("root sessions = %v, want %v", got, want)
 	}
-	if got, want := refPaths(sessionsUnder(other, idx)), []string{"other"}; !slices.Equal(got, want) {
+	if got, want := refPaths(SessionsUnder(other, idx)), []string{"other"}; !slices.Equal(got, want) {
 		t.Fatalf("other sessions = %v, want %v", got, want)
 	}
 }
@@ -55,8 +53,8 @@ func TestSessionsUnderIgnoresSiblingPrefix(t *testing.T) {
 	base := t.TempDir()
 	root := fs.Canonical(filepath.Join(base, "repo"))
 	sibling := fs.Canonical(filepath.Join(base, "repo-feature"))
-	idx := sessionIndex{root: {{path: "root"}}, sibling: {{path: "sibling"}}}
-	got := refPaths(sessionsUnder(root, idx))
+	idx := agent.SessionIndex{root: {{Path: "root"}}, sibling: {{Path: "sibling"}}}
+	got := refPaths(SessionsUnder(root, idx))
 	if want := []string{"root"}; !slices.Equal(got, want) {
 		t.Fatalf("sessions = %v, want %v", got, want)
 	}
@@ -72,15 +70,15 @@ func TestPartitionSessionsDeepestOwner(t *testing.T) {
 	nested := fs.Canonical(filepath.Join(root, "nested"))
 	deep := fs.Canonical(filepath.Join(nested, "deep"))
 	other := fs.Canonical(filepath.Join(base, "other"))
-	idx := sessionIndex{
-		root:   {{path: "root"}},
-		sub:    {{path: "sub"}},
-		nested: {{path: "nested"}},
-		deep:   {{path: "deep"}},
-		other:  {{path: "other"}},
+	idx := agent.SessionIndex{
+		root:   {{Path: "root"}},
+		sub:    {{Path: "sub"}},
+		nested: {{Path: "nested"}},
+		deep:   {{Path: "deep"}},
+		other:  {{Path: "other"}},
 	}
 	wts := []core.Worktree{{Path: root}, {Path: nested}}
-	parts := partitionSessions(wts, idx)
+	parts := PartitionSessions(wts, idx)
 	if got, want := refPaths(parts[root]), []string{"root", "sub"}; !slices.Equal(got, want) {
 		t.Errorf("partition[%s] = %v, want %v", root, got, want)
 	}
@@ -102,38 +100,11 @@ func piTurnBody(cwd, start, end string, cost float64) string {
 	}, "\n") + "\n"
 }
 
-func writeTurnSession(t *testing.T, dir, name, cwd, start, end string, cost float64) sessionRef {
+func writeTurnSession(t *testing.T, dir, name, cwd, start, end string, cost float64) agent.SessionRef {
 	t.Helper()
 	path := filepath.Join(dir, name)
 	testutil.WriteFile(t, path, piTurnBody(cwd, start, end, cost), 0o644)
-	return sessionRef{path: path, harness: agent.PiAgent.Name}
-}
-
-func TestSessionLastUsedCountsDescendant(t *testing.T) {
-	base := t.TempDir()
-	root := fs.Canonical(filepath.Join(base, "repo"))
-	sub := fs.Canonical(filepath.Join(root, "website"))
-	dir := t.TempDir()
-	exact := filepath.Join(dir, "exact.jsonl")
-	descendant := filepath.Join(dir, "descendant.jsonl")
-	testutil.WriteFile(t, exact, "exact\n", 0o644)
-	testutil.WriteFile(t, descendant, "descendant\n", 0o644)
-	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
-	newest := old.Add(2 * time.Hour)
-	if err := os.Chtimes(exact, old, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(descendant, newest, newest); err != nil {
-		t.Fatal(err)
-	}
-	idx := sessionIndex{root: {{path: exact}}, sub: {{path: descendant}}}
-	got, err := sessionLastUsed(root, idx, false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.Equal(newest) {
-		t.Fatalf("last used = %v, want the descendant's %v", got, newest)
-	}
+	return agent.SessionRef{Path: path, Harness: agent.PiAgent.Name}
 }
 
 func TestBuildUsageForCountsDescendantSessions(t *testing.T) {
@@ -143,11 +114,11 @@ func TestBuildUsageForCountsDescendantSessions(t *testing.T) {
 	sessions := t.TempDir()
 	rootRef := writeTurnSession(t, sessions, "root.jsonl", root, "2026-01-01T00:00:00Z", "2026-01-01T00:05:00Z", 1)
 	subRef := writeTurnSession(t, sessions, "sub.jsonl", sub, "2026-01-01T00:10:00Z", "2026-01-01T00:17:00Z", 1)
-	idx := sessionIndex{root: {rootRef}, sub: {subRef}}
+	idx := agent.SessionIndex{root: {rootRef}, sub: {subRef}}
 
 	// The test helper routes through the production report entry, so it counts
 	// descendant sessions exactly as a one-worktree report does.
-	exact, err := buildUsageForTest(root, idx, nil, subscriptions{})
+	exact, err := buildUsageForTest(root, idx, nil, Subscriptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,8 +129,8 @@ func TestBuildUsageForCountsDescendantSessions(t *testing.T) {
 		t.Fatalf("exact cost = %v, want %v", got, want)
 	}
 
-	parts := partitionSessions([]core.Worktree{{Path: root}, {Path: sub}}, idx)
-	nested, _, err := buildUsageSessionsReport(root, parts[fs.Canonical(root)], nil, subscriptions{}, nowFunc(), nil)
+	parts := PartitionSessions([]core.Worktree{{Path: root}, {Path: sub}}, idx)
+	nested, _, err := BuildUsageSessionsReport(root, parts[fs.Canonical(root)], nil, Subscriptions{}, testutil.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

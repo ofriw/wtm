@@ -57,7 +57,7 @@ func unownedTranscript(t *testing.T, name string) string {
 	return "not valid JSON\n"
 }
 
-func assertPurgeKeepsFile(t *testing.T, owner string, idx sessionIndex, owned, keep string) {
+func assertPurgeKeepsFile(t *testing.T, owner string, idx agent.SessionIndex, owned, keep string) {
 	t.Helper()
 	before, err := os.ReadFile(keep)
 	if err != nil {
@@ -86,7 +86,7 @@ func TestPurgePreservesUnreadableFile(t *testing.T) {
 	}
 }
 
-func assertOwnedSessionPurged(t *testing.T, owner string, idx sessionIndex, owned string) {
+func assertOwnedSessionPurged(t *testing.T, owner string, idx agent.SessionIndex, owned string) {
 	t.Helper()
 	n, err := purgeSessions(owner, idx)
 	if err != nil || n != 1 || fs.Exists(owned) {
@@ -118,7 +118,7 @@ func TestUnreadableSessionFailClosed(t *testing.T) {
 	if _, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true}); err == nil || !strings.Contains(err.Error(), path) {
 		t.Fatalf("reclamation index must fail on unreadable transcript %s: %v", path, err)
 	}
-	var idx sessionIndex
+	var idx agent.SessionIndex
 	warned := captureStderr(t, func() {
 		var err error
 		idx, err = indexSessions(agent.Agents(), sessionErrPolicy{})
@@ -305,7 +305,7 @@ func TestIndexRejectsUnlistableDirectory(t *testing.T) {
 
 func TestIndexWarnsOnUnlistableDirectory(t *testing.T) {
 	owner, owned, blocked := unlistableSessionFixture(t)
-	var idx sessionIndex
+	var idx agent.SessionIndex
 	warning := captureStderr(t, func() {
 		var err error
 		idx, err = indexSessions(agent.Agents(), sessionErrPolicy{})
