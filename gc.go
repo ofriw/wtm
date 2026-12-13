@@ -370,13 +370,6 @@ func pickerGrid(candidates []core.Worktree, ctx columnContext, budget int) (stri
 	return header, body, widths
 }
 
-// pickerBudget is the label width huh can render without wrapping. It derives
-// from pickerWidth, so the live TTY size wins over a stale COLUMNS; a stale
-// export would otherwise under-size the field and hide candidates.
-func pickerBudget() int {
-	return pickerBudgetFromWidth(pickerWidth())
-}
-
 // pickerBudgetFromWidth is the label width for a given terminal width: the
 // field width minus huh's chrome and the option prefix.
 func pickerBudgetFromWidth(width int) int {
