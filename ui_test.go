@@ -680,40 +680,24 @@ func TestMultiSelectRendersEveryOption(t *testing.T) {
 }
 
 // TestMultiSelectResizeKeepsEveryOption pins the resize contract through the
-// real form update path: huh re-applies the terminal width on every window-size
-// message (huh/v2 form.go WindowSizeMsg → group.WithWidth → group.WithHeight →
-// group.Update). The wrapper must survive those updates so a later resize
-// recomputes the chrome-carrying height at the new width; otherwise a narrower
-// terminal wraps the title/description into more lines and clips candidate rows
-// again (200→60).
+// real form update path (huh/v2 form.go WindowSizeMsg → GroupWidth → WithWidth
+// → WithHeight). Long shared-prefix paths make the label rebuild observable: a
+// grid frozen at the old width renders every row truncated and identical, so
+// the branch names must survive the 200→60 shrink.
 func TestMultiSelectResizeKeepsEveryOption(t *testing.T) {
-	base := time.Now().Add(-48 * time.Hour)
-	cands := make([]core.Worktree, 4)
-	for i := 1; i <= 4; i++ {
-		// Short paths keep the composed row inside the 60-col envelope, so the
-		// only thing a stale height can hide is candidate rows.
-		cands[i-1] = core.Worktree{Path: fmt.Sprintf("/w%d", i), Branch: fmt.Sprintf("wt%d", i), LastUsed: base}
-	}
 	var sel []int
-	f := gcPickerField(cands, time.Now(), 0, false, 200)
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 200)
 	f.Value(&sel)
-	g := huh.NewGroup(f)
+	form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
 
-	// First WindowSizeMsg at 200 cols, mirroring form.go's WindowSizeMsg branch:
-	// apply the width, refresh the group viewport height, then update the group.
-	g.WithWidth(200)
-	g.WithHeight(100)
-	m, _ := g.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
-	g = m.(*huh.Group)
+	// First WindowSizeMsg at 200 cols, then a shrink to 60 cols; the form
+	// re-applies the width on each message.
+	m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	form = m.(*huh.Form)
+	m, _ = form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+	form = m.(*huh.Form)
 
-	// Resize to 60 cols: the wrapper must still be in the group (Update returns
-	// it, so huh keeps it), and WithWidth recomputes the height at 60.
-	g.WithWidth(60)
-	g.WithHeight(100)
-	m, _ = g.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
-	g = m.(*huh.Group)
-
-	v := g.View()
+	v := form.View()
 	for i := 1; i <= 4; i++ {
 		if want := fmt.Sprintf("wt%d", i); !strings.Contains(v, want) {
 			t.Errorf("resized picker hid candidate %s:\n%s", want, v)
