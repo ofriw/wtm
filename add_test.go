@@ -36,11 +36,7 @@ func addResultOf(t *testing.T, g *globals, args ...string) addResult {
 	if err != nil {
 		t.Fatalf("cmdAdd(%v): %v", args, err)
 	}
-	var res addResult
-	if err := json.Unmarshal([]byte(out), &res); err != nil {
-		t.Fatalf("add JSON %q: %v", out, err)
-	}
-	return res
+	return decodeAddResult(t, out)
 }
 
 // addTarget is the derived sibling directory for a branch: the project prefix
@@ -1224,5 +1220,56 @@ func TestResolveLocalBranchAmbiguousIsUsage(t *testing.T) {
 	_, err := core.ResolveLocalBranch(refs, "FEATURE/X", core.BranchForAdd)
 	if !errors.Is(err, core.ErrAmbiguousBranch) || !isUsage(err) {
 		t.Fatalf("ambiguous resolve = %v, want ErrAmbiguousBranch that isUsage", err)
+	}
+}
+
+// TestReportAddResultDisplayPath pins the privacy contract of human add output:
+// paths under $HOME render as ~/..., while JSON keeps canonical absolute paths.
+// The demo GIFs and any scripted output depend on the human form never leaking
+// an absolute local path.
+func TestReportAddResultDisplayPath(t *testing.T) {
+	home := t.TempDir()
+	setHomeEnv(t, home)
+	homeDev := filepath.Join(home, "dev")
+	res := addResult{
+		Path:    filepath.Join(homeDev, "app-feature-billing-fix"),
+		Branch:  "feature/billing-fix",
+		Base:    "refs/heads/main",
+		Source:  filepath.Join(homeDev, "app"),
+		Indexed: true,
+	}
+
+	out := captureStdout(t, func() {
+		if err := reportAddResult(&globals{}, res, 0); err != nil {
+			t.Fatalf("reportAddResult: %v", err)
+		}
+	})
+	// mentionsPath canonicalizes both sides, so a leaked absolute path is caught
+	// under any alias/casing spelling (Windows 8.3, macOS /var symlinks).
+	if mentionsPath(out, home) {
+		t.Fatalf("human add output leaks absolute home path:\n%s", out)
+	}
+	if !strings.Contains(out, "~"+string(os.PathSeparator)) {
+		t.Fatalf("human add output must relativize $HOME to ~:\n%s", out)
+	}
+
+	jsonOut := captureStdout(t, func() {
+		g := &globals{json: true}
+		if err := reportAddResult(g, res, 0); err != nil {
+			t.Fatalf("reportAddResult json: %v", err)
+		}
+	})
+	got := decodeAddResult(t, jsonOut)
+	for _, tc := range []struct{ name, want, have string }{
+		{"path", fs.Canonical(res.Path), got.Path},
+		{"source", fs.Canonical(res.Source), got.Source},
+	} {
+		if tc.have != tc.want {
+			t.Fatalf("JSON add output must keep canonical absolute paths: %s = %q, want %q\n%s",
+				tc.name, tc.have, tc.want, jsonOut)
+		}
+		if !filepath.IsAbs(tc.have) {
+			t.Fatalf("JSON add %s must be an absolute path: %q", tc.name, tc.have)
+		}
 	}
 }

@@ -392,7 +392,7 @@ func claudeProjectMetered(root string) (bool, error) {
 }
 
 // claudeParentScopeEnv is the operator kill switch for the ancestor-settings
-// proof walk (see README).
+// proof walk: scanning every ancestor dir for metered settings (claudeParentsMetered).
 const claudeParentScopeEnv = "WTM_CLAUDE_PARENT_SCOPE"
 
 // claudeParentScopeEnabled reports whether ancestor settings void the proof.
@@ -426,8 +426,8 @@ func claudeParentsMetered(root string) (bool, error) {
 
 // managedSettingsEnv replaces the enterprise managed-settings list, so
 // sandboxed tests never read a real machine's file. It is a test/override
-// seam that moves the subscription verdict, so README documents it beside the
-// sibling kill switches.
+// seam that moves the subscription verdict; it sits beside the sibling kill
+// switches.
 const managedSettingsEnv = "WTM_MANAGED_SETTINGS"
 
 // managedSettingsPaths lists every enterprise managed-settings.json location
