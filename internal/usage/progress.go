@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
-	"unicode"
+
+	"wtm/internal/core"
 )
 
 // Progress is the minimal render handle the usage subsystem needs from the
@@ -29,7 +29,7 @@ func (nopProgress) Detail(string)            {}
 func (nopProgress) Abort() error             { return nil }
 func (nopProgress) Context() context.Context { return context.Background() }
 func (nopProgress) Warnf(format string, a ...any) {
-	fmt.Fprint(os.Stderr, "warning: "+cleanWarningText(fmt.Sprintf(format, a...))+"\n")
+	fmt.Fprint(os.Stderr, core.WarnPrefix+core.CleanWarningText(fmt.Sprintf(format, a...))+"\n")
 }
 
 // progressOrNop maps a nil Progress (untyped nil) to nopProgress so callers
@@ -39,18 +39,6 @@ func progressOrNop(p Progress) Progress {
 		return nopProgress{}
 	}
 	return p
-}
-
-// cleanWarningText makes one warning single-line: control characters collapse
-// to spaces and whitespace runs to one space.
-func cleanWarningText(s string) string {
-	clean := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
-	return strings.Join(strings.Fields(clean), " ")
 }
 
 // progressWarn adapts a progress handle to the catalog warning seam. Warnings

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"wtm/internal/core"
 	"wtm/internal/fs"
 
 	bubblesprogress "charm.land/bubbles/v2/progress"
@@ -190,7 +191,7 @@ func noticeProgress(p *progress, format string, a ...any) {
 // warnPrefix so renderer and plain-stderr warnings cannot drift. The text is
 // cleaned at this one seam, so TUI and plain-stderr paths cannot disagree.
 func warnProgress(p *progress, format string, a ...any) {
-	text := cleanWarningText(fmt.Sprintf(format, a...))
+	text := core.CleanWarningText(fmt.Sprintf(format, a...))
 	if p == nil {
 		fmt.Fprint(os.Stderr, warnPrefix+text+"\n")
 		return

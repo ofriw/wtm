@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
@@ -23,21 +22,8 @@ import (
 // ui.go — table rendering and the interactive gc picker.
 
 // warnPrefix labels every non-fatal disclosure line, wherever it is emitted.
-const warnPrefix = "warning: "
-
-// cleanWarningText makes one warning single-line: control characters collapse
-// to spaces and whitespace runs to one space. A hostile cause (a model name
-// carrying newlines or tabs) interpolates into warnings, so only display text
-// is cleaned; raw values stay in JSON.
-func cleanWarningText(s string) string {
-	clean := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
-	return strings.Join(strings.Fields(clean), " ")
-}
+// The literal is owned by core; this alias keeps the root name for callers.
+const warnPrefix = core.WarnPrefix
 
 // warnf writes a `warning:` line to stderr. stdout stays machine-clean, so
 // every non-fatal disclosure goes through here. It is warnProgress's nil-
