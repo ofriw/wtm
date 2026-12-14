@@ -46,6 +46,12 @@ func subscriptionSandbox(t *testing.T) subscriptionSandboxEnv {
 		t.Setenv(k, "")
 	}
 	t.Setenv("WTM_MANAGED_SETTINGS", filepath.Join(home, "absent-managed-settings.json"))
+	// Clear every host override that changes a price, a proof, or the clock,
+	// mirroring the root sandbox so a developer's pinned catalog or fake time
+	// cannot leak into the moved unit tests.
+	for _, k := range []string{"WTM_NOW", "WTM_RATES", "WTM_CLAUDE_PARENT_SCOPE", "CLAUDE_CODE_CUSTOM_OAUTH_URL"} {
+		t.Setenv(k, "")
+	}
 	return subscriptionSandboxEnv{Home: home, AgentDir: agentDir, ClaudeDir: claudeDir}
 }
 
