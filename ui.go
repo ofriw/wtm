@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
@@ -430,11 +431,41 @@ func writeTable(out string, profile colorprofile.Profile) {
 // callers and goldens can pin a width without a TTY; otherwise the stdout TTY
 // width; otherwise 0, meaning unbounded.
 func widthBudget() int {
+	if n := columnsEnv(); n > 0 {
+		return n
+	}
+	return ttyWidth(os.Stdout.Fd())
+}
+
+// pickerWidth picks the width the interactive picker renders at: the live stderr
+// TTY size wins over a stale COLUMNS (an exported COLUMNS from a shrunk or
+// closed terminal must not under-size the field and hide candidates); when
+// stderr is not a terminal (e.g. wtm gc 2>file) the stdout TTY is the next
+// best live size, then COLUMNS. stderr is the fd huh renders to (huh forms
+// default to os.Stderr), so the picker sizes match what the user actually sees.
+func pickerWidth() int {
+	if w := ttyWidth(os.Stderr.Fd()); w > 0 {
+		return w
+	}
+	if w := ttyWidth(os.Stdout.Fd()); w > 0 {
+		return w
+	}
+	return columnsEnv()
+}
+
+// columnsEnv returns COLUMNS when it parses to a positive width, else 0.
+func columnsEnv() int {
 	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 {
 		return n
 	}
-	if term.IsTerminal(os.Stdout.Fd()) {
-		if w, _, err := term.GetSize(os.Stdout.Fd()); err == nil && w > 0 {
+	return 0
+}
+
+// ttyWidth returns fd's terminal width when fd is a TTY with a positive size,
+// else 0.
+func ttyWidth(fd uintptr) int {
+	if term.IsTerminal(fd) {
+		if w, _, err := term.GetSize(fd); err == nil && w > 0 {
 			return w
 		}
 	}
@@ -785,23 +816,194 @@ func interactive() bool {
 	return term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd())
 }
 
-// multiSelect shows candidates: nothing selected by default, ctrl+a selects
-// all (huh default keymap), space toggles. header becomes the field description
-// and must already carry the indent that lines it up with the option keys; an
-// empty header is a huh no-op. Returns indices into labels.
-func multiSelect(title, header string, labels []string) ([]int, error) {
+// pickerField wraps the MultiSelect so a width change recomputes the
+// chrome-carrying height and rebuilds the grid description and option labels at
+// the new width. huh re-applies the terminal width to every field on each
+// resize (huh/v2 form.go WindowSizeMsg); with a construction-time height or
+// label snapshot, a narrower terminal wraps the title/description into more
+// lines and clips or truncates candidate rows. The override keeps height and
+// labels in lockstep with huh.
+type pickerField struct {
+	*huh.MultiSelect[int]
+	title string
+	// width is the latest field width applied by WithWidth; it anchors the
+	// sizing that runs when the filter closes.
+	width int
+	// query mirrors huh's filter text value (what follows the '/' prompt),
+	// which huh does not expose. A non-empty query after the filter UI closes
+	// means the /query chip line occupies height, and a rebuild must not reset
+	// huh's filteredOptions (which would lose the filtered view).
+	query string
+	// compose rebuilds the grid description and option labels for a field
+	// width; nil when no resize-aware rebuild is needed (see WithWidth).
+	compose func(width int) (description string, labels []string)
+}
+
+// pickerContentWidth is huh's render width inside the field frame: the field
+// width minus the chrome. The picker derives its label budget and its heights
+// from it, so the two can never drift.
+func pickerContentWidth(width int) int {
+	return max(0, width-pickerChromeWidth)
+}
+
+// newPickerField builds the picker field for a field width; the label budget
+// the grid was composed at is derived from the same width.
+func newPickerField(title, header string, labels []string, width int) *pickerField {
 	opts := make([]huh.Option[int], len(labels))
 	for i, l := range labels {
 		opts[i] = huh.NewOption(l, i)
 	}
-	var sel []int
-	err := huh.NewMultiSelect[int]().
+	base := huh.NewMultiSelect[int]().
 		Title(title).
 		Description(header).
 		Options(opts...).
-		Value(&sel).
-		Run()
-	return sel, err
+		Width(width).
+		Height(multiSelectHeight(title, header, len(labels), pickerContentWidth(width))).
+		Value(new([]int))
+	return &pickerField{MultiSelect: base, title: title, width: width}
+}
+
+// Update forwards the message to the embedded MultiSelect but returns the
+// wrapper, so huh's group keeps the wrapper in place and every later
+// WindowSizeMsg reaches WithWidth. Returning the bare MultiSelect would evict
+// the wrapper after the first update and freeze the height at the construction
+// width; huh/v2 group.go replaces each field slot with Update's result.
+func (p *pickerField) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
+	wasFiltering := p.GetFiltering()
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		p.trackQuery(k)
+	}
+	_, cmd := p.MultiSelect.Update(msg)
+	if wasFiltering && !p.GetFiltering() && p.compose != nil {
+		// The filter closed. huh's SetFilter keeps the query text, so the
+		// /query chip stays and the filtered view must survive. Rebuilding via
+		// Options() would reset huh's filteredOptions to every option mid-query;
+		// rebuildFiltered re-applies the retained filter afterwards. The chip
+		// line adds one rendered row the group's viewport does not know about
+		// yet, so request a re-measure.
+		desc, labels := p.compose(p.width)
+		content := pickerContentWidth(p.width)
+		p.rebuildFiltered(desc, labels, content)
+		if p.query != "" {
+			p.Height(multiSelectHeight(p.title, desc, len(labels), content) +
+				len(wrapLines("/"+p.query, content)))
+			cmd = tea.Batch(cmd, tea.RequestWindowSize)
+		}
+	}
+	return p, cmd
+}
+
+// rebuildFiltered swaps the description and option labels for a new width while
+// keeping a filtered subset active. huh's Options() resets filteredOptions to
+// every option, so a retained filter is re-applied afterwards by re-entering
+// filtering and letting huh recompute the subset from the current filter text.
+func (p *pickerField) rebuildFiltered(desc string, labels []string, width int) {
+	p.rebuild(desc, labels, width)
+	if p.query == "" {
+		return
+	}
+	p.Filtering(true)
+	p.MultiSelect.Update(tea.KeyPressMsg{Code: tea.KeyF5})
+	p.Filtering(false)
+}
+
+// trackQuery mirrors huh's filter text value, which huh does not expose. While
+// filtering, huh appends printable text and trims on backspace; Enter/Esc
+// close the filter UI (SetFilter) retaining the value, and Esc outside
+// filtering clears it (ClearFilter). Nav keys and key combos carry an empty
+// Text, so they never append.
+func (p *pickerField) trackQuery(k tea.KeyPressMsg) {
+	if p.GetFiltering() {
+		if k.Code == tea.KeyBackspace {
+			if r := []rune(p.query); len(r) > 0 {
+				p.query = string(r[:len(r)-1])
+			}
+			return
+		}
+		if k.Text != "" {
+			p.query += k.Text
+		}
+		return
+	}
+	if k.Code == tea.KeyEsc {
+		p.query = ""
+	}
+}
+
+// WithWidth re-applies the width, the label grid, and the height that fits
+// every option at that width. width is the field width; the content width
+// inside the frame is width - pickerChromeWidth.
+func (p *pickerField) WithWidth(width int) huh.Field {
+	if width == p.width {
+		return p
+	}
+	p.MultiSelect.WithWidth(width)
+	p.width = width
+	if p.compose == nil {
+		return p
+	}
+	desc, labels := p.compose(width)
+	content := pickerContentWidth(width)
+	if p.GetFiltering() {
+		// Height only while filtering: applying Options would reset huh's
+		// filteredOptions mid-query, so defer the label rebuild to filter exit.
+		p.Height(multiSelectHeight(p.title, desc, len(labels), content))
+		return p
+	}
+	if p.query != "" {
+		// A retained filter is active: rebuilding via Options() would lose the
+		// filtered view; refresh only description and height (chip included).
+		p.Description(desc)
+		p.Height(multiSelectHeight(p.title, desc, len(labels), content) +
+			len(wrapLines("/"+p.query, content)))
+		return p
+	}
+	p.rebuild(desc, labels, content)
+	return p
+}
+
+// rebuild swaps the description and option labels for a new width while
+// preserving the selected candidate ids (options are keyed by candidate index,
+// so selection survives the rebuild). The height is recomputed from the new
+// labels so every candidate stays visible at the new width.
+func (p *pickerField) rebuild(description string, labels []string, width int) {
+	var chosen map[int]bool
+	if vals, ok := p.GetValue().([]int); ok {
+		chosen = make(map[int]bool, len(vals))
+		for _, v := range vals {
+			chosen[v] = true
+		}
+	}
+	opts := make([]huh.Option[int], len(labels))
+	for i, l := range labels {
+		opts[i] = huh.NewOption(l, i).Selected(chosen[i])
+	}
+	p.MultiSelect = p.MultiSelect.Options(opts...).Description(description)
+	p.Height(multiSelectHeight(p.title, description, len(labels), width))
+}
+
+// run drives the field through a form; huh.Run keeps the wrapper in the group,
+// so WithWidth overrides still apply.
+func (p *pickerField) run() error {
+	return huh.Run(p)
+}
+
+// multiSelectHeight is the total huh field height that shows every option.
+// huh sizes its option viewport as (field height - title - description)
+// (huh/v2 field_multiselect.go updateViewportSize), so leaving the height unset
+// makes it measure the whole field and subtract the title and description
+// twice: options past n-chrome are silently clipped. The height must therefore
+// carry the chrome itself. width is huh's content width — the field width minus
+// the frame — so the wrapped line counts match what huh draws.
+func multiSelectHeight(title, description string, options, width int) int {
+	return len(wrapLines(title, width)) + len(wrapLines(description, width)) + options
+}
+
+// wrapLines breaks s at width and returns every rendered line. The breakpoints
+// mirror huh's own wrap (huh/v2 wrap.go); pass huh's content width so the counts
+// agree with what huh draws. width <= 0 keeps the explicit lines unbroken.
+func wrapLines(s string, width int) []string {
+	return strings.Split(lipgloss.Wrap(s, width, ",.-; "), "\n")
 }
 
 // confirm asks a yes/no question; def is the preselected answer.

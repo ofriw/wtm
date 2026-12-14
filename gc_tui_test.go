@@ -86,7 +86,9 @@ func (p *ttyPoll) waitContains(sub string, timeout time.Duration, childDone <-ch
 	}
 }
 
-func gcTTYEnv() []string { return childTerminalEnv([]string{"TERM=xterm"}) }
+func gcTTYEnv(overrides ...string) []string {
+	return childTerminalEnv(append([]string{"TERM=xterm"}, overrides...))
+}
 
 // gcTTYWidth is the default pty width: wide enough that every form line stays
 // unwrapped, so polled titles are contiguous in the stripped stream.
@@ -143,6 +145,12 @@ func drainPTY(master *os.File, sink func([]byte), wg *sync.WaitGroup) {
 // runGCTTY runs the real `wtm gc` behind ptys, replays steps, and returns the
 // child's stdout, stderr and exit code. Extra args are appended after "gc".
 func runGCTTY(t *testing.T, repo string, cols int, steps []gcTUIStep, args ...string) (stdout, stderr string, rc int) {
+	return runGCTTYEnv(t, repo, cols, nil, steps, args...)
+}
+
+// runGCTTYEnv is runGCTTY with extra env overrides (e.g. a stale COLUMNS) for
+// environment-precedence contracts.
+func runGCTTYEnv(t *testing.T, repo string, cols int, extraEnv []string, steps []gcTUIStep, args ...string) (stdout, stderr string, rc int) {
 	t.Helper()
 
 	masterIn, slaveIn := openTTY(t, cols)
@@ -151,7 +159,7 @@ func runGCTTY(t *testing.T, repo string, cols int, steps []gcTUIStep, args ...st
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = repo
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slaveIn, slaveIn, slaveErr
-	cmd.Env = gcTTYEnv()
+	cmd.Env = gcTTYEnv(extraEnv...)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start wtm gc: %v", err)
 	}
@@ -228,15 +236,27 @@ func exitCode(t *testing.T, what string, err error) int {
 // and must never be offered by the picker.
 func gcTUIFixture(t *testing.T) (repo, wt1, session string) {
 	t.Helper()
+	repo, wts, sessions := gcTUIFixtureN(t, 1)
+	return repo, wts[0], sessions[0]
+}
+
+// gcTUIFixtureN seeds n UNUSED candidates, each on its own branch and with its
+// own stale session, so a picker test can prove that every candidate renders.
+func gcTUIFixtureN(t *testing.T, n int) (repo string, wts, sessions []string) {
+	t.Helper()
 	sandbox(t)
 	repo = testutil.InitRepo(t, "main")
 	testutil.WriteFile(t, filepath.Join(repo, "README.md"), "hello\n", 0o644)
 	testutil.GitCommit(t, repo, "seed", "README.md")
-	wt1 = filepath.Join(filepath.Dir(repo), "wt1")
-	testutil.GitWorktreeAdd(t, repo, wt1, "wt1", "main")
-	session = mkSession(t, wt1, "s-wt1", gcTUISeedTime())
-	backdateGitActivity(t, wt1, gcTUISeedTime())
-	return repo, wt1, session
+	for i := 1; i <= n; i++ {
+		name := fmt.Sprintf("wt%d", i)
+		wt := filepath.Join(filepath.Dir(repo), name)
+		testutil.GitWorktreeAdd(t, repo, wt, name, "main")
+		sessions = append(sessions, mkSession(t, wt, "s-"+name, gcTUISeedTime()))
+		backdateGitActivity(t, wt, gcTUISeedTime())
+		wts = append(wts, wt)
+	}
+	return repo, wts, sessions
 }
 
 // gcTUISeedTime converts the fixed fixture date; panicking is fine for a
@@ -347,6 +367,47 @@ func TestGCTUIDeclineAborts(t *testing.T) {
 	}
 	assertWorktreeIntact(t, wt1, session)
 	assertWorktreeListed(t, repo, wt1)
+}
+
+// TestGCTUIPickerListsEveryCandidate pins the selection contract: the picker
+// must render one row per unused worktree. huh clips its option viewport when
+// the field height excludes the title and description, which hides candidates
+// while the title still counts them.
+func TestGCTUIPickerListsEveryCandidate(t *testing.T) {
+	for _, cols := range []int{gcTTYWidth, 60} {
+		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
+			repo, _, _ := gcTUIFixtureN(t, 4)
+			_, stderr, rc := runGCTTY(t, repo, cols, []gcTUIStep{
+				{want: "Select worktrees to remove", send: "\r"},
+			}, "--progress", "never")
+			if rc != 0 {
+				t.Fatalf("rc = %d, want 0; stderr:\n%s", rc, stderr)
+			}
+			for i := 1; i <= 4; i++ {
+				if branch := fmt.Sprintf("wt%d", i); !strings.Contains(stderr, branch) {
+					t.Errorf("picker hid candidate %s at %d cols; title counts 4 but rows are clipped; stderr:\n%s", branch, cols, stderr)
+				}
+			}
+		})
+	}
+}
+
+// TestGCTUIPickerStaleColumns pins the width-source contract: a stale COLUMNS
+// exported from a wider terminal must not under-size the picker. The live TTY
+// size wins, so every candidate stays visible even though env claims 200 cols.
+func TestGCTUIPickerStaleColumns(t *testing.T) {
+	repo, _, _ := gcTUIFixtureN(t, 4)
+	_, stderr, rc := runGCTTYEnv(t, repo, 60, []string{"COLUMNS=200"}, []gcTUIStep{
+		{want: "Select worktrees to remove", send: "\r"},
+	}, "--progress", "never")
+	if rc != 0 {
+		t.Fatalf("rc = %d, want 0; stderr:\n%s", rc, stderr)
+	}
+	for i := 1; i <= 4; i++ {
+		if branch := fmt.Sprintf("wt%d", i); !strings.Contains(stderr, branch) {
+			t.Errorf("stale COLUMNS hid candidate %s; title counts 4 but rows are clipped; stderr:\n%s", branch, stderr)
+		}
+	}
 }
 
 // TestGCPickerNarrowWidth pins the fit contract: at 80 columns every rendered

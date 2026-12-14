@@ -6,9 +6,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"wtm/internal/core"
 )
 
 // ui_test.go — pure width-budget and color contracts for ui.go. No TTY, no clock.
@@ -630,6 +635,249 @@ func TestStatusCellStyleNonValuesRecede(t *testing.T) {
 		if got := render(header, "$1.00"); strings.Contains(got, "\x1b[2m") {
 			t.Errorf("render(%s, \"$1.00\") = %q, want no faint ANSI", header, got)
 		}
+	}
+}
+
+// multiSelectFixtureCandidates seeds n candidates with long sandbox-like paths
+// so the grid header fills the budget and the wrap-width contract is exercised.
+func multiSelectFixtureCandidates(n int) []core.Worktree {
+	base := time.Now().Add(-48 * time.Hour)
+	// Synthetic portable sandbox root of comparable length to a real macOS
+	// TMPDIR, so the wrap-width contract is exercised identically on every host.
+	long := "sbx/" + strings.Repeat("sandbox/", 7) + "wt"
+	out := make([]core.Worktree, n)
+	for i := 1; i <= n; i++ {
+		out[i-1] = core.Worktree{
+			Path:     fmt.Sprintf("%s%d", long, i),
+			Branch:   fmt.Sprintf("wt%d", i),
+			LastUsed: base,
+		}
+	}
+	return out
+}
+
+// renderMultiSelectAt renders the production picker field at cols.
+func renderMultiSelectAt(cols int) string {
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, cols)
+	f.WithWidth(cols)
+	return f.View()
+}
+
+// renderedCandidateRows counts the option rows in a rendered picker view: each
+// candidate label (wtN) appears on exactly one line, so the line count equals
+// the number of visible candidates.
+func renderedCandidateRows(v string, n int) int {
+	count := 0
+	for _, line := range strings.Split(v, "\n") {
+		for i := 1; i <= n; i++ {
+			if strings.Contains(line, fmt.Sprintf("wt%d", i)) {
+				count++
+				break
+			}
+		}
+	}
+	return count
+}
+
+// renderedCandidateBullets counts the visible option rows in a rendered picker
+// view by their bullet marker. Unlike renderedCandidateRows it works even when
+// the grid drops the identifying columns at very narrow widths.
+func renderedCandidateBullets(v string) int {
+	count := 0
+	for _, line := range strings.Split(v, "\n") {
+		if strings.Contains(line, "•") {
+			count++
+		}
+	}
+	return count
+}
+
+// TestMultiSelectRendersEveryOption pins the candidate-visibility contract: the
+// rendered field must show one option row per candidate at every width, the way
+// the picker promises. The sweep covers the fencepost widths between the pinned
+// cases so wrap parity drift cannot clip a trailing row unnoticed.
+func TestMultiSelectRendersEveryOption(t *testing.T) {
+	widths := []int{200, 80, 60, 55, 50, 44}
+	for w := 61; w <= 199; w++ {
+		widths = append(widths, w)
+	}
+	for _, cols := range widths {
+		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
+			v := renderMultiSelectAt(cols)
+			if got := renderedCandidateRows(v, 4); got != 4 {
+				t.Errorf("picker rendered %d/4 candidate rows at %d cols:\n%s", got, cols, v)
+			}
+		})
+	}
+}
+
+// TestMultiSelectRendersEveryOptionNarrow pins the candidate-visibility contract
+// below the pinned widths: every option row stays visible down to very narrow
+// widths, even when the grid drops the identifying columns (which render as
+// date-only rows).
+func TestMultiSelectRendersEveryOptionNarrow(t *testing.T) {
+	for _, cols := range []int{40, 35, 30} {
+		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
+			v := renderMultiSelectAt(cols)
+			if got := renderedCandidateBullets(v); got != 4 {
+				t.Errorf("picker rendered %d/4 option rows at %d cols:\n%s", got, cols, v)
+			}
+		})
+	}
+}
+
+// TestMultiSelectResizeWhileFilteringKeepsEveryOption pins the resize-while-
+// filter contract: a window-size shrink that lands while the filter is open
+// must not leave the field clipped after the filter closes. The height/label
+// rebuild is deferred to filter exit, so every candidate must still render.
+func TestMultiSelectResizeWhileFilteringKeepsEveryOption(t *testing.T) {
+	var sel []int
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 200)
+	f.Value(&sel)
+	form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+
+	m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	form = m.(*huh.Form)
+
+	// Open the filter and type a matcher that keeps all four candidates.
+	m, _ = form.Update(tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}))
+	form = m.(*huh.Form)
+	m, _ = form.Update(tea.KeyPressMsg(tea.Key{Text: "w", Code: 'w'}))
+	form = m.(*huh.Form)
+
+	// Shrink while the filter is open, then close it. The close adds the
+	// /query chip line and requests a re-measure; simulate the follow-up
+	// window size so the group viewport fits the field again.
+	m, _ = form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+	form = m.(*huh.Form)
+	m, _ = form.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc}))
+	form = m.(*huh.Form)
+	m, _ = form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+	form = m.(*huh.Form)
+
+	v := form.View()
+	if got := renderedCandidateRows(v, 4); got != 4 {
+		t.Errorf("resized picker while filtering rendered %d/4 candidate rows:\n%s", got, v)
+	}
+}
+
+// TestMultiSelectResizeKeepsEveryOption pins the resize contract through the
+// real form update path (huh/v2 form.go WindowSizeMsg → GroupWidth → WithWidth
+// → WithHeight). Long shared-prefix paths make the label rebuild observable: a
+// grid frozen at the old width renders every row truncated and identical, so
+// the branch names must survive the 200→60 shrink.
+func TestMultiSelectResizeKeepsEveryOption(t *testing.T) {
+	var sel []int
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 200)
+	f.Value(&sel)
+	form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+
+	// First WindowSizeMsg at 200 cols, then a shrink to 60 cols; the form
+	// re-applies the width on each message.
+	m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	form = m.(*huh.Form)
+	m, _ = form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+	form = m.(*huh.Form)
+
+	v := form.View()
+	if got := renderedCandidateRows(v, 4); got != 4 {
+		t.Errorf("resized picker rendered %d/4 candidate rows:\n%s", got, v)
+	}
+}
+
+// TestMultiSelectHeaderNotSplit pins the header-fit contract: the indented grid
+// header must render as one line. Wrapping the description at the label budget
+// splits it (the header line is budget+4 wide); wrapping at huh's content width
+// keeps it intact.
+func TestMultiSelectHeaderNotSplit(t *testing.T) {
+	for _, cols := range []int{80, 70} {
+		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
+			v := renderMultiSelectAt(cols)
+			for _, line := range strings.Split(v, "\n") {
+				if strings.Contains(line, "UPSTREAM") && !strings.Contains(line, "PATH") {
+					t.Errorf("grid header split at %d cols; UPSTREAM landed unindented:\n%s", cols, v)
+				}
+			}
+		})
+	}
+}
+
+// sendPickerKeys feeds key presses through the form's real update path.
+func sendPickerKeys(form *huh.Form, keys ...tea.KeyPressMsg) *huh.Form {
+	for _, k := range keys {
+		m, _ := form.Update(k)
+		form = m.(*huh.Form)
+	}
+	return form
+}
+
+// TestMultiSelectFilterSurvivesAcceptAndResize pins the filter-preservation
+// contract: accepting a filter (Enter) must keep the filtered view (the /query
+// chip lists the single filtered candidate, not all four), and ctrl+a must
+// select only the filtered candidate.
+func TestMultiSelectFilterSurvivesAcceptAndResize(t *testing.T) {
+	// Accept keeps the filtered view: the list shows one bullet and ctrl+a
+	// selects only the filtered candidate.
+	t.Run("accept-keeps-filter", func(t *testing.T) {
+		var sel []int
+		f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 200)
+		f.Value(&sel)
+		form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+		m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+		form = m.(*huh.Form)
+		form = sendPickerKeys(form,
+			tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}),
+			tea.KeyPressMsg(tea.Key{Text: "w", Code: 'w'}),
+			tea.KeyPressMsg(tea.Key{Text: "t", Code: 't'}),
+			tea.KeyPressMsg(tea.Key{Text: "1", Code: '1'}),
+			tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}),
+		)
+		// The close requested a re-measure (the chip adds a line); simulate the
+		// follow-up window size so the group viewport fits the field again.
+		m, _ = form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+		form = m.(*huh.Form)
+		if got := renderedCandidateBullets(form.View()); got != 1 {
+			t.Fatalf("accepted /wt1 rendered %d bullets, want 1:\n%s", got, form.View())
+		}
+		sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: 'a', Mod: tea.ModCtrl}))
+		if !slices.Equal(sel, []int{0}) {
+			t.Errorf("ctrl+a selected %v, want [0]", sel)
+		}
+	})
+}
+
+// TestMultiSelectQueryChipDoesNotClipAtNarrowWidth pins the chip-height
+// contract: closing a filter (Enter or Esc; both retain the query) leaves the
+// /query chip line on screen, and the height must include it or the last
+// candidate gets clipped at narrow widths.
+func TestMultiSelectQueryChipDoesNotClipAtNarrowWidth(t *testing.T) {
+	for _, close := range []struct {
+		name string
+		key  tea.Key
+	}{
+		{"enter", tea.Key{Code: tea.KeyEnter}},
+		{"esc", tea.Key{Code: tea.KeyEsc}},
+	} {
+		t.Run("60cols-close-"+close.name, func(t *testing.T) {
+			var sel []int
+			f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 60)
+			f.Value(&sel)
+			form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+			m, _ := form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+			form = m.(*huh.Form)
+			form = sendPickerKeys(form,
+				tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}),
+				tea.KeyPressMsg(tea.Key{Text: "w", Code: 'w'}),
+			)
+			form = sendPickerKeys(form, tea.KeyPressMsg(close.key))
+			// The close requested a re-measure (the chip adds a line); simulate the
+			// follow-up window size so the group viewport fits the field again.
+			m, _ = form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+			form = m.(*huh.Form)
+			if got := renderedCandidateBullets(form.View()); got != 4 {
+				t.Errorf("closing the filter rendered %d/4 bullets, want 4 (chip line must not clip a candidate):\n%s", got, form.View())
+			}
+		})
 	}
 }
 
