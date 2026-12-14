@@ -273,7 +273,7 @@ func withStdout(t *testing.T, stdout *os.File, fn func()) {
 }
 
 func captureStdout(t *testing.T, fn func()) string { return capture(t, &os.Stdout, fn) }
-func captureStderr(t *testing.T, fn func()) string { return capture(t, &os.Stderr, fn) }
+func captureStderr(t *testing.T, fn func()) string { return testutil.CaptureStderr(t, fn) }
 
 // childTerminalEnv keeps CLI fixtures independent of the invoking terminal.
 // Explicit overrides remain available for environment-precedence contracts.
