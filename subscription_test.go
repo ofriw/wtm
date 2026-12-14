@@ -978,6 +978,15 @@ func TestClaudeAccountOversizedWarns(t *testing.T) {
 	if !strings.Contains(errOut, "67108865") || !strings.Contains(errOut, "list price") {
 		t.Fatalf("warning must name the size and the list-price fallback:\n%s", errOut)
 	}
+	// The oversized account grants no proof: the seeded Claude turn bills at
+	// list price with no subscription discount.
+	u := buildClaudeUsage(t, dir, idx)
+	if got := costPairCell(u.Cost()); got != "$0.10" {
+		t.Fatalf("cost = %q, want list price $0.10 (no subscription discount)", got)
+	}
+	if _, ok := worktreeJSON(t, &u)["listCost"]; ok {
+		t.Error("unproven oversized account must omit listCost")
+	}
 }
 
 // TestStatusWarnsOnRefusedProjectSettings pins the e2e path: status finishes and
