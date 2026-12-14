@@ -96,7 +96,7 @@ func pinStaleCatalog(t *testing.T, body string) string {
 	t.Helper()
 	path := isolatedRatesCache(t)
 	testutil.WriteFile(t, path, body, 0o644)
-	old := time.Now().Add(-24*time.Hour - time.Hour)
+	old := time.Now().Add(-usage.RatesCacheTTL - time.Hour)
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestCatalogInvalidRateWarns(t *testing.T) {
 					}
 				}
 			} else {
-				c = warnNoRenderer(t, want...)
+				c = warnNoRenderer(t, "", want...)
 			}
 			price := usage.UsagePricer(agent.Agent{Name: "claude", CatalogRated: true}, c, usage.Subscriptions{}, nil)
 			var u core.WorktreeUsage
@@ -242,13 +242,13 @@ func TestCatalogInvalidRateWarns(t *testing.T) {
 	}
 }
 
-// warnNoRenderer loads the catalog with no progress handle, as --json and every
-// non-TTY run do, and pins that each want string reaches stderr.
-func warnNoRenderer(t *testing.T, want ...string) usage.Catalog {
+// warnNoRenderer loads the catalog from url with no progress handle, as --json
+// and every non-TTY run do, and pins that each want string reaches stderr.
+func warnNoRenderer(t *testing.T, url string, want ...string) usage.Catalog {
 	t.Helper()
 	var c usage.Catalog
 	var err error
-	out := captureStderr(t, func() { c, err = usage.LoadCatalogReporting(nil, nowFunc()) })
+	out := captureStderr(t, func() { c, err = usage.LoadCatalogFromURL(url, nil, nowFunc()) })
 	if err != nil {
 		t.Fatalf("loadCatalogFromNotify: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestCorruptCacheWarnsAndRefetches(t *testing.T) {
 				}
 				return
 			}
-			if c := warnNoRenderer(t, path, "refetching"); len(c) == 0 {
+			if c := warnNoRenderer(t, url, path, "refetching"); len(c) == 0 {
 				t.Errorf("catalog = %v, want the fetched copy", c)
 			}
 			if err := os.RemoveAll(path); err != nil {
@@ -322,7 +322,10 @@ func TestCorruptCacheWarnsAndRefetches(t *testing.T) {
 			if err := os.Mkdir(path, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			warnNoRenderer(t, path, "refetching")
+			warnNoRenderer(t, url, path, "refetching")
+			if hits.Load() != 2 {
+				t.Errorf("fetches = %d, want 2: the local fixture must supply both refetches", hits.Load())
+			}
 		})
 	}
 }
