@@ -745,10 +745,14 @@ func TestMultiSelectResizeWhileFilteringKeepsEveryOption(t *testing.T) {
 	m, _ = form.Update(tea.KeyPressMsg(tea.Key{Text: "w", Code: 'w'}))
 	form = m.(*huh.Form)
 
-	// Shrink while the filter is open, then close it.
+	// Shrink while the filter is open, then close it. The close adds the
+	// /query chip line and requests a re-measure; simulate the follow-up
+	// window size so the group viewport fits the field again.
 	m, _ = form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
 	form = m.(*huh.Form)
 	m, _ = form.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc}))
+	form = m.(*huh.Form)
+	m, _ = form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
 	form = m.(*huh.Form)
 
 	v := form.View()
@@ -793,6 +797,85 @@ func TestMultiSelectHeaderNotSplit(t *testing.T) {
 				if strings.Contains(line, "UPSTREAM") && !strings.Contains(line, "PATH") {
 					t.Errorf("grid header split at %d cols; UPSTREAM landed unindented:\n%s", cols, v)
 				}
+			}
+		})
+	}
+}
+
+// sendPickerKeys feeds key presses through the form's real update path.
+func sendPickerKeys(form *huh.Form, keys ...tea.KeyPressMsg) *huh.Form {
+	for _, k := range keys {
+		m, _ := form.Update(k)
+		form = m.(*huh.Form)
+	}
+	return form
+}
+
+// TestMultiSelectFilterSurvivesAcceptAndResize pins the filter-preservation
+// contract: accepting a filter (Enter) must keep the filtered view (the /query
+// chip lists the single filtered candidate, not all four), and ctrl+a must
+// select only the filtered candidate.
+func TestMultiSelectFilterSurvivesAcceptAndResize(t *testing.T) {
+	// Accept keeps the filtered view: the list shows one bullet and ctrl+a
+	// selects only the filtered candidate.
+	t.Run("accept-keeps-filter", func(t *testing.T) {
+		var sel []int
+		f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 200)
+		f.Value(&sel)
+		form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+		m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+		form = m.(*huh.Form)
+		form = sendPickerKeys(form,
+			tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}),
+			tea.KeyPressMsg(tea.Key{Text: "w", Code: 'w'}),
+			tea.KeyPressMsg(tea.Key{Text: "t", Code: 't'}),
+			tea.KeyPressMsg(tea.Key{Text: "1", Code: '1'}),
+			tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}),
+		)
+		// The close requested a re-measure (the chip adds a line); simulate the
+		// follow-up window size so the group viewport fits the field again.
+		m, _ = form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+		form = m.(*huh.Form)
+		if got := renderedCandidateBullets(form.View()); got != 1 {
+			t.Fatalf("accepted /wt1 rendered %d bullets, want 1:\n%s", got, form.View())
+		}
+		sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: 'a', Mod: tea.ModCtrl}))
+		if !slices.Equal(sel, []int{0}) {
+			t.Errorf("ctrl+a selected %v, want [0]", sel)
+		}
+	})
+}
+
+// TestMultiSelectQueryChipDoesNotClipAtNarrowWidth pins the chip-height
+// contract: closing a filter (Enter or Esc; both retain the query) leaves the
+// /query chip line on screen, and the height must include it or the last
+// candidate gets clipped at narrow widths.
+func TestMultiSelectQueryChipDoesNotClipAtNarrowWidth(t *testing.T) {
+	for _, close := range []struct {
+		name string
+		key  tea.Key
+	}{
+		{"enter", tea.Key{Code: tea.KeyEnter}},
+		{"esc", tea.Key{Code: tea.KeyEsc}},
+	} {
+		t.Run("60cols-close-"+close.name, func(t *testing.T) {
+			var sel []int
+			f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 60)
+			f.Value(&sel)
+			form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+			m, _ := form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+			form = m.(*huh.Form)
+			form = sendPickerKeys(form,
+				tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}),
+				tea.KeyPressMsg(tea.Key{Text: "w", Code: 'w'}),
+			)
+			form = sendPickerKeys(form, tea.KeyPressMsg(close.key))
+			// The close requested a re-measure (the chip adds a line); simulate the
+			// follow-up window size so the group viewport fits the field again.
+			m, _ = form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+			form = m.(*huh.Form)
+			if got := renderedCandidateBullets(form.View()); got != 4 {
+				t.Errorf("closing the filter rendered %d/4 bullets, want 4 (chip line must not clip a candidate):\n%s", got, form.View())
 			}
 		})
 	}
