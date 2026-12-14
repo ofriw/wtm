@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -231,7 +230,6 @@ func TestGCPickerColumnBudget(t *testing.T) {
 	headers := columnHeaders(gcPickerColumns)
 	rows := gridRows(gcPickerColumns, candidates, columnContext{now: now, ttl: ttl})
 	for _, cols := range []int{200, 120, 80, 60, 44} {
-		t.Setenv("COLUMNS", strconv.Itoa(cols))
 		widths := columnWidths(headers, rows, pickerBudgetFromWidth(cols))
 		if got := lineWidth(widths) + pickerChromeWidth + pickerOptionPrefixWidth; got > cols {
 			t.Errorf("picker line = %d cells at %d cols, want <= %d", got, cols, cols)
