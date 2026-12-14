@@ -17,9 +17,10 @@ import (
 
 	"wtm/internal/agent"
 	"wtm/internal/core"
+	"wtm/internal/usage"
 )
 
-const usage = `wtm — worktree manager
+const usageText = `wtm — worktree manager
 
 usage:
   wtm [options]                    status of all worktrees (default command)
@@ -96,7 +97,7 @@ func dispatchSubcommand(cmd string, g *globals, rest []string) error {
 	case "config":
 		return cmdConfig(g, rest)
 	case "help":
-		fmt.Print(usage)
+		fmt.Print(usageText)
 		return errHelpOK
 	}
 	return usagef("unknown command %q", cmd)
@@ -117,8 +118,8 @@ func dispatch(cmd string, g *globals, rest []string) error {
 // wireAgentParsers assigns each descriptor's session parser before any usage
 // read (contract: Agent.ParseUsage); tests share this wiring.
 func wireAgentParsers() {
-	agent.PiAgent.ParseUsage = piUsageEvents
-	agent.ClaudeAgent.ParseUsage = claudeUsageEvents
+	agent.PiAgent.ParseUsage = usage.PiUsageEvents
+	agent.ClaudeAgent.ParseUsage = usage.ClaudeUsageEvents
 }
 
 func run(args []string) int {
@@ -129,7 +130,7 @@ func run(args []string) int {
 	g.register(fs)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Print(usage)
+			fmt.Print(usageText)
 			return 0
 		}
 		return fail(usagef("%v", err))
@@ -153,7 +154,7 @@ func fail(err error) int {
 	var ue usageError
 	if errors.As(err, &ue) {
 		fmt.Fprintln(os.Stderr, "wtm:", err)
-		fmt.Fprint(os.Stderr, usage)
+		fmt.Fprint(os.Stderr, usageText)
 		return 2
 	}
 	fmt.Fprintln(os.Stderr, "wtm:", err)
@@ -203,7 +204,7 @@ func parseSub(fs *flag.FlagSet, g *globals, args []string) ([]string, error) {
 		if err := fs.Parse(args); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				printSubFlags(fs, g)
-				fmt.Print(usage)
+				fmt.Print(usageText)
 				return nil, errHelpOK
 			}
 			return nil, usagef("%s: %v", fs.Name(), err)

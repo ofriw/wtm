@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"wtm/internal/core"
 	"wtm/internal/fs"
 
 	bubblesprogress "charm.land/bubbles/v2/progress"
@@ -131,6 +132,17 @@ func (p *progress) detail(text string) {
 	p.send(progressEvent{kind: evDetail, text: text})
 }
 
+// The usage subsystem's Progress seam. Detail/Abort/Context delegate to the
+// equivalent internal methods; Warnf routes through warnProgress so warnings
+// ride the renderer's notice path when one runs, else plain stderr.
+func (p *progress) Detail(text string) { p.detail(text) }
+
+func (p *progress) Abort() error { return p.abort() }
+
+func (p *progress) Context() context.Context { return p.context() }
+
+func (p *progress) Warnf(format string, a ...any) { warnProgress(p, format, a...) }
+
 // notice asks the renderer to print a persistent line above the progress line.
 // A plain stderr write during the renderer would be overwritten by the next
 // frame, which would silently drop a destructive-action disclosure.
@@ -179,7 +191,7 @@ func noticeProgress(p *progress, format string, a ...any) {
 // warnPrefix so renderer and plain-stderr warnings cannot drift. The text is
 // cleaned at this one seam, so TUI and plain-stderr paths cannot disagree.
 func warnProgress(p *progress, format string, a ...any) {
-	text := cleanWarningText(fmt.Sprintf(format, a...))
+	text := core.CleanWarningText(fmt.Sprintf(format, a...))
 	if p == nil {
 		fmt.Fprint(os.Stderr, warnPrefix+text+"\n")
 		return

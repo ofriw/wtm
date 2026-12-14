@@ -18,6 +18,7 @@ import (
 
 	"wtm/internal/fs"
 	"wtm/internal/testutil"
+	"wtm/internal/usage"
 )
 
 // testutil_test.go — hermetic fixtures shared by every Tier-1/Tier-3 test.
@@ -36,6 +37,7 @@ var (
 // and break TempDir cleanup). Tier-1 tests simply ignore the binary.
 func TestMain(m *testing.M) {
 	buildWTMOnce()
+	wireAgentParsers()
 	code := m.Run()
 	if wtmBuildDir != "" {
 		_ = os.RemoveAll(wtmBuildDir)
@@ -158,12 +160,17 @@ func sandbox(t *testing.T) sandboxEnv {
 	t.Setenv("CLAUDE_CONFIG_DIR", claude)
 	// A metered key in the caller's environment would turn every Claude proof
 	// unproven, so the sandbox clears the list the proof reads.
-	for _, k := range claudeMeteredKeys() {
+	for _, k := range []string{
+		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_UNIX_SOCKET",
+		"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "CLAUDE_CODE_USE_BEDROCK",
+		"CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_MANTLE",
+	} {
 		t.Setenv(k, "")
 	}
 	// Clear every host override that changes a price, a proof, or the clock:
 	// a developer's pinned catalog or fake time must never leak into a test.
-	for _, k := range []string{nowEnv, createdAtEnv, ratesEnv, claudeParentScopeEnv, "CLAUDE_CODE_CUSTOM_OAUTH_URL", progressDelayEnv} {
+	for _, k := range []string{nowEnv, createdAtEnv, "WTM_RATES", "WTM_CLAUDE_PARENT_SCOPE", "CLAUDE_CODE_CUSTOM_OAUTH_URL", progressDelayEnv} {
 		t.Setenv(k, "")
 	}
 	// Point the managed-settings list at a path that does not exist, so a
@@ -266,7 +273,7 @@ func withStdout(t *testing.T, stdout *os.File, fn func()) {
 }
 
 func captureStdout(t *testing.T, fn func()) string { return capture(t, &os.Stdout, fn) }
-func captureStderr(t *testing.T, fn func()) string { return capture(t, &os.Stderr, fn) }
+func captureStderr(t *testing.T, fn func()) string { return testutil.CaptureStderr(t, fn) }
 
 // childTerminalEnv keeps CLI fixtures independent of the invoking terminal.
 // Explicit overrides remain available for environment-precedence contracts.
@@ -311,11 +318,45 @@ func runWTM(t *testing.T, dir string, env []string, args ...string) (string, str
 }
 
 // addSession folds one fully billed session. Production folds through
-// addBilledSession with dedupe masks; tests that need no dedupe use this
-// shorthand, so the shipped code carries no test-only wrapper.
-func addSession(u *core.WorktreeUsage, harness string, events []agent.UsageEvent, price func(agent.UsageEvent) pricedEvent) {
-	addBilledSession(u, harness, events, nil, nil, price, nowFunc())
+// usage.AddBilledSession with dedupe masks; tests that need no dedupe use
+// this shorthand, so the shipped add path needs no test-only wrapper.
+func addSession(u *core.WorktreeUsage, harness string, events []agent.UsageEvent, price func(agent.UsageEvent) usage.PricedEvent) {
+	usage.AddBilledSession(u, harness, events, nil, nil, price, nowFunc())
 }
+
+// Root-side shims over the exported usage API let Tier-1/Tier-3 tests drive the
+// real report/pricing path without reaching into internal/usage internals.
+
+func at(sec int) time.Time { return time.Date(2026, 1, 1, 0, 0, sec, 0, time.UTC) }
+
+// buildUsageForTest runs the production report entry via the exported API.
+func buildUsageForTest(wtPath string, idx agent.SessionIndex, cat usage.Catalog, subs usage.Subscriptions) (core.WorktreeUsage, error) {
+	u, _, err := usage.BuildUsageSessionsReport(wtPath, usage.SessionsUnder(wtPath, idx), cat, subs, nowFunc(), nil)
+	return u, err
+}
+
+func loadSubscriptions(hasClaude bool) usage.Subscriptions { return usage.LoadSubscriptions(hasClaude) }
+
+func costPairCell(p core.CostPair) string { return usage.CostPairCell(p) }
+
+func moneyJSONValue(m core.Money) *float64 { return usage.MoneyJSONValue(m) }
+
+func moneyIsEstimated(m core.Money) bool { return usage.MoneyIsEstimated(m) }
+
+// unpriced is an event with no resolvable rate: both sides unknown, no tiers.
+func unpriced() usage.PricedEvent { return usage.UnpricedEvent() }
+
+// pairPricer adapts a list-only pricer to the priced-event fold contract:
+// unit tests care about the pay-as-you-go value, so billed mirrors list.
+func pairPricer(f func(agent.UsageEvent) core.Money) func(agent.UsageEvent) usage.PricedEvent {
+	return func(e agent.UsageEvent) usage.PricedEvent {
+		m := f(e)
+		return usage.NewPricedEvent(core.CostPair{List: m, Billed: m})
+	}
+}
+
+// attemptPath mirrors the cooldown marker location for cache-path fixtures.
+func attemptPath(path string) string { return usage.AttemptPath(path) }
 
 // statusModel digs one harness model row out of a `status --json` worktree row,
 // at the usage.<harness>.models.<model> boundary the machine contract publishes.
@@ -338,4 +379,11 @@ func statusTier(t *testing.T, model map[string]any, name string) map[string]any 
 func pinClock(t *testing.T) {
 	t.Helper()
 	t.Setenv(nowEnv, time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC).Format(time.RFC3339))
+}
+
+// markPartial taints the total and each harness that kept some spans but also
+// lost a session or records, mirroring the report's partial marking so
+// renderer tests can seed a partial WorktreeUsage without a failed session.
+func markPartial(u *core.WorktreeUsage, lost map[string]bool) {
+	usage.MarkPartial(u, lost)
 }

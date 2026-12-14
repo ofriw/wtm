@@ -29,7 +29,7 @@ func hiddenSessionDirectory(t *testing.T) string {
 	return link
 }
 
-func cleanupHiddenSession(t *testing.T, repo string, w core.Worktree, idx sessionIndex) (gcResult, []string, error) {
+func cleanupHiddenSession(t *testing.T, repo string, w core.Worktree, idx agent.SessionIndex) (gcResult, []string, error) {
 	t.Helper()
 	var res gcResult
 	events := make(chan progressEvent, 64)

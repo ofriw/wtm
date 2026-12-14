@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"wtm/internal/core"
+	"wtm/internal/usage"
 
 	"charm.land/lipgloss/v2"
 )
@@ -76,7 +77,7 @@ func lastUsedCell(w core.Worktree) string {
 // branch has none, so whether gc will delete a remote branch is obvious.
 func upstreamCell(w core.Worktree) string {
 	if !w.Upstream.Present() {
-		return dashValue
+		return usage.DashValue
 	}
 	return w.Upstream.Short
 }
@@ -87,7 +88,7 @@ func dirtyCell(w core.Worktree) string {
 	if w.Dirty {
 		return "dirty"
 	}
-	return dashValue
+	return usage.DashValue
 }
 
 // cellAge is the wall-clock life of the worktree; "-" when the creation mark
@@ -95,16 +96,16 @@ func dirtyCell(w core.Worktree) string {
 // future stamp as no mark), so an unknown age never reads as a real zero.
 func cellAge(w core.Worktree, c columnContext) string {
 	if w.Created.IsZero() {
-		return dashValue
+		return usage.DashValue
 	}
-	return humanDuration(c.now.Sub(w.Created))
+	return usage.HumanDuration(c.now.Sub(w.Created))
 }
 
 // partialValue prefixes the shared "not exact" marker. A partial total must not
 // render a lost-data value as exact; zero-with-loss stays unknown below.
 func partialValue(s string, partial bool) string {
 	if partial {
-		return markNotExact(s)
+		return usage.MarkNotExact(s)
 	}
 	return s
 }
@@ -115,16 +116,16 @@ func partialValue(s string, partial bool) string {
 // The legend reads the flag, so it never explains a marker that cannot render.
 func activeCellValue(w core.Worktree) (string, bool) {
 	if w.Usage == nil {
-		return dashValue, false
+		return usage.DashValue, false
 	}
 	if w.Usage.Partial {
 		active := w.Usage.Active()
 		if !w.Usage.HasEvents() || active == 0 {
-			return unknownValue, false
+			return usage.UnknownValue, false
 		}
-		return partialValue(humanDuration(active), true), true
+		return partialValue(usage.HumanDuration(active), true), true
 	}
-	return humanDuration(w.Usage.Active()), false
+	return usage.HumanDuration(w.Usage.Active()), false
 }
 
 // cellActive is the union of the worktree's causal turns; "-" only when the
@@ -141,9 +142,9 @@ func cellActive(w core.Worktree, _ columnContext) string {
 // so one header always labels one right-aligned number.
 func cellCost(w core.Worktree, _ columnContext) string {
 	if w.Usage == nil {
-		return dashValue
+		return usage.DashValue
 	}
-	return moneyCell(w.Usage.Cost().Billed)
+	return usage.MoneyCell(w.Usage.Cost().Billed)
 }
 
 // cellList is the LIST cell for one worktree: the pay-as-you-go price of the
@@ -153,16 +154,16 @@ func cellList(w core.Worktree, _ columnContext) string { return listCell(w.Cost(
 // listCell renders a pair's list side. One rule serves the worktree cell and
 // the model cell, so both recede to "-" on the same condition.
 func listCell(p core.CostPair) string {
-	if !pairShowsList(p) {
-		return dashValue
+	if !usage.PairShowsList(p) {
+		return usage.DashValue
 	}
-	return moneyCell(p.List)
+	return usage.MoneyCell(p.List)
 }
 
 // cellTemp shows the remaining idle window, or a dash for permanent checkouts.
 func cellTemp(w core.Worktree, c columnContext) string {
 	if !w.Temp {
-		return dashValue
+		return usage.DashValue
 	}
 	return remainingWindowLabel(w.TempExpiresAt(), c.now)
 }
@@ -178,7 +179,7 @@ func cellIntegrations(w core.Worktree, c columnContext) string {
 		}
 	}
 	if len(tokens) == 0 {
-		return dashValue
+		return usage.DashValue
 	}
 	return strings.Join(tokens, " ")
 }
@@ -376,7 +377,7 @@ func statusSchema(wide bool, wts []core.Worktree) []worktreeColumn {
 // noise, so the schema follows the data, exactly as the capability columns do.
 func repoShowsList(wts []core.Worktree) bool {
 	for _, w := range wts {
-		if pairShowsList(w.Cost()) {
+		if usage.PairShowsList(w.Cost()) {
 			return true
 		}
 	}
@@ -423,7 +424,7 @@ func fittedGrid(cols []worktreeColumn, rows [][]string, widths []int, seen map[s
 // from the same fitDetailBlock result it renders with, so the breakdown needs
 // no separate legend struct here.
 type costLegend struct {
-	tableReasons estimateReasons
+	tableReasons usage.EstimateReasons
 	list         bool
 	partial      bool
 }
@@ -432,12 +433,12 @@ type costLegend struct {
 // serves the renderer and the legend pass, so the two cannot disagree about
 // what the table renders.
 type tableFit struct {
-	cols    []worktreeColumn // the schema the fit resolved
-	rows    [][]string       // projected rows (aligned to cols)
-	widths  []int            // fitted widths; 0 means the column dropped
-	reasons estimateReasons  // estimate reasons among the visible cost cells
-	list    bool             // the LIST column survives
-	partial bool             // a partial "~" ACTIVE marker renders
+	cols    []worktreeColumn      // the schema the fit resolved
+	rows    [][]string            // projected rows (aligned to cols)
+	widths  []int                 // fitted widths; 0 means the column dropped
+	reasons usage.EstimateReasons // estimate reasons among the visible cost cells
+	list    bool                  // the LIST column survives
+	partial bool                  // a partial "~" ACTIVE marker renders
 }
 
 // fitTable fits the status schema once: project the rows, size the columns,
@@ -451,7 +452,7 @@ func fitTable(cols []worktreeColumn, wts []core.Worktree, ctx columnContext, bud
 	f.widths = columnWidths(columnHeaders(cols), f.rows, budget)
 	if f.kept(colCost.header) {
 		for _, w := range wts {
-			f.reasons = f.reasons.merge(costReasons(w.Cost()))
+			f.reasons = f.reasons.Merge(usage.CostReasons(w.Cost()))
 		}
 	}
 	f.list = f.kept(colList.header)
@@ -569,7 +570,7 @@ func hangWrapped(prefix, text string, width int) []string {
 // The LIST line prints under both blocks when both render the column, so the
 // table scanner never meets an unexplained second price.
 func printCostLegend(l costLegend, colorMode string, budget int) {
-	if !l.tableReasons.any() && !l.list && !l.partial {
+	if !l.tableReasons.Any() && !l.list && !l.partial {
 		return
 	}
 	fmt.Println()
@@ -585,11 +586,11 @@ func tableCostLegend(l costLegend) legendGroup {
 	if l.partial {
 		group.items = append(group.items, legendEntry{partialLabel, partialLegend})
 	}
-	if l.tableReasons.cache {
-		group.items = append(group.items, legendEntry{estimateLabel, estimateCacheWriteLifetime})
+	if l.tableReasons.Cache {
+		group.items = append(group.items, legendEntry{estimateLabel, usage.EstimateCacheWriteLifetime})
 	}
-	if l.tableReasons.overage {
-		group.items = append(group.items, legendEntry{estimateLabel, estimateSubscriptionOverage})
+	if l.tableReasons.Overage {
+		group.items = append(group.items, legendEntry{estimateLabel, usage.EstimateSubscriptionOverage})
 	}
 	return group
 }

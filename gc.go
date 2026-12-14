@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
@@ -309,7 +310,7 @@ func reportResult(g *globals, res gcResult, runErr error) error {
 // runGCRemove removes the selected worktrees under the renderer, then prints the
 // report only after the renderer exits: a raw stdout write would land mid-frame
 // and corrupt the inline display.
-func runGCRemove(g *globals, root string, selected []core.Worktree, plan remotePlan, o gcOptions, idx sessionIndex, now time.Time) error {
+func runGCRemove(g *globals, root string, selected []core.Worktree, plan remotePlan, o gcOptions, idx agent.SessionIndex, now time.Time) error {
 	var res gcResult
 	runErr := withProgress(g, progressOptions{}, func(p *progress) error {
 		var rerr error
@@ -535,7 +536,7 @@ func purgeTempBranch(root string, w core.Worktree, res *gcResult) {
 
 // purgeWorktree cleans up after a successful removal: the remote upstream
 // (unless kept), then the agent session history (unless kept).
-func purgeWorktree(root string, w core.Worktree, plan remotePlan, keepSessions bool, res *gcResult, idx sessionIndex, p *progress, outcomes map[string]error) {
+func purgeWorktree(root string, w core.Worktree, plan remotePlan, keepSessions bool, res *gcResult, idx agent.SessionIndex, p *progress, outcomes map[string]error) {
 	// Remote delete runs only after the local worktree is gone, so a failed
 	// local removal never orphans a still-needed remote branch.
 	if !plan.keep && w.Upstream.OnRemote() {
@@ -578,7 +579,7 @@ func purgeRemoteWorktree(root string, w core.Worktree, plan remotePlan, res *gcR
 	deleteRemote(root, w, res, p, outcomes)
 }
 
-func purgeWorktreeSessions(path string, res *gcResult, idx sessionIndex) {
+func purgeWorktreeSessions(path string, res *gcResult, idx agent.SessionIndex) {
 	n, err := purgeSessions(path, idx)
 	res.SessionsPurged += n
 	if err != nil {
@@ -698,7 +699,7 @@ type gcMode struct {
 
 // Discovery supplies the purge index. Temp removal separately reads fresh
 // activity under its registry lock; cached evidence never authorizes removal.
-func gcCleanup(root string, selected []core.Worktree, plan remotePlan, keepSessions bool, idx sessionIndex, mode gcMode, now time.Time, p *progress) (gcResult, error) {
+func gcCleanup(root string, selected []core.Worktree, plan remotePlan, keepSessions bool, idx agent.SessionIndex, mode gcMode, now time.Time, p *progress) (gcResult, error) {
 	res := emptyGCResult(keepSessions, plan.keptRemote())
 	if err := p.abort(); err != nil {
 		return res, err
@@ -715,7 +716,7 @@ func gcCleanup(root string, selected []core.Worktree, plan remotePlan, keepSessi
 
 // removeSelected removes each selected worktree, sharing one session index
 // and one per-upstream remote outcome across the run.
-func removeSelected(root string, selected []core.Worktree, plan remotePlan, keepSessions bool, mode gcMode, now time.Time, res *gcResult, idx sessionIndex, p *progress) {
+func removeSelected(root string, selected []core.Worktree, plan remotePlan, keepSessions bool, mode gcMode, now time.Time, res *gcResult, idx agent.SessionIndex, p *progress) {
 	p.phase("removing worktrees", len(selected))
 	var removed []core.Worktree
 	for _, w := range selected {
@@ -752,7 +753,7 @@ func protectRemovalSurvivors(root string, removed, survivors []core.Worktree, pl
 	}
 }
 
-func finishSelectedCleanup(root string, selected, removed []core.Worktree, plan remotePlan, keepSessions bool, mode gcMode, res *gcResult, idx sessionIndex, p *progress) {
+func finishSelectedCleanup(root string, selected, removed []core.Worktree, plan remotePlan, keepSessions bool, mode gcMode, res *gcResult, idx agent.SessionIndex, p *progress) {
 	outcomes := map[string]error{}
 	for _, w := range removed {
 		if p.abort() != nil {

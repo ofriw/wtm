@@ -27,8 +27,8 @@ func nativeRepo(t *testing.T) string {
 // TestUsageDocumentsWide pins the help contract: the --wide flag must stay
 // discoverable in the usage text.
 func TestUsageDocumentsWide(t *testing.T) {
-	if !strings.Contains(usage, "wtm status --wide") {
-		t.Fatalf("usage must document `wtm status --wide`:\n%s", usage)
+	if !strings.Contains(usageText, "wtm status --wide") {
+		t.Fatalf("usage must document `wtm status --wide`:\n%s", usageText)
 	}
 }
 

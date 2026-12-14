@@ -11,6 +11,7 @@ import (
 	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/testutil"
+	"wtm/internal/usage"
 )
 
 // cli_activity_regression_test.go — ACTIVE contracts at the CLI boundary. Both
@@ -517,7 +518,7 @@ func BenchmarkLargeTranscriptFold(b *testing.B) {
 		fmt.Fprintf(&sb, `{"type":"message","timestamp":%q,"message":{"role":"user","content":"hi"}}`+"\n", at.Format(time.RFC3339))
 		fmt.Fprintf(&sb, `{"type":"message","timestamp":%q,"message":{"role":"assistant","model":"m","stopReason":"stop","usage":{"cost":{"total":0.1}}}}`+"\n", at.Add(time.Second).Format(time.RFC3339))
 	}
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(sb.String())))
+	parsed, err := usage.PiUsageEvents(bufio.NewReader(strings.NewReader(sb.String())))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -525,7 +526,7 @@ func BenchmarkLargeTranscriptFold(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		var u core.WorktreeUsage
-		addBilledSession(&u, "pi", parsed.Events, parsed.Activity, nil, func(agent.UsageEvent) pricedEvent { return unpriced() }, now)
+		usage.AddBilledSession(&u, "pi", parsed.Events, parsed.Activity, nil, func(agent.UsageEvent) usage.PricedEvent { return unpriced() }, now)
 		if u.Active() != time.Duration(turns)*time.Second {
 			b.Fatalf("active = %v", u.Active())
 		}

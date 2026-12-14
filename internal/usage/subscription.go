@@ -1,4 +1,4 @@
-package main
+package usage
 
 import (
 	"encoding/json"
@@ -40,18 +40,18 @@ const piAlwaysSubscription = "kimi-coding"
 
 // subscriptions is the credential snapshot for one status run. An empty
 // snapshot proves nothing, so an unreadable file degrades to today's list price.
-type subscriptions struct {
+type Subscriptions struct {
 	piOAuth map[string]bool // provider whose auth.json type is "oauth"
 	claude  bool            // stripe_subscription with no metered override
 	// claudeAllowanceOnly proves the account has no extra-usage billing, so a
 	// completed request costs exactly $0 instead of a possible overage charge.
 	claudeAllowanceOnly bool
-	// claudeErr carries a failed account or settings read so status can disclose
+	// ClaudeErr carries a failed account or settings read so status can disclose
 	// why the proof is empty; absence stays silent because it proves nothing new.
-	claudeErr error
-	// piErr carries a failed auth.json read so status can disclose why dual-mode
+	ClaudeErr error
+	// PiErr carries a failed auth.json read so status can disclose why dual-mode
 	// proof is empty; a missing file stays silent.
-	piErr   error
+	PiErr   error
 	managed bool      // cached managed-settings metered verdict (machine-global)
 	since   time.Time // subscription start; zero when unknown
 }
@@ -59,20 +59,20 @@ type subscriptions struct {
 // loadSubscriptions reads the credential proofs once per status run. It never
 // fails: an absent or malformed file yields an empty proof. hasClaude gates the
 // account read, so a Pi-only repository never opens Claude Code's largest file.
-func loadSubscriptions(hasClaude bool) subscriptions {
-	s := subscriptions{piOAuth: map[string]bool{}}
+func LoadSubscriptions(hasClaude bool) Subscriptions {
+	s := Subscriptions{piOAuth: map[string]bool{}}
 	if dir := agent.PiAgent.ConfigDir(); dir != "" {
-		s.piOAuth, s.piErr = readPiOAuth(filepath.Join(dir, "auth.json"))
+		s.piOAuth, s.PiErr = readPiOAuth(filepath.Join(dir, "auth.json"))
 	}
 	if !hasClaude {
 		return s
 	}
 	v, err := readClaudeSubscription()
-	s.claude, s.since, s.claudeAllowanceOnly, s.claudeErr = v.ok, v.asOf, v.allowanceOnly, err
+	s.claude, s.since, s.claudeAllowanceOnly, s.ClaudeErr = v.ok, v.asOf, v.allowanceOnly, err
 	if s.claude {
 		var managedErr error
 		s.managed, managedErr = managedMetered()
-		s.claudeErr = errors.Join(s.claudeErr, managedErr)
+		s.ClaudeErr = errors.Join(s.ClaudeErr, managedErr)
 	}
 	return s
 }
@@ -177,6 +177,10 @@ type claudeAccount struct {
 // sitting well above a real one. The streaming decoder skips unknown fields
 // without retaining them, so memory stays flat regardless of history size.
 const claudeAccountMaxBytes = 64 << 20
+
+// ClaudeAccountMaxBytes is the exported form of the account-read cap, so root
+// account-size fixtures stay in lockstep with the production constant.
+const ClaudeAccountMaxBytes = claudeAccountMaxBytes
 
 // readClaudeAccount decodes only the top-level facts, streaming past the history
 // fields instead of buffering the whole file the way fs.ReadJSON would.
@@ -504,7 +508,7 @@ const (
 // registry name; an unknown harness proves nothing. Pi has no overage signal,
 // so it is always exact. Claude is exact only when the account disables extra
 // usage.
-func (s subscriptions) coverage(harness, provider string, at time.Time) coverage {
+func (s Subscriptions) coverage(harness, provider string, at time.Time) coverage {
 	switch harness {
 	case agent.PiAgent.Name:
 		if s.piProven(provider) {
@@ -524,7 +528,7 @@ func (s subscriptions) coverage(harness, provider string, at time.Time) coverage
 // piProven applies the Pi rules: an oauth-only provider and the kimi-coding
 // exception are proven from the session record alone; a dual-mode provider
 // needs its current auth.json entry to be OAuth; anything else is unproven.
-func (s subscriptions) piProven(provider string) bool {
+func (s Subscriptions) piProven(provider string) bool {
 	if piOAuthOnly[provider] || provider == piAlwaysSubscription {
 		return true
 	}
@@ -537,9 +541,10 @@ func (s subscriptions) piProven(provider string) bool {
 // warnParentScopeDisabled discloses the kill switch. loadUsage calls it once
 // per run, so the disclosure needs no state of its own: a latch shared with
 // workers would be the same unsynchronized write forWorktree used to make.
-func warnParentScopeDisabled(s subscriptions, p *progress) {
+func WarnParentScopeDisabled(s Subscriptions, p Progress) {
+	p = progressOrNop(p)
 	if s.claude && !claudeParentScopeEnabled() {
-		warnProgress(p, "WTM_CLAUDE_PARENT_SCOPE=0 disables ancestor settings check")
+		p.Warnf("WTM_CLAUDE_PARENT_SCOPE=0 disables ancestor settings check")
 	}
 }
 
@@ -553,7 +558,7 @@ func warnParentScopeDisabled(s subscriptions, p *progress) {
 // writes the shared snapshot. status parses worktrees in a pool, so the caller
 // emits the returned warnings after the join instead of a worker writing
 // stderr itself (see internal/fs/parallel.go's contract).
-func (s subscriptions) forWorktree(root string) (subscriptions, []error) {
+func (s Subscriptions) forWorktree(root string) (Subscriptions, []error) {
 	if !s.claude {
 		return s, nil
 	}
@@ -579,7 +584,7 @@ func (s subscriptions) forWorktree(root string) (subscriptions, []error) {
 // time is zero (missing or unparseable), no dated event can prove it postdates
 // the subscription, so dated events are unproven; only a dateless event (no
 // timestamp to contradict the proof) stays covered.
-func (s subscriptions) claudeProven(at time.Time) bool {
+func (s Subscriptions) claudeProven(at time.Time) bool {
 	if !s.claude {
 		return false
 	}

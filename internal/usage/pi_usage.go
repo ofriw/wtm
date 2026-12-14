@@ -1,4 +1,4 @@
-package main
+package usage
 
 import (
 	"bufio"
@@ -189,7 +189,7 @@ func derefText(p *string) string {
 // piUsageEvents parses one Pi session into cost events and causal turn
 // activity. Malformed lines are skipped, matching the session index's tolerant
 // owner scan; the count still lets the caller warn about the loss.
-func piUsageEvents(r *bufio.Reader) (agent.SessionParse, error) {
+func PiUsageEvents(r *bufio.Reader) (agent.SessionParse, error) {
 	s := piParseState{spawnAt: map[string]time.Time{}, unsupported: map[string]int{}}
 	return runSessionDriver(r, s.consume, s.result)
 }
@@ -624,7 +624,7 @@ func piChildModel(model, current string) string {
 	if current != "" {
 		return current
 	}
-	return unknownValue
+	return UnknownValue
 }
 
 // piChildProvider is the child's billing provider. A routed child names its own
@@ -697,7 +697,7 @@ func addPiEvent(events *[]agent.UsageEvent, at time.Time, id string, model, prov
 		return
 	}
 	if model == "" {
-		model = unknownValue
+		model = UnknownValue
 	}
 	var cost *float64
 	if u.Cost != nil {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
@@ -72,7 +73,7 @@ func testSharedTempActivity(t *testing.T, activeFirst bool) {
 	assertSharedIdleRemoved(t, repo, idle, sessions[1], res)
 }
 
-func cleanupSharedIdleTemps(t *testing.T, repo string, selected []core.Worktree, plan remotePlan, idx sessionIndex) (gcResult, string) {
+func cleanupSharedIdleTemps(t *testing.T, repo string, selected []core.Worktree, plan remotePlan, idx agent.SessionIndex) (gcResult, string) {
 	t.Helper()
 	var res gcResult
 	warnings := captureStderr(t, func() {

@@ -27,11 +27,6 @@ func subscriptionBinaryRepo(t *testing.T) (string, sandboxEnv) {
 	t.Helper()
 	env := sandbox(t)
 	pinRates(t)
-	// sandbox already clears the production rule list; this keeps the binary
-	// test explicit if the sandbox changes.
-	for _, key := range claudeMeteredKeys() {
-		t.Setenv(key, "")
-	}
 	writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
 	repo := nativeRepo(t)
 	seedSubscriptionSession(t, repo, "main", `{"input_tokens":100000}`)
@@ -516,9 +511,6 @@ func TestSubscriptionBinaryRootSettingsVoidSubdirSession(t *testing.T) {
 func TestSubscriptionBinaryDescendantSeedsRootProof(t *testing.T) {
 	sandbox(t)
 	pinRates(t)
-	for _, key := range claudeMeteredKeys() {
-		t.Setenv(key, "")
-	}
 	writeClaudeAccount(t, "stripe_subscription", "2025-01-01T00:00:00Z")
 	repo := nativeRepo(t)
 	app := filepath.Join(repo, "app")

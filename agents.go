@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/usage"
 )
 
 // agents.go — the agent-harness registry plus every operation shared by all
@@ -212,25 +212,6 @@ func copyIgnoredFile(srcRoot, dstRoot, rel string) error {
 	return fs.CopyFile(filepath.Join(srcRoot, rel), filepath.Join(dstRoot, rel))
 }
 
-// sessionIndex maps a canonical worktree cwd to its session files. It is built
-// once per command via indexSessions so discovery costs one walk per harness
-// instead of one per worktree.
-type sessionIndex map[string][]sessionRef
-
-// sessionRef carries an owned file, the boundary for empty-dir cleanup, the
-// harness that owns it, and the cwd the session was recorded from, so usage
-// loads without re-resolving the harness and prices with the session's own
-// settings, not the worktree root's.
-type sessionRef struct {
-	path       string
-	group      string
-	harness    string
-	cwd        string
-	root       string
-	rootTarget string
-	owner      func(*bufio.Reader) (string, error)
-}
-
 // sessionErrPolicy decides what an unreadable session does. Reclamation fails
 // closed: an incomplete index can misclassify a worktree UNUSED and GC it.
 // Read-only discovery warns and reports what it knows.
@@ -252,14 +233,14 @@ func (pol sessionErrPolicy) sessionErr(err error) error {
 // sessionScan shares ownership and traversal rules for all harnesses. Fresh idle
 // checks collect evidence for per-candidate decisions; ordinary discovery warns.
 type sessionScan struct {
-	idx        sessionIndex
+	idx        agent.SessionIndex
 	unverified []core.UnverifiedSession
 	pol        sessionErrPolicy
 	collect    bool
 }
 
-func indexSessions(ags []agent.Agent, pol sessionErrPolicy) (sessionIndex, error) {
-	s := sessionScan{idx: sessionIndex{}, pol: pol}
+func indexSessions(ags []agent.Agent, pol sessionErrPolicy) (agent.SessionIndex, error) {
+	s := sessionScan{idx: agent.SessionIndex{}, pol: pol}
 	if err := s.scan(ags); err != nil {
 		return nil, err
 	}
@@ -268,8 +249,8 @@ func indexSessions(ags []agent.Agent, pol sessionErrPolicy) (sessionIndex, error
 
 // indexSessionsStrict refreshes both harnesses. Structural failures abort;
 // unknown owners remain evidence rather than being silently treated as absent.
-func indexSessionsStrict(p *progress) (sessionIndex, []core.UnverifiedSession, error) {
-	s := sessionScan{idx: sessionIndex{}, pol: sessionErrPolicy{failClosed: true, p: p}, collect: true}
+func indexSessionsStrict(p *progress) (agent.SessionIndex, []core.UnverifiedSession, error) {
+	s := sessionScan{idx: agent.SessionIndex{}, pol: sessionErrPolicy{failClosed: true, p: p}, collect: true}
 	err := s.scan(agent.Agents())
 	return s.idx, s.unverified, err
 }
@@ -449,9 +430,9 @@ func (s *sessionScan) mergeReads(a agent.Agent, reads []ownerRead) error {
 			continue
 		}
 		c := r.candidate
-		s.idx[r.cwd] = append(s.idx[r.cwd], sessionRef{
-			path: c.path, group: c.group, harness: a.Name, cwd: r.cwd,
-			root: c.root, rootTarget: c.rootTarget, owner: a.SessionOwner,
+		s.idx[r.cwd] = append(s.idx[r.cwd], agent.SessionRef{
+			Path: c.path, Group: c.group, Harness: a.Name, Cwd: r.cwd,
+			Root: c.root, RootTarget: c.rootTarget, Owner: a.SessionOwner,
 		})
 	}
 	return nil
@@ -528,10 +509,10 @@ func sessionGroup(base, p string) string {
 // subdirectory. sessionsUnder includes nested worktrees' sessions for the
 // parent: that over-approximates COST attribution and is conservative for
 // reclamation and harmless for display.
-func sessionLastUsed(wtPath string, idx sessionIndex, strict bool, p *progress) (time.Time, error) {
+func sessionLastUsed(wtPath string, idx agent.SessionIndex, strict bool, p *progress) (time.Time, error) {
 	var newest time.Time
-	for _, r := range sessionsUnder(wtPath, idx) {
-		mtime, err := sessionMtime(r.path)
+	for _, r := range usage.SessionsUnder(wtPath, idx) {
+		mtime, err := sessionMtime(r.Path)
 		if err != nil {
 			if strict {
 				return newest, err
@@ -559,13 +540,13 @@ func sessionMtime(p string) (time.Time, error) {
 // purgeSessions deletes only confirmed owned files. Unknown and unrelated
 // history must survive lossy directory collisions; remove directories only
 // when empty. GC purges by default; --keep-sessions opts out.
-func purgeSessions(wtPath string, idx sessionIndex) (int, error) {
+func purgeSessions(wtPath string, idx agent.SessionIndex) (int, error) {
 	n := 0
 	for _, r := range idx[fs.Canonical(wtPath)] {
 		if err := verifyPurgeSession(wtPath, r); err != nil {
 			return n, err
 		}
-		if err := os.Remove(r.path); err != nil {
+		if err := os.Remove(r.Path); err != nil {
 			return n, err
 		}
 		n++
@@ -577,43 +558,43 @@ func purgeSessions(wtPath string, idx sessionIndex) (int, error) {
 }
 
 // Cached consent is not proof: use the original harness parser on current data.
-func verifyPurgeSession(wtPath string, r sessionRef) error {
-	if err := verifySessionBoundary(r, r.path); err != nil {
+func verifyPurgeSession(wtPath string, r agent.SessionRef) error {
+	if err := verifySessionBoundary(r, r.Path); err != nil {
 		return err
 	}
-	if _, err := sessionMtime(r.path); err != nil {
+	if _, err := sessionMtime(r.Path); err != nil {
 		return err
 	}
-	if r.owner == nil {
-		return fmt.Errorf("unknown session parser: %s", r.path)
+	if r.Owner == nil {
+		return fmt.Errorf("unknown session parser: %s", r.Path)
 	}
-	cwd, err := (agent.Agent{SessionOwner: r.owner}).ReadSessionOwner(r.path)
+	cwd, err := (agent.Agent{SessionOwner: r.Owner}).ReadSessionOwner(r.Path)
 	if err != nil {
-		return fmt.Errorf("read session %s: %w", r.path, err)
+		return fmt.Errorf("read session %s: %w", r.Path, err)
 	}
 	if !filepath.IsAbs(cwd) || fs.Canonical(cwd) != fs.Canonical(wtPath) {
-		return fmt.Errorf("session ownership changed or unknown: %s", r.path)
+		return fmt.Errorf("session ownership changed or unknown: %s", r.Path)
 	}
 	return nil
 }
 
 // Pin the resolved root, then reject every descendant link before deletion.
-func verifySessionBoundary(r sessionRef, p string) error {
-	if r.root == "" || r.rootTarget == "" {
+func verifySessionBoundary(r agent.SessionRef, p string) error {
+	if r.Root == "" || r.RootTarget == "" {
 		return fmt.Errorf("unknown session boundary: %s", p)
 	}
-	target, err := filepath.EvalSymlinks(r.root)
+	target, err := filepath.EvalSymlinks(r.Root)
 	if err != nil {
-		return fmt.Errorf("resolve session root %s: %w", r.root, err)
+		return fmt.Errorf("resolve session root %s: %w", r.Root, err)
 	}
-	if target != r.rootTarget {
-		return fmt.Errorf("session root changed: %s", r.root)
+	if target != r.RootTarget {
+		return fmt.Errorf("session root changed: %s", r.Root)
 	}
-	rel, err := filepath.Rel(r.root, p)
+	rel, err := filepath.Rel(r.Root, p)
 	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return fmt.Errorf("session outside indexed root: %s", p)
 	}
-	return verifySessionAncestors(r.root, p)
+	return verifySessionAncestors(r.Root, p)
 }
 
 func verifySessionAncestors(root, p string) error {
@@ -629,13 +610,13 @@ func verifySessionAncestors(root, p string) error {
 	return nil
 }
 
-func removeEmptySessionDirs(r sessionRef) error {
+func removeEmptySessionDirs(r agent.SessionRef) error {
 	// An empty group would make filepath.Dir("") resolve to "." and walk the
 	// cleanup above the session root.
-	if r.group == "" {
+	if r.Group == "" {
 		return nil
 	}
-	for dir := filepath.Dir(r.path); dir != filepath.Dir(r.group); dir = filepath.Dir(dir) {
+	for dir := filepath.Dir(r.Path); dir != filepath.Dir(r.Group); dir = filepath.Dir(dir) {
 		done, err := removeSessionDirIfEmpty(r, dir)
 		if err != nil || done {
 			return err
@@ -646,7 +627,7 @@ func removeEmptySessionDirs(r sessionRef) error {
 
 // removeSessionDirIfEmpty deletes dir when it holds nothing, reporting done so
 // the caller stops climbing. A vanished or repopulated dir ends the climb.
-func removeSessionDirIfEmpty(r sessionRef, dir string) (bool, error) {
+func removeSessionDirIfEmpty(r agent.SessionRef, dir string) (bool, error) {
 	if err := verifySessionBoundary(r, dir); err != nil {
 		return true, boundaryCleanupErr(err)
 	}

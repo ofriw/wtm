@@ -1,4 +1,4 @@
-package main
+package usage
 
 import (
 	"bufio"
@@ -88,7 +88,7 @@ func TestPiActivityCausalTurns(t *testing.T) {
 		`{"type":"message","timestamp":"2026-01-01T02:00:00Z","message":{"role":"user","content":[{"type":"text","text":"again"}]}}`,
 		`{"type":"message","timestamp":"2026-01-01T02:00:05Z","message":{"role":"assistant","model":"m","stopReason":"stop","usage":{"cost":{"total":1}}}}`,
 	}
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n")))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestBuildUsageActiveUsesCausalTurns(t *testing.T) {
 		`{"type":"message","timestamp":"2026-01-01T02:00:05Z","message":{"role":"assistant","model":"m","stopReason":"stop","usage":{"cost":{"total":1}}}}`,
 	}, "\n") + "\n"
 	testutil.WriteFile(t, session, body, 0o644)
-	u, err := buildUsageForTest(dir, sessionIndex{fs.Canonical(dir): {{path: session, harness: agent.PiAgent.Name}}}, nil, subscriptions{})
+	u, err := buildUsageForTest(dir, agent.SessionIndex{fs.Canonical(dir): {{Path: session, Harness: agent.PiAgent.Name}}}, nil, Subscriptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestPiActivityAcceptsSpacedMessageKey(t *testing.T) {
 		`{"type":"message","timestamp":"2026-01-01T00:00:00Z","message" : {"role":"user","content":[{"type":"text","text":"hi"}]}}`,
 		`{"type":"message","timestamp":"2026-01-01T00:01:00Z","message":{"role":"assistant","model":"m","stopReason":"stop","usage":{"cost":{"total":1}}}}`,
 	}
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n")))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestPiActivityAcceptsSpacedMessageKey(t *testing.T) {
 // create a turn. The decoder's top-level type check owns that decision.
 func TestPiActivityIgnoresMessageTextOutsideTheKey(t *testing.T) {
 	line := `{"type":"session","timestamp":"2026-01-01T00:00:00Z","note":"message"}`
-	parsed, err := piUsageEvents(bufio.NewReader(strings.NewReader(line + "\n")))
+	parsed, err := PiUsageEvents(bufio.NewReader(strings.NewReader(line + "\n")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,14 +185,14 @@ func TestClampSpansBoundsFutureTurns(t *testing.T) {
 func TestAttributeTurnsClampsClippedModelSpans(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 10, 0, 0, time.UTC)
 	var u core.WorktreeUsage
-	addBilledSession(&u, "pi",
+	AddBilledSession(&u, "pi",
 		[]agent.UsageEvent{{At: now.Add(-5 * time.Minute), End: now.Add(15 * time.Minute), Model: "m"}},
 		[]agent.ActivityEvent{
 			{At: now.Add(-10 * time.Minute), Kind: agent.ActivityHuman},
 			{At: now.Add(-5 * time.Minute), Kind: agent.ActivityWork},
 			{At: now.Add(20 * time.Minute), Kind: agent.ActivityEnd},
 		},
-		nil, func(agent.UsageEvent) pricedEvent { return unpriced() }, now)
+		nil, func(agent.UsageEvent) PricedEvent { return unpriced() }, now)
 	h := u.Harnesses["pi"]
 	// The clipped span runs to now+15m, so pre-fix it stayed unclamped at 20m
 	// and a model row could claim more time than the worktree total. The fix

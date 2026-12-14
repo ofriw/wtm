@@ -9,6 +9,7 @@ import (
 	"time"
 	"wtm/internal/agent"
 	"wtm/internal/core"
+	"wtm/internal/usage"
 )
 
 // status_width_fix_test.go — the measurement-preserving fit contract: AGE,
@@ -135,11 +136,11 @@ func detailTokenWorktree(t *testing.T, now time.Time) core.Worktree {
 		{At: now.Add(time.Hour), Model: "mimo-v2.5-pro", Tokens: core.PromptTokens{
 			Input: 3_900_000, Output: 667_100, CacheRead: 75_900_000,
 		}},
-	}, func(agent.UsageEvent) pricedEvent {
+	}, func(agent.UsageEvent) usage.PricedEvent {
 		var list, billed core.Money
 		list.AddKnown(41.20)
 		billed.AddKnown(0)
-		return pricedEvent{total: core.CostPair{List: list, Billed: billed, Subscription: true}}
+		return usage.NewPricedEvent(core.CostPair{List: list, Billed: billed, Subscription: true})
 	})
 	return core.Worktree{Path: filepath.Join(t.TempDir(), "wt"), Usage: &u}
 }

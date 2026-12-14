@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/git"
 )
@@ -179,7 +180,7 @@ func finishLocalDelete(root, branch string, res *gcResult, runErr error) error {
 
 // runDelete performs the gc removal, then force-deletes the local branch the
 // command is addressed by. Keep this recovery ref until all cleanup succeeds.
-func runDelete(g *globals, root string, w core.Worktree, plan remotePlan, keepSessions bool, idx sessionIndex) (gcResult, error) {
+func runDelete(g *globals, root string, w core.Worktree, plan remotePlan, keepSessions bool, idx agent.SessionIndex) (gcResult, error) {
 	// confirmDelete already disclosed uncommitted changes before consent, so
 	// clear Dirty to keep removeOneWorktree from warning a second time.
 	w.Dirty = false

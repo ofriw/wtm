@@ -11,14 +11,14 @@ import (
 	"wtm/internal/testutil"
 )
 
-func purgeSafetyFixture(t *testing.T, a agent.Agent) (string, string, sessionIndex) {
+func purgeSafetyFixture(t *testing.T, a agent.Agent) (string, string, agent.SessionIndex) {
 	t.Helper()
 	owner := t.TempDir()
 	p := safetySession(t, a, "owned", fmt.Sprintf("{\"cwd\":%q}\n", owner), time.Now())
 	return owner, p, mustIndexSessions(t)
 }
 
-func requirePurgeRefused(t *testing.T, owner string, idx sessionIndex, keep string) {
+func requirePurgeRefused(t *testing.T, owner string, idx agent.SessionIndex, keep string) {
 	t.Helper()
 	before, err := os.ReadFile(keep)
 	if err != nil {

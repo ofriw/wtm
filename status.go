@@ -5,6 +5,7 @@ import (
 	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/fs"
+	"wtm/internal/usage"
 )
 
 // status.go — the status command entry point and usage orchestration. The
@@ -100,24 +101,24 @@ func parseStatusFlags(g *globals, args []string) (bool, error) {
 func (ws *workspace) loadUsage(p *progress, now time.Time) error {
 	// WTM_STATUS_SKIP_USAGE=1 opts out of usage loading entirely: no catalog,
 	// no subscriptions, no session parses.
-	if statusSkipUsage() {
+	if usage.StatusSkipUsage() {
 		return nil
 	}
-	budget := usageBudgetFromEnv(p)
+	budget := usage.UsageBudgetFromEnv(p)
 	// One deepest-owner partition for the run: the harness checks and every
 	// worker fold read it instead of re-scanning the session index per call.
-	parts := partitionSessions(ws.wts, ws.idx)
-	hasClaude := parts.hasHarness(agent.ClaudeAgent.Name)
-	hasPi := parts.hasHarness(agent.PiAgent.Name)
-	subs := loadSubscriptions(hasClaude)
+	parts := usage.PartitionSessions(ws.wts, ws.idx)
+	hasClaude := parts.HasHarness(agent.ClaudeAgent.Name)
+	hasPi := parts.HasHarness(agent.PiAgent.Name)
+	subs := usage.LoadSubscriptions(hasClaude)
 	// An unread account keeps list price; silence would overstate the bill.
-	if subs.claudeErr != nil {
-		warnProgress(p, "claude subscription unproven: %s; claude costs use list price", subs.claudeErr)
+	if subs.ClaudeErr != nil {
+		warnProgress(p, "claude subscription unproven: %s; claude costs use list price", subs.ClaudeErr)
 	}
-	if subs.piErr != nil && hasPi {
-		warnProgress(p, "pi subscription unproven: %s; pi costs use list price", subs.piErr)
+	if subs.PiErr != nil && hasPi {
+		warnProgress(p, "pi subscription unproven: %s; pi costs use list price", subs.PiErr)
 	}
-	warnParentScopeDisabled(subs, p)
+	usage.WarnParentScopeDisabled(subs, p)
 	cat := ws.loadCatalog(p, hasClaude, now)
 	if err := p.abort(); err != nil {
 		return err
@@ -128,12 +129,12 @@ func (ws *workspace) loadUsage(p *progress, now time.Time) error {
 
 // loadCatalog resolves the price catalog, naming its source in the progress
 // label so a network wait reads as work, not as a hang.
-func (ws *workspace) loadCatalog(p *progress, hasClaude bool, now time.Time) catalog {
+func (ws *workspace) loadCatalog(p *progress, hasClaude bool, now time.Time) usage.Catalog {
 	if !hasClaude {
 		return nil
 	}
 	p.phase("loading rate catalog", 0)
-	cat, err := loadCatalogReporting(p, now)
+	cat, err := usage.LoadCatalogReporting(p, now)
 	if err != nil {
 		warnProgress(p, "claude cost unavailable: %s", err)
 		// A nil catalog makes Claude's catalog-derived prices unknown, which is the
@@ -156,7 +157,7 @@ type usageResult struct {
 // independent. The label follows the worktree a worker picked up; results
 // attach by index after the join, keeping the render order tied to git's order,
 // not to completion order.
-func (ws *workspace) parseUsage(cat catalog, subs subscriptions, now time.Time, p *progress, parts worktreePartitions, budget *usageBudget) error {
+func (ws *workspace) parseUsage(cat usage.Catalog, subs usage.Subscriptions, now time.Time, p *progress, parts usage.WorktreePartitions, budget *usage.UsageBudget) error {
 	p.phase("parsing sessions", len(ws.wts))
 	if len(ws.wts) == 0 {
 		return nil
@@ -170,13 +171,13 @@ func (ws *workspace) parseUsage(cat catalog, subs subscriptions, now time.Time, 
 // usageResultFor prices one worktree. A worker never writes stderr
 // (internal/fs/parallel.go), so warnings travel in the result and the parent emits them
 // after the join.
-func (ws *workspace) usageResultFor(i int, cat catalog, subs subscriptions, now time.Time, p *progress, parts worktreePartitions, budget *usageBudget) usageResult {
+func (ws *workspace) usageResultFor(i int, cat usage.Catalog, subs usage.Subscriptions, now time.Time, p *progress, parts usage.WorktreePartitions, budget *usage.UsageBudget) usageResult {
 	if err := p.abort(); err != nil {
 		return usageResult{err: err}
 	}
 	path := ws.wts[i].Path
 	p.detail(core.DisplayPath(path))
-	u, warnings, err := buildUsageSessionsReport(path, parts[fs.Canonical(path)], cat, subs, now, budget)
+	u, warnings, err := usage.BuildUsageSessionsReport(path, parts[fs.Canonical(path)], cat, subs, now, budget)
 	p.advance(1)
 	// Keep a total loss so the loss reads as unknown, never as no usage.
 	if u.HasEvents() || u.Partial {

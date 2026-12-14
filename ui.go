@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
@@ -17,26 +16,14 @@ import (
 	"github.com/charmbracelet/x/term"
 
 	"wtm/internal/core"
+	"wtm/internal/usage"
 )
 
 // ui.go — table rendering and the interactive gc picker.
 
 // warnPrefix labels every non-fatal disclosure line, wherever it is emitted.
-const warnPrefix = "warning: "
-
-// cleanWarningText makes one warning single-line: control characters collapse
-// to spaces and whitespace runs to one space. A hostile cause (a model name
-// carrying newlines or tabs) interpolates into warnings, so only display text
-// is cleaned; raw values stay in JSON.
-func cleanWarningText(s string) string {
-	clean := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
-	return strings.Join(strings.Fields(clean), " ")
-}
+// The literal is owned by core; this alias keeps the root name for callers.
+const warnPrefix = core.WarnPrefix
 
 // warnf writes a `warning:` line to stderr. stdout stays machine-clean, so
 // every non-fatal disclosure goes through here. It is warnProgress's nil-
@@ -78,19 +65,16 @@ func titleStyle() lipgloss.Style {
 
 // Non-value grammar: the rendered absent/unpriced tokens. Cells produce them;
 // the styles that fade them and the summary block match the same names, so a
-// non-value always recedes with faint. The detached/never tokens are the
-// branch and last-used non-s, named once here so every producer and the
-// styles that fade them share one spelling.
-const (
-	dashValue    = "-"
-	unknownValue = "unknown"
-	neverValue   = "never"
-)
+// non-value always recedes with faint. The never token is the branch and
+// last-used non-state, named once here so every producer and the styles that
+// fade them share one spelling. The absent ("-") and unpriced ("unknown")
+// tokens live in internal/usage (usage.DashValue / usage.UnknownValue).
+const neverValue = "never"
 
 // secondaryValue reports a rendered non-value: absent (dashValue) or unpriced
 // (unknownValue). One rule serves both the table cells and the summary block,
 // so a non-value recedes with faint everywhere.
-func secondaryValue(v string) bool { return v == dashValue || v == unknownValue }
+func secondaryValue(v string) bool { return v == usage.DashValue || v == usage.UnknownValue }
 
 // statusColumnStyle maps the fixed status columns by their style key. Basic
 // ANSI colors are deliberate: every profile degrades cleanly, and UNUSED is
@@ -104,7 +88,7 @@ func statusColumnStyle(style colStyle, value string) (lipgloss.Style, bool) {
 	case styleTemp:
 		return tempCellStyle(value), true
 	case styleUpstream:
-		return booleanStyle(value != dashValue), true
+		return booleanStyle(value != usage.DashValue), true
 	case styleSecondary, styleStale:
 		return secondaryColumnStyle(style, value)
 	}
@@ -153,7 +137,7 @@ func capabilityCellStyle(value string) lipgloss.Style {
 }
 
 func tempCellStyle(value string) lipgloss.Style {
-	if value == dashValue {
+	if value == usage.DashValue {
 		return lipgloss.NewStyle().Faint(true)
 	}
 	if value == "expired" {
@@ -220,7 +204,7 @@ func printLegend(lines []string, colorMode string) {
 // green, partial yellow, absent faint. Shape (via the shared markers) carries
 // the state; color only reinforces it.
 func groupedCellStyle(value string) string {
-	if value == dashValue {
+	if value == usage.DashValue {
 		return capStateStyle(core.CapAbsent).Render(value)
 	}
 	tokens := strings.Fields(value)
@@ -228,7 +212,7 @@ func groupedCellStyle(value string) string {
 		// WHY: the ~ suffix groupedToken writes is the state, so color keys
 		// off it directly instead of through a token-string wrapper.
 		state := core.CapPresent
-		if strings.HasSuffix(tok, notExactMarker) {
+		if strings.HasSuffix(tok, usage.NotExactMarker) {
 			state = core.CapPartial
 		}
 		tokens[i] = capStateStyle(state).Render(tok)

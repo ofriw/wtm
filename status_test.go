@@ -16,6 +16,7 @@ import (
 	"wtm/internal/fs"
 	"wtm/internal/git"
 	"wtm/internal/testutil"
+	"wtm/internal/usage"
 )
 
 // status_test.go — Tier-1 contracts for status, workspace and activity.
@@ -392,7 +393,7 @@ func TestDiscoverUpstreamsUnavailableReachesNotice(t *testing.T) {
 // mcpConfigFiles as the SSOT. Pinning the exact light-up pairs catches a swap
 // that an "either capability" check would miss.
 func TestBuildWorktreeMCPFiles(t *testing.T) {
-	empty := buildWorktree(git.Worktree{Path: t.TempDir(), Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
+	empty := buildWorktree(git.Worktree{Path: t.TempDir(), Main: true}, agent.SessionIndex{}, nil, nil, nil, time.Now())
 	for _, c := range capabilities() {
 		if empty.Caps[c.id] != core.CapAbsent {
 			t.Fatalf("empty root: %s = %v, want absent", c.id, empty.Caps[c.id])
@@ -408,7 +409,7 @@ func TestBuildWorktreeMCPFiles(t *testing.T) {
 			}
 			root := t.TempDir()
 			testutil.WriteFile(t, filepath.Join(root, rel), "{}", 0o644)
-			w := buildWorktree(git.Worktree{Path: root, Main: true}, sessionIndex{}, nil, nil, nil, time.Now())
+			w := buildWorktree(git.Worktree{Path: root, Main: true}, agent.SessionIndex{}, nil, nil, nil, time.Now())
 			for _, c := range []string{"mcp", "pi"} {
 				wantState := core.CapAbsent
 				if slices.Contains(want, c) {
@@ -636,11 +637,11 @@ func narrowProvenPairWorktree(t *testing.T, now time.Time, estimated bool) ([]co
 	var u core.WorktreeUsage
 	if estimated {
 		list = "~$41.20"
-		addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "m"}}, func(agent.UsageEvent) pricedEvent {
+		addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "m"}}, func(agent.UsageEvent) usage.PricedEvent {
 			var l, billed core.Money
 			l.AddEstimated(41.20, core.CauseCacheWrite)
 			billed.AddKnown(0)
-			return pricedEvent{total: core.CostPair{List: l, Billed: billed, Subscription: true}}
+			return usage.NewPricedEvent(core.CostPair{List: l, Billed: billed, Subscription: true})
 		})
 	} else {
 		u = piUsageOne(t, piProviderLine("openai-codex", 41.20))
@@ -885,17 +886,17 @@ func TestStatusDetailHeadersShareValueEdge(t *testing.T) {
 	now := at(0)
 	env := sandbox(t)
 	var u core.WorktreeUsage
-	addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "pair"}}, func(agent.UsageEvent) pricedEvent {
+	addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "pair"}}, func(agent.UsageEvent) usage.PricedEvent {
 		var list, billed core.Money
 		list.AddKnown(41.20)
 		billed.AddKnown(0)
-		return pricedEvent{total: core.CostPair{List: list, Billed: billed, Subscription: true}}
+		return usage.NewPricedEvent(core.CostPair{List: list, Billed: billed, Subscription: true})
 	})
-	addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "solo"}}, func(agent.UsageEvent) pricedEvent {
+	addSession(&u, "pi", []agent.UsageEvent{{At: now, Model: "solo"}}, func(agent.UsageEvent) usage.PricedEvent {
 		var list, billed core.Money
 		list.AddKnown(12.34)
 		billed.AddKnown(12.34)
-		return pricedEvent{total: core.CostPair{List: list, Billed: billed}}
+		return usage.NewPricedEvent(core.CostPair{List: list, Billed: billed})
 	})
 	cur := core.Worktree{Path: filepath.Join(env.Home, "wt"), Usage: &u}
 	out := captureStdout(t, func() { printStatusDetail([]core.Worktree{cur}, cur.Path, now, colorNever, 0, nil) })

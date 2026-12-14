@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode"
 	"wtm/internal/core"
+	"wtm/internal/usage"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -21,7 +22,7 @@ import (
 // kept-column or legend question.
 type detailFit struct {
 	tokenGroupFit
-	reasons estimateReasons
+	reasons usage.EstimateReasons
 	list    bool
 	partial bool
 	tokens  bool       // token group survives and has tokens (legend)
@@ -41,7 +42,7 @@ func fitDetailBlock(cur core.Worktree, now time.Time, budget int) detailFit {
 	f.hidden = summaryHiddenGroups(summary, budget)
 	f.sum = dropHiddenSummaryRows(summary, f.hidden)
 	if !groupHidden(f.hidden, detailCostLabel) {
-		f.reasons = f.reasons.merge(costReasons(cur.Cost()))
+		f.reasons = f.reasons.Merge(usage.CostReasons(cur.Cost()))
 	}
 	if cur.Usage == nil {
 		return f
@@ -49,7 +50,7 @@ func fitDetailBlock(cur core.Worktree, now time.Time, budget int) detailFit {
 	cols, rows := detailSchema(cur.Usage)
 	f.tokenGroupFit = fitTokenGroupPlan(cols, rows, budget)
 	if keptAt(f.cols, f.widths, colCost.header) {
-		f.reasons = f.reasons.merge(modelsEstimated(cur.Usage))
+		f.reasons = f.reasons.Merge(modelsEstimated(cur.Usage))
 	}
 	f.list = keptAt(f.cols, f.widths, colList.header)
 	f.tokens = tokenGroupKept(f.cols) && detailHasTokens(cur.Usage)
@@ -119,14 +120,14 @@ func detailModelPartial(u *core.WorktreeUsage, cols []worktreeColumn, widths []i
 // model total counts: per-tier costs are no longer rendered, and a tier's
 // assumption propagates into the total, so the total's own reasons already
 // cover every estimate the visible rows rest on.
-func modelsEstimated(u *core.WorktreeUsage) estimateReasons {
-	var r estimateReasons
+func modelsEstimated(u *core.WorktreeUsage) usage.EstimateReasons {
+	var r usage.EstimateReasons
 	if u == nil {
 		return r
 	}
 	for _, h := range u.Harnesses {
 		for _, m := range h.Models {
-			r = r.merge(costReasons(m.Cost))
+			r = r.Merge(usage.CostReasons(m.Cost))
 		}
 	}
 	return r
@@ -162,7 +163,7 @@ func detailShowsList(u *core.WorktreeUsage) bool {
 		return false
 	}
 	for _, m := range u.MergedModels() {
-		if pairShowsList(m.Cost) {
+		if usage.PairShowsList(m.Cost) {
 			return true
 		}
 	}
@@ -339,14 +340,14 @@ func tokenRatioRows(t core.PromptTokens, partial bool) [][]string {
 		// rather than absent.
 		rows := make([][]string, 0, len(detailRatioMeta))
 		for _, d := range detailRatioMeta {
-			rows = append(rows, []string{d.label, unknownValue})
+			rows = append(rows, []string{d.label, usage.UnknownValue})
 		}
 		return rows
 	}
 	rows := make([][]string, 0, len(detailRatioMeta))
 	for _, d := range detailRatioMeta {
 		v, _ := t.OutputRatio(d.num(t))
-		rows = append(rows, []string{d.label, partialValue(formatRatio(v), partial)})
+		rows = append(rows, []string{d.label, partialValue(usage.FormatRatio(v), partial)})
 	}
 	return rows
 }
@@ -441,9 +442,9 @@ func detailActive(w core.Worktree) string { return cellActive(w, columnContext{}
 // and LIST columns; both derive from costPair.
 func detailCost(w core.Worktree) string {
 	if w.Usage == nil {
-		return dashValue
+		return usage.DashValue
 	}
-	return costPairCell(w.Usage.Cost())
+	return usage.CostPairCell(w.Usage.Cost())
 }
 
 // detailMetric is one column of the token group: the glyph that tags it, the
@@ -522,8 +523,8 @@ func tokenGroupKept(cols []worktreeColumn) bool {
 // estimate reasons its cells carry, what the LIST column holds, then the
 // token-group arithmetic, in column order. Columns and their explanation
 // therefore stay in one block, and a breakdown that keeps none prints nothing.
-func printDetailLegend(reasons estimateReasons, list, partial, tokens bool, colorMode string, budget int) {
-	if !reasons.any() && !list && !partial && !tokens {
+func printDetailLegend(reasons usage.EstimateReasons, list, partial, tokens bool, colorMode string, budget int) {
+	if !reasons.Any() && !list && !partial && !tokens {
 		return
 	}
 	// Wrap to the grid's width, so the text that explains the block never widens
@@ -593,7 +594,7 @@ func detailRow(name string, m *core.ModelUsage, showList bool) []string {
 	name = ansi.Strip(name)
 	name = stripControlChars(name)
 	name = strings.Join(strings.Fields(name), " ")
-	row := []string{name, modelTimeCell(m), moneyCell(m.Cost.Billed)}
+	row := []string{name, modelTimeCell(m), usage.MoneyCell(m.Cost.Billed)}
 	if showList {
 		row = append(row, listCell(m.Cost))
 	}
@@ -620,12 +621,12 @@ func stripControlChars(s string) string {
 func modelTimeCell(m *core.ModelUsage) string {
 	active := m.Active()
 	if !m.Partial {
-		return humanDuration(active)
+		return usage.HumanDuration(active)
 	}
 	if active == 0 {
-		return unknownValue
+		return usage.UnknownValue
 	}
-	return partialValue(humanDuration(active), true)
+	return partialValue(usage.HumanDuration(active), true)
 }
 
 // partialTokenCell renders one token count from a total that may have lost
@@ -635,21 +636,21 @@ func modelTimeCell(m *core.ModelUsage) string {
 func partialTokenCell(value int64, present, partial bool) string {
 	if partial {
 		if !present {
-			return unknownValue
+			return usage.UnknownValue
 		}
-		return partialValue(formatTokens(value), true)
+		return partialValue(usage.FormatTokens(value), true)
 	}
 	if !present {
-		return dashValue
+		return usage.DashValue
 	}
-	return formatTokens(value)
+	return usage.FormatTokens(value)
 }
 
 // tokenCount renders one tier's count: the compact form when the tier recorded
 // tokens, "-" when none, and "unknown" when the count was rejected.
 func tokenCount(m *core.ModelUsage, t core.Tier) string {
 	if m.Tokens.Corrupt.Has(t) {
-		return unknownValue
+		return usage.UnknownValue
 	}
 	n := m.Tokens.Tier(t)
 	return partialTokenCell(n, n > 0, m.Partial)
@@ -660,7 +661,7 @@ func tokenCount(m *core.ModelUsage, t core.Tier) string {
 // model recorded no prompt tokens, "unknown" when a prompt class is corrupt.
 func totalInputCell(m *core.ModelUsage) string {
 	if m.Tokens.CorruptPrompt() {
-		return unknownValue
+		return usage.UnknownValue
 	}
 	context := m.Tokens.Context()
 	return partialTokenCell(context, context != 0, m.Partial)
@@ -672,7 +673,7 @@ func totalInputCell(m *core.ModelUsage) string {
 // class reads unknown rather than a zero placeholder.
 func missCount(m *core.ModelUsage) string {
 	if m.Tokens.CorruptPrompt() {
-		return unknownValue
+		return usage.UnknownValue
 	}
 	context := m.Tokens.Context()
 	return partialTokenCell(m.Tokens.Miss(), context != 0, m.Partial)
@@ -683,17 +684,17 @@ func missCount(m *core.ModelUsage) string {
 // model recorded no prompt tokens at all.
 func hitRateCell(m *core.ModelUsage) string {
 	if m.Tokens.CorruptPrompt() {
-		return unknownValue
+		return usage.UnknownValue
 	}
 	rate, ok := m.Tokens.HitRate()
 	if ok {
-		return partialValue(formatPercent(rate), m.Partial)
+		return partialValue(usage.FormatPercent(rate), m.Partial)
 	}
 	if m.Partial {
-		return unknownValue
+		return usage.UnknownValue
 	}
 	if m.Tokens.Context() == 0 {
-		return dashValue
+		return usage.DashValue
 	}
-	return unknownValue
+	return usage.UnknownValue
 }

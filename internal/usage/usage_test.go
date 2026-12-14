@@ -1,4 +1,4 @@
-package main
+package usage
 
 import (
 	"math/rand"
@@ -8,6 +8,7 @@ import (
 	"time"
 	"wtm/internal/agent"
 	"wtm/internal/core"
+	"wtm/internal/testutil"
 )
 
 // usage_test.go — external contracts for the cost/active-time domain: cost
@@ -17,10 +18,10 @@ func at(sec int) time.Time { return time.Date(2026, 1, 1, 0, 0, sec, 0, time.UTC
 
 // pairPricer adapts a list-only pricer to the costPair fold contract: unit
 // tests care about the pay-as-you-go value, so billed mirrors list.
-func pairPricer(f func(agent.UsageEvent) core.Money) func(agent.UsageEvent) pricedEvent {
-	return func(e agent.UsageEvent) pricedEvent {
+func pairPricer(f func(agent.UsageEvent) core.Money) func(agent.UsageEvent) PricedEvent {
+	return func(e agent.UsageEvent) PricedEvent {
 		m := f(e)
-		return pricedEvent{total: core.CostPair{List: m, Billed: m}}
+		return PricedEvent{total: core.CostPair{List: m, Billed: m}}
 	}
 }
 
@@ -42,10 +43,10 @@ func TestMoneyCellAndJSON(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := moneyCell(tc.m); got != tc.cell {
+			if got := MoneyCell(tc.m); got != tc.cell {
 				t.Errorf("cell = %q, want %q", got, tc.cell)
 			}
-			if got := moneyJSONValue(tc.m) == nil; got != tc.jsonNil {
+			if got := MoneyJSONValue(tc.m) == nil; got != tc.jsonNil {
 				t.Errorf("jsonValue nil = %v, want %v", got, tc.jsonNil)
 			}
 		})
@@ -53,7 +54,7 @@ func TestMoneyCellAndJSON(t *testing.T) {
 	// A known cost survives rounding noise.
 	m := core.Money{}
 	m.AddKnown(41.2)
-	if got := moneyCell(m); got != "$41.20" {
+	if got := MoneyCell(m); got != "$41.20" {
 		t.Errorf("cell = %q, want $41.20", got)
 	}
 }
@@ -64,10 +65,10 @@ func TestMoneyUnknownIsSticky(t *testing.T) {
 	m.AddKnown(1.5)
 	m.AddUnknown()
 	m.AddKnown(2.0)
-	if moneyCell(m) != "unknown" {
-		t.Fatalf("cell = %q, want unknown", moneyCell(m))
+	if MoneyCell(m) != "unknown" {
+		t.Fatalf("cell = %q, want unknown", MoneyCell(m))
 	}
-	if moneyJSONValue(m) != nil {
+	if MoneyJSONValue(m) != nil {
 		t.Fatalf("unknown total must serialize as null")
 	}
 }
@@ -79,14 +80,14 @@ func TestMoneyEstimatedIsStickyAndQualified(t *testing.T) {
 	var m core.Money
 	m.AddEstimated(1.0, core.CauseCacheWrite)
 	m.AddKnown(0.5)
-	if got := moneyCell(m); got != "~$1.50" {
+	if got := MoneyCell(m); got != "~$1.50" {
 		t.Fatalf("cell = %q, want ~$1.50", got)
 	}
-	if !moneyIsEstimated(m) || moneyJSONValue(m) == nil {
+	if !MoneyIsEstimated(m) || MoneyJSONValue(m) == nil {
 		t.Fatalf("estimated total lost its flag or its number: %+v", m)
 	}
 	m.AddUnknown()
-	if got := moneyCell(m); got != "unknown" {
+	if got := MoneyCell(m); got != "unknown" {
 		t.Fatalf("unknown must dominate estimated: %q", got)
 	}
 }
@@ -102,17 +103,17 @@ func TestMoneyMixedCausesAndUnknownPrecedence(t *testing.T) {
 			t.Errorf("cause %v missing from %+v", cause, m)
 		}
 	}
-	if got := moneyCell(m); got != "~$3.00" {
+	if got := MoneyCell(m); got != "~$3.00" {
 		t.Errorf("cell = %q, want ~$3.00", got)
 	}
-	if !moneyIsEstimated(m) || moneyJSONValue(m) == nil {
+	if !MoneyIsEstimated(m) || MoneyJSONValue(m) == nil {
 		t.Errorf("mixed estimate lost its number or flag: %+v", m)
 	}
 	m.AddUnknown()
-	if got := moneyCell(m); got != "unknown" {
+	if got := MoneyCell(m); got != "unknown" {
 		t.Errorf("unknown must dominate causes: %q", got)
 	}
-	if moneyIsEstimated(m) || moneyJSONValue(m) != nil {
+	if MoneyIsEstimated(m) || MoneyJSONValue(m) != nil {
 		t.Errorf("unknown total must not serialize as an estimate: %+v", m)
 	}
 	if !m.HasCause(core.CauseCacheWrite) || !m.HasCause(core.CauseSubscriptionOverage) {
@@ -125,7 +126,7 @@ func TestMoneyMixedCausesAndUnknownPrecedence(t *testing.T) {
 func TestCostPairEstimatedListRendersBesideExactBilled(t *testing.T) {
 	p := core.CostPair{Billed: core.KnownZero(), Subscription: true}
 	p.List.AddEstimated(1.23, core.CauseCacheWrite)
-	if got := costPairCell(p); got != "$0.00/~$1.23" {
+	if got := CostPairCell(p); got != "$0.00/~$1.23" {
 		t.Fatalf("cell = %q, want $0.00/~$1.23", got)
 	}
 }
@@ -137,34 +138,34 @@ func TestCostPairShowsListIgnoresEstimateFlag(t *testing.T) {
 	equal := core.CostPair{Subscription: true}
 	equal.Billed.AddKnown(1.23)
 	equal.List.AddEstimated(1.23, core.CauseCacheWrite)
-	if pairShowsList(equal) {
+	if PairShowsList(equal) {
 		t.Errorf("equal amounts must not show a list, estimated flag aside: %+v", equal)
 	}
-	if got := costPairCell(equal); got != "$1.23" {
+	if got := CostPairCell(equal); got != "$1.23" {
 		t.Errorf("cell = %q, want $1.23", got)
 	}
 	exact := core.CostPair{Subscription: true}
 	exact.Billed.AddKnown(2.5)
 	exact.List.AddKnown(2.5)
-	if pairShowsList(exact) {
+	if PairShowsList(exact) {
 		t.Errorf("proven equal price must not show a list: %+v", exact)
 	}
 	unproven := core.CostPair{}
 	unproven.Billed.AddKnown(0)
 	unproven.List.AddKnown(9.99)
-	if pairShowsList(unproven) {
+	if PairShowsList(unproven) {
 		t.Errorf("unproven pair must not show a list: %+v", unproven)
 	}
 	knownUnknown := core.CostPair{Subscription: true}
 	knownUnknown.Billed.AddKnown(0)
 	knownUnknown.List.AddUnknown()
-	if !pairShowsList(knownUnknown) {
+	if !PairShowsList(knownUnknown) {
 		t.Errorf("known billed beside unknown list must show: %+v", knownUnknown)
 	}
 	bothUnknown := core.CostPair{Subscription: true}
 	bothUnknown.Billed.AddUnknown()
 	bothUnknown.List.AddUnknown()
-	if pairShowsList(bothUnknown) {
+	if PairShowsList(bothUnknown) {
 		t.Errorf("two unpriced sides must not show a list: %+v", bothUnknown)
 	}
 }
@@ -203,8 +204,8 @@ func TestUnionDurationSaturatesOverflow(t *testing.T) {
 	if got <= 0 {
 		t.Fatalf("unionDuration = %v, want a saturated positive total (never a wrapped zero)", got)
 	}
-	if seconds(got) <= 0 {
-		t.Fatalf("seconds = %d, want positive: overflow must not project to zero", seconds(got))
+	if Seconds(got) <= 0 {
+		t.Fatalf("seconds = %d, want positive: overflow must not project to zero", Seconds(got))
 	}
 }
 
@@ -220,8 +221,8 @@ func TestRoundCostNeverWraps(t *testing.T) {
 	}
 	var m core.Money
 	m.AddKnown(1e15)
-	if moneyCell(m) == "-" || strings.HasPrefix(moneyCell(m), "-$") || moneyJSONValue(m) == nil {
-		t.Errorf("large money = %q / %v, want a known positive figure", moneyCell(m), moneyJSONValue(m))
+	if MoneyCell(m) == "-" || strings.HasPrefix(MoneyCell(m), "-$") || MoneyJSONValue(m) == nil {
+		t.Errorf("large money = %q / %v, want a known positive figure", MoneyCell(m), MoneyJSONValue(m))
 	}
 }
 
@@ -246,12 +247,12 @@ func TestCostPairSumsWithoutWrapping(t *testing.T) {
 		m.AddKnown(1e6)
 		p.List.Add(m)
 	}
-	if got := *moneyJSONValue(p.List); got != 1e9 {
+	if got := *MoneyJSONValue(p.List); got != 1e9 {
 		t.Errorf("sum = %g, want 1e9", got)
 	}
 	p.AddUnknown()
-	if moneyJSONValue(p.List) != nil {
-		t.Errorf("unknown taint must stick: %v", moneyJSONValue(p.List))
+	if MoneyJSONValue(p.List) != nil {
+		t.Errorf("unknown taint must stick: %v", MoneyJSONValue(p.List))
 	}
 }
 
@@ -296,11 +297,11 @@ func TestWorktreeUsageAggregates(t *testing.T) {
 		t.Errorf("claude active = %v, want 10s", got)
 	}
 	// claude cost = a(1)+a(1)+cc(unknown).
-	if costPairCell(claude.Cost) != "unknown" {
-		t.Errorf("claude cost = %q, want unknown", costPairCell(claude.Cost))
+	if CostPairCell(claude.Cost) != "unknown" {
+		t.Errorf("claude cost = %q, want unknown", CostPairCell(claude.Cost))
 	}
-	if costPairCell(pi.Cost) != "$6.00" {
-		t.Errorf("pi cost = %q, want $6.00", costPairCell(pi.Cost))
+	if CostPairCell(pi.Cost) != "$6.00" {
+		t.Errorf("pi cost = %q, want $6.00", CostPairCell(pi.Cost))
 	}
 }
 
@@ -387,7 +388,7 @@ func TestTimeGrammar(t *testing.T) {
 		{3 * 365 * 24 * time.Hour, "3y"},
 	}
 	for _, tc := range cases {
-		if got := humanDuration(tc.d); got != tc.want {
+		if got := HumanDuration(tc.d); got != tc.want {
 			t.Errorf("humanDuration(%v) = %q, want %q", tc.d, got, tc.want)
 		}
 	}
@@ -409,7 +410,7 @@ func TestWorktreeCostUnknownAcrossHarnesses(t *testing.T) {
 	})
 	addSession(&u, "pi", []agent.UsageEvent{{At: at(0), Model: "a"}}, known)
 	addSession(&u, "claude", []agent.UsageEvent{{At: at(1), Model: "b"}}, unknown)
-	if got := costPairCell(u.Cost()); got != "unknown" {
+	if got := CostPairCell(u.Cost()); got != "unknown" {
 		t.Errorf("worktree cost = %q, want unknown", got)
 	}
 }
@@ -418,13 +419,13 @@ func TestWorktreeCostUnknownAcrossHarnesses(t *testing.T) {
 // $0 inside the allowance reads "~$0.00" and stays estimated.
 func TestEstimatedZeroRendersTildeZero(t *testing.T) {
 	m := core.EstimatedZero()
-	if got := moneyCell(m); got != "~$0.00" {
+	if got := MoneyCell(m); got != "~$0.00" {
 		t.Fatalf("cell = %q, want ~$0.00", got)
 	}
-	if !moneyIsEstimated(m) {
+	if !MoneyIsEstimated(m) {
 		t.Fatalf("estimatedZero lost its flag: %+v", m)
 	}
-	if moneyJSONValue(m) == nil {
+	if MoneyJSONValue(m) == nil {
 		t.Fatal("estimated zero must serialize as a number")
 	}
 }
@@ -434,18 +435,18 @@ func TestEstimatedZeroRendersTildeZero(t *testing.T) {
 func TestFoldEventUnbilledKeepsSpanNotCost(t *testing.T) {
 	per := map[string]*core.ModelUsage{}
 	var h core.HarnessUsage
-	price := func(agent.UsageEvent) pricedEvent {
+	price := func(agent.UsageEvent) PricedEvent {
 		var c core.CostPair
 		c.Billed.AddKnown(1)
 		c.List.AddKnown(1)
-		return pricedEvent{total: c}
+		return PricedEvent{total: c}
 	}
 	prev := foldEvent(per, &h, agent.UsageEvent{At: at(0), Model: "m"}, false, "", price, nil)
 	foldEvent(per, &h, agent.UsageEvent{At: at(10), Model: "m"}, false, prev, price, nil)
 	if got := per["m"].Active(); got != 10*time.Second {
 		t.Errorf("model active = %v, want 10s", got)
 	}
-	if got := costPairCell(h.Cost); got != "-" {
+	if got := CostPairCell(h.Cost); got != "-" {
 		t.Errorf("harness cost = %q, want absent -", got)
 	}
 }
@@ -483,8 +484,8 @@ func TestFoldSessionShortMaskBills(t *testing.T) {
 		return m
 	})
 	var u core.WorktreeUsage
-	addBilledSession(&u, "pi", events, nil, []bool{false}, price, nowFunc())
-	if got := costPairCell(u.Cost()); got != "$2.00" {
+	AddBilledSession(&u, "pi", events, nil, []bool{false}, price, testutil.Now())
+	if got := CostPairCell(u.Cost()); got != "$2.00" {
 		t.Errorf("cost = %q, want $2.00 (short mask bills the tail)", got)
 	}
 	if got := u.Active(); got != time.Second {
@@ -514,8 +515,8 @@ func TestDedupeEqualScoresElectFirst(t *testing.T) {
 // substituting a covered $0. The outcome — not which physical copy is elected —
 // is what the contract guarantees, in either session order.
 func TestMeteredTwinDisputesKeyAtListPrice(t *testing.T) {
-	priceAtList := func(e agent.UsageEvent) pricedEvent {
-		var p pricedEvent
+	priceAtList := func(e agent.UsageEvent) PricedEvent {
+		var p PricedEvent
 		if e.Tokens.Total() > 0 {
 			p.total.List.AddKnown(0.3)
 		} else {
@@ -524,12 +525,12 @@ func TestMeteredTwinDisputesKeyAtListPrice(t *testing.T) {
 		p.total.Billed = p.total.List
 		return p
 	}
-	coveredPrice := func(e agent.UsageEvent) pricedEvent {
+	coveredPrice := func(e agent.UsageEvent) PricedEvent {
 		p := priceAtList(e)
 		coverTiers(&p, core.KnownZero)
 		return p
 	}
-	meteredPrice := func(e agent.UsageEvent) pricedEvent { return priceAtList(e) }
+	meteredPrice := func(e agent.UsageEvent) PricedEvent { return priceAtList(e) }
 	covered := func(agent.UsageEvent) bool { return true }
 	metered := func(agent.UsageEvent) bool { return false }
 	coveredTurn := agent.UsageEvent{At: at(1), Model: "m", Key: "k", Tokens: core.PromptTokens{Input: 100001}}
@@ -556,8 +557,8 @@ func TestMeteredTwinDisputesKeyAtListPrice(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var u core.WorktreeUsage
-			foldParsedSessions(&u, tc.sessions, nowFunc(), nil)
-			if got := costPairCell(u.Cost()); got != "$0.30" {
+			foldParsedSessions(&u, tc.sessions, testutil.Now(), nil)
+			if got := CostPairCell(u.Cost()); got != "$0.30" {
 				t.Errorf("cost = %q, want $0.30 (bill at list price; no coverage substitution)", got)
 			}
 		})
@@ -572,34 +573,34 @@ func TestCostPairReasons(t *testing.T) {
 	knownM := func(v float64) core.Money { var m core.Money; m.AddKnown(v); return m }
 	cacheOnly := core.CostPair{List: estM, Billed: estM}
 	if !needsCacheLegend(cacheOnly) || needsOverageLegend(cacheOnly) {
-		t.Errorf("cache-only reasons = %+v, want cache only", costReasons(cacheOnly))
+		t.Errorf("cache-only reasons = %+v, want cache only", CostReasons(cacheOnly))
 	}
 	overageOnly := core.CostPair{List: knownM(1), Billed: core.EstimatedZero(), Subscription: true}
 	if needsCacheLegend(overageOnly) || !needsOverageLegend(overageOnly) {
-		t.Errorf("overage-only reasons = %+v, want overage only", costReasons(overageOnly))
+		t.Errorf("overage-only reasons = %+v, want overage only", CostReasons(overageOnly))
 	}
 	both := core.CostPair{List: estM, Billed: core.EstimatedZero(), Subscription: true}
-	if r := costReasons(both); !r.cache || !r.overage {
+	if r := CostReasons(both); !r.Cache || !r.Overage {
 		t.Errorf("both reasons = %+v, want cache+overage", r)
 	}
 	// A proven subscription that also carries a cache-write estimate must ask
 	// for the cache line only: the estimate came from the token split, not the
 	// allowance caveat.
 	coveredCache := core.CostPair{List: estM, Billed: estM, Subscription: true}
-	if r := costReasons(coveredCache); !r.cache || r.overage {
+	if r := CostReasons(coveredCache); !r.Cache || r.Overage {
 		t.Errorf("covered cache reasons = %+v, want cache only", r)
 	}
 	// A subscription hides a list whose amount equals the billed one, so its
 	// estimate must not ask for a cache line the cell cannot show.
 	hidden := core.CostPair{List: estM, Billed: knownM(1), Subscription: true}
-	if pairShowsList(hidden) || needsCacheLegend(hidden) {
-		t.Errorf("hidden-list reasons = %+v, want no cache line", costReasons(hidden))
+	if PairShowsList(hidden) || needsCacheLegend(hidden) {
+		t.Errorf("hidden-list reasons = %+v, want no cache line", CostReasons(hidden))
 	}
 	exact := core.CostPair{List: knownM(1), Billed: knownM(0), Subscription: true}
-	if r := costReasons(exact); r.any() {
+	if r := CostReasons(exact); r.Any() {
 		t.Errorf("exact reasons = %+v, want none", r)
 	}
-	if got := (estimateReasons{cache: true}.merge(estimateReasons{overage: true})); !got.cache || !got.overage {
+	if got := (EstimateReasons{Cache: true}.Merge(EstimateReasons{Overage: true})); !got.Cache || !got.Overage {
 		t.Errorf("merge = %+v, want both", got)
 	}
 }
@@ -609,7 +610,7 @@ func TestCostPairReasons(t *testing.T) {
 // displayed tiers, so the sub-rows a reader sees are the record's own numbers.
 func TestPiTierBreakdownFolds(t *testing.T) {
 	var u core.WorktreeUsage
-	price := usagePricer(agent.Agent{Name: "pi"}, nil, subscriptions{}, nil)
+	price := UsagePricer(agent.Agent{Name: "pi"}, nil, Subscriptions{}, nil)
 	addSession(&u, "pi", []agent.UsageEvent{{
 		At: at(0), Model: "m", Cost: fptr(0.30),
 		Tokens:   core.PromptTokens{Input: 1000, Output: 500, CacheRead: 2000, CacheWrite5m: 100},
@@ -620,7 +621,7 @@ func TestPiTierBreakdownFolds(t *testing.T) {
 		tier core.Tier
 		cell string
 	}{{core.TierInput, "$0.10"}, {core.TierCacheRead, "$0.04"}, {core.TierCacheWrite, "$0.01"}, {core.TierOutput, "$0.15"}} {
-		if got := costPairCell(m.Tiers[tc.tier]); got != tc.cell {
+		if got := CostPairCell(m.Tiers[tc.tier]); got != tc.cell {
 			t.Errorf("%s tier cell = %q, want %q", core.TierJSONKeys[tc.tier], got, tc.cell)
 		}
 	}
@@ -636,7 +637,7 @@ func TestPiTierBreakdownFolds(t *testing.T) {
 // replaces the billed side of the total AND of every priced tier, while the
 // list side stays visible and an unpriced tier stays absent (never a fake $0).
 func TestCoverTiersDiscountsEveryTier(t *testing.T) {
-	var p pricedEvent
+	var p PricedEvent
 	p.total.List.AddKnown(3)
 	p.total.Billed = p.total.List
 	p.tiers[core.TierInput].List.AddKnown(1)
@@ -645,28 +646,28 @@ func TestCoverTiersDiscountsEveryTier(t *testing.T) {
 	p.tiers[core.TierOutput].Billed = p.tiers[core.TierOutput].List
 
 	coverTiers(&p, core.KnownZero)
-	if got := costPairCell(p.total); got != "$0.00/$3.00" {
+	if got := CostPairCell(p.total); got != "$0.00/$3.00" {
 		t.Errorf("total cell = %q, want $0.00/$3.00", got)
 	}
-	if got := costPairCell(p.tiers[core.TierInput]); got != "$0.00/$1.00" {
+	if got := CostPairCell(p.tiers[core.TierInput]); got != "$0.00/$1.00" {
 		t.Errorf("input cell = %q, want $0.00/$1.00", got)
 	}
-	if got := costPairCell(p.tiers[core.TierOutput]); got != "$0.00/$2.00" {
+	if got := CostPairCell(p.tiers[core.TierOutput]); got != "$0.00/$2.00" {
 		t.Errorf("output cell = %q, want $0.00/$2.00", got)
 	}
 	if p.tiers[core.TierCacheRead].List.Any || p.tiers[core.TierCacheRead].Billed.Any {
 		t.Error("an unpriced tier must stay absent, not become a fake $0.00")
 	}
-	if moneyIsEstimated(p.tiers[core.TierInput].Billed) {
+	if MoneyIsEstimated(p.tiers[core.TierInput].Billed) {
 		t.Error("an allowance-covered tier is an exact zero, not an estimate")
 	}
 
 	// Overage possible: every priced tier reads as the estimated zero.
-	var e pricedEvent
+	var e PricedEvent
 	e.total.List.AddKnown(1)
 	e.tiers[core.TierInput].List.AddKnown(1)
 	coverTiers(&e, core.EstimatedZero)
-	if got := costPairCell(e.tiers[core.TierInput]); got != "~$0.00/$1.00" {
+	if got := CostPairCell(e.tiers[core.TierInput]); got != "~$0.00/$1.00" {
 		t.Errorf("overage tier cell = %q, want ~$0.00/$1.00", got)
 	}
 }
@@ -684,7 +685,7 @@ func TestFormatTokensBoundary(t *testing.T) {
 		{1000000, "1.0M"},
 	}
 	for _, tc := range cases {
-		if got := formatTokens(tc.n); got != tc.want {
+		if got := FormatTokens(tc.n); got != tc.want {
 			t.Errorf("formatTokens(%d) = %q, want %q", tc.n, got, tc.want)
 		}
 	}
@@ -705,7 +706,7 @@ func TestMergedModelsCollision(t *testing.T) {
 	if len(models) != 1 {
 		t.Fatalf("merged models = %d, want 1", len(models))
 	}
-	if got := costPairCell(models["m"].Cost); got != "$3.00" {
+	if got := CostPairCell(models["m"].Cost); got != "$3.00" {
 		t.Errorf("merged cost = %q, want $3.00", got)
 	}
 	if names := u.SortedModelNames(models); len(names) != 1 || names[0] != "m" {
@@ -773,13 +774,13 @@ func FuzzMoneyFold(f *testing.F) {
 		for i := len(parts) - 1; i >= 0; i-- {
 			rev.Add(parts[i])
 		}
-		if moneyCell(fwd) != moneyCell(rev) {
-			t.Fatalf("fold order changed the cell: %q vs %q", moneyCell(fwd), moneyCell(rev))
+		if MoneyCell(fwd) != MoneyCell(rev) {
+			t.Fatalf("fold order changed the cell: %q vs %q", MoneyCell(fwd), MoneyCell(rev))
 		}
 		if anyUnknown != fwd.Unknown || anyUnknown != rev.Unknown {
 			t.Fatal("unknown must be sticky regardless of order")
 		}
-		if anyEstimated && !anyUnknown && (!moneyIsEstimated(fwd) || !moneyIsEstimated(rev)) {
+		if anyEstimated && !anyUnknown && (!MoneyIsEstimated(fwd) || !MoneyIsEstimated(rev)) {
 			t.Fatal("estimated must survive the fold")
 		}
 		if !anyUnknown && (fwd.Amount != want || rev.Amount != want) {
@@ -861,12 +862,12 @@ func TestTokensAccrueOnlyForBilled(t *testing.T) {
 		{At: at(0), Model: "m", Cost: fptr(1), Tokens: core.PromptTokens{Input: 100}},
 		{At: at(10), Model: "m", Cost: fptr(1), Tokens: core.PromptTokens{Input: 100}},
 	}
-	addBilledSession(&u, "pi", events, nil, []bool{true, false}, price, nowFunc())
+	AddBilledSession(&u, "pi", events, nil, []bool{true, false}, price, testutil.Now())
 	m := u.Harnesses["pi"].Models["m"]
 	if got := m.Tokens.Input; got != 100 {
 		t.Errorf("billed tokens = %d, want 100", got)
 	}
-	if got := costPairCell(m.Cost); got != "$1.00" {
+	if got := CostPairCell(m.Cost); got != "$1.00" {
 		t.Errorf("billed cost = %q, want $1.00", got)
 	}
 }

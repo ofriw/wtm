@@ -1,4 +1,4 @@
-package main
+package usage
 
 import (
 	"bufio"
@@ -28,7 +28,7 @@ type parsedSession struct {
 	harness  string
 	events   []agent.UsageEvent
 	activity []agent.ActivityEvent
-	price    func(agent.UsageEvent) pricedEvent
+	price    func(agent.UsageEvent) PricedEvent
 	proof    coveredProof // per-event subscription proof for the dedupe election
 }
 
@@ -97,7 +97,7 @@ func (l *usageLoss) recordTailLoss(harness string, n int, unsupported map[string
 	}
 }
 
-func buildUsageSessionsReport(wtPath string, refs []sessionRef, cat catalog, subs subscriptions, now time.Time, budget *usageBudget) (core.WorktreeUsage, []error, error) {
+func BuildUsageSessionsReport(wtPath string, refs []agent.SessionRef, cat Catalog, subs Subscriptions, now time.Time, budget *UsageBudget) (core.WorktreeUsage, []error, error) {
 	proofs := newProofCache(subs, wtPath)
 	sessions, loss := parseWorktreeSessions(refs, cat, proofs, budget)
 	var u core.WorktreeUsage
@@ -120,21 +120,21 @@ func buildUsageSessionsReport(wtPath string, refs []sessionRef, cat catalog, sub
 // a stored per-cwd slice, and the parent pass collapses overlap across
 // worktrees (see emitUsageResults).
 type proofCache struct {
-	base     subscriptions
+	base     Subscriptions
 	wtPath   string
-	byCwd    map[string]subscriptions
+	byCwd    map[string]Subscriptions
 	warnings []error
 }
 
-func newProofCache(base subscriptions, wtPath string) *proofCache {
-	return &proofCache{base: base, wtPath: wtPath, byCwd: map[string]subscriptions{}}
+func newProofCache(base Subscriptions, wtPath string) *proofCache {
+	return &proofCache{base: base, wtPath: wtPath, byCwd: map[string]Subscriptions{}}
 }
 
-func (c *proofCache) forRef(ref sessionRef) subscriptions {
-	return c.forCwd(ref.cwd)
+func (c *proofCache) forRef(ref agent.SessionRef) Subscriptions {
+	return c.forCwd(ref.Cwd)
 }
 
-func (c *proofCache) forCwd(cwd string) subscriptions {
+func (c *proofCache) forCwd(cwd string) Subscriptions {
 	if cwd == "" {
 		cwd = c.wtPath
 	}
@@ -170,7 +170,7 @@ func (c *proofCache) sink() warnSink {
 // over-approximates COST attribution: reclamation must be conservative. Exact
 // refs keep their index order; descendant refs follow in cwd order so dedupe
 // stays deterministic.
-func sessionsUnder(wtPath string, idx sessionIndex) []sessionRef {
+func SessionsUnder(wtPath string, idx agent.SessionIndex) []agent.SessionRef {
 	root := fs.Canonical(wtPath)
 	refs := slices.Clone(idx[root])
 	var cwds []string
@@ -199,18 +199,18 @@ func pathInside(p, root string) bool {
 // worktreePartitions assigns every session cwd to its deepest owning worktree,
 // computed once per run instead of re-scanning for every harness check and
 // worktree fold.
-type worktreePartitions map[string][]sessionRef
+type WorktreePartitions map[string][]agent.SessionRef
 
 // partitionSessions maps each indexed cwd to the deepest worktree that owns
 // it. Exact cwd==root refs keep index order; descendant refs follow in cwd
 // order, so a partition matches the nested-checkout attribution for cost and
 // report paths.
-func partitionSessions(wts []core.Worktree, idx sessionIndex) worktreePartitions {
+func PartitionSessions(wts []core.Worktree, idx agent.SessionIndex) WorktreePartitions {
 	roots := make([]string, len(wts))
 	for i, w := range wts {
 		roots[i] = fs.Canonical(w.Path)
 	}
-	parts := make(worktreePartitions, len(roots))
+	parts := make(WorktreePartitions, len(roots))
 	rootSet := make(map[string]bool, len(roots))
 	for _, root := range roots {
 		parts[root] = slices.Clone(idx[root])
@@ -243,7 +243,7 @@ func partitionSessions(wts []core.Worktree, idx sessionIndex) worktreePartitions
 
 // parseWorktreeSessions reads every owned session, remembering unreadable files
 // and dropped records so the fold can taint the total.
-func parseWorktreeSessions(refs []sessionRef, cat catalog, proofs *proofCache, budget *usageBudget) ([]parsedSession, usageLoss) {
+func parseWorktreeSessions(refs []agent.SessionRef, cat Catalog, proofs *proofCache, budget *UsageBudget) ([]parsedSession, usageLoss) {
 	loss := newUsageLoss()
 	var sessions []parsedSession
 	for _, ref := range refs {
@@ -254,13 +254,13 @@ func parseWorktreeSessions(refs []sessionRef, cat catalog, proofs *proofCache, b
 	return sessions, loss
 }
 
-func parseWorktreeSession(ref sessionRef, cat catalog, proofs *proofCache, loss *usageLoss, budget *usageBudget) (parsedSession, bool) {
-	a, ok := agentByName(ref.harness)
+func parseWorktreeSession(ref agent.SessionRef, cat Catalog, proofs *proofCache, loss *usageLoss, budget *UsageBudget) (parsedSession, bool) {
+	a, ok := agentByName(ref.Harness)
 	if !ok {
 		return parsedSession{}, false
 	}
 	if a.ParseUsage == nil {
-		loss.fail(ref.harness, fmt.Errorf("usage parser not wired for %s", ref.harness))
+		loss.fail(ref.Harness, fmt.Errorf("usage parser not wired for %s", ref.Harness))
 		return parsedSession{}, false
 	}
 	parsed, ok := readSession(a, ref, loss, budget)
@@ -271,8 +271,8 @@ func parseWorktreeSession(ref sessionRef, cat catalog, proofs *proofCache, loss 
 	// Sanitize before dedupe: a corrupt count must never win a slot or feed the fold.
 	sanitizeEvents(parsed.Events, warn)
 	subs := sessionSubscriptions(ref, proofs)
-	price := usagePricer(a, cat, subs, warn)
-	return parsedSession{harness: ref.harness, events: parsed.Events, activity: parsed.Activity, price: price, proof: sessionProof(ref, subs)}, true
+	price := UsagePricer(a, cat, subs, warn)
+	return parsedSession{harness: ref.Harness, events: parsed.Events, activity: parsed.Activity, price: price, proof: sessionProof(ref, subs)}, true
 }
 
 // readSession reads one session file and records any loss: a whole-session open
@@ -280,28 +280,28 @@ func parseWorktreeSession(ref sessionRef, cat catalog, proofs *proofCache, loss 
 // tainted after the fold joins every session); a cut final record is a
 // record-level loss that keeps the completed records and taints only the tail.
 // Dropped records are the parse's own disclosure count.
-func readSession(a agent.Agent, ref sessionRef, loss *usageLoss, budget *usageBudget) (agent.SessionParse, bool) {
-	if !budgetAllows(budget, ref.path) {
-		loss.fail(ref.harness, errBudgetSkipped)
+func readSession(a agent.Agent, ref agent.SessionRef, loss *usageLoss, budget *UsageBudget) (agent.SessionParse, bool) {
+	if !budgetAllows(budget, ref.Path) {
+		loss.fail(ref.Harness, errBudgetSkipped)
 		return agent.SessionParse{}, false
 	}
-	parsed, err := readUsage(a, ref.path)
+	parsed, err := readUsage(a, ref.Path)
 	if err != nil {
 		if errors.Is(err, io.ErrUnexpectedEOF) {
-			loss.recordTailLoss(ref.harness, parsed.Dropped, parsed.Unsupported, err)
+			loss.recordTailLoss(ref.Harness, parsed.Dropped, parsed.Unsupported, err)
 			return parsed, true
 		}
-		loss.fail(ref.harness, err)
+		loss.fail(ref.Harness, err)
 		return agent.SessionParse{}, false
 	}
-	loss.recordDropped(ref.harness, parsed.Dropped, parsed.Unsupported)
+	loss.recordDropped(ref.Harness, parsed.Dropped, parsed.Unsupported)
 	return parsed, true
 }
 
 // sessionSubscriptions resolves the proof for one session's harness: Claude
 // refines the base proof per worktree repo; Pi uses the base grant.
-func sessionSubscriptions(ref sessionRef, proofs *proofCache) subscriptions {
-	if ref.harness == agent.ClaudeAgent.Name {
+func sessionSubscriptions(ref agent.SessionRef, proofs *proofCache) Subscriptions {
+	if ref.Harness == agent.ClaudeAgent.Name {
 		return proofs.forRef(ref)
 	}
 	return proofs.base
@@ -310,9 +310,9 @@ func sessionSubscriptions(ref sessionRef, proofs *proofCache) subscriptions {
 // sessionProof is one session's per-event coverage proof. It consults the
 // event's own provider and timestamp, so transcript placement cannot decide
 // whether a subscription proves a charge.
-func sessionProof(ref sessionRef, subs subscriptions) coveredProof {
+func sessionProof(ref agent.SessionRef, subs Subscriptions) coveredProof {
 	return func(e agent.UsageEvent) bool {
-		return subs.coverage(ref.harness, e.Provider, e.At) != coverageNone
+		return subs.coverage(ref.Harness, e.Provider, e.At) != coverageNone
 	}
 }
 
@@ -353,7 +353,7 @@ func sanitizeEventModel(e *agent.UsageEvent, modelWarned bool, warn warnSink) bo
 		doWarnSink(warn, fmt.Errorf("model figure unreadable; reported as unknown"))
 		modelWarned = true
 	}
-	e.Model = unknownValue
+	e.Model = UnknownValue
 	return modelWarned
 }
 
@@ -407,7 +407,7 @@ func foldParsedSessions(u *core.WorktreeUsage, sessions []parsedSession, now tim
 		if len(disputed) > 0 {
 			price = meterDisputed(price, disputed, warn)
 		}
-		addBilledSession(u, s.harness, s.events, s.activity, billed[i], price, now)
+		AddBilledSession(u, s.harness, s.events, s.activity, billed[i], price, now)
 	}
 }
 
@@ -415,9 +415,9 @@ func foldParsedSessions(u *core.WorktreeUsage, sessions []parsedSession, now tim
 // billed copies of a disputed key (one with a metered twin): the metered copy
 // proves the charge, so coverage cannot erase it. The override fires one warning
 // per run disclosing the conflict instead of deleting the figure.
-func meterDisputed(price func(agent.UsageEvent) pricedEvent, disputed map[string]bool, warn warnSink) func(agent.UsageEvent) pricedEvent {
+func meterDisputed(price func(agent.UsageEvent) PricedEvent, disputed map[string]bool, warn warnSink) func(agent.UsageEvent) PricedEvent {
 	warned := false
-	return func(e agent.UsageEvent) pricedEvent {
+	return func(e agent.UsageEvent) PricedEvent {
 		p := price(e)
 		if p.total.Subscription && disputed[e.Key] {
 			p.total.Billed = p.total.List
@@ -493,6 +493,9 @@ func markPartial(u *core.WorktreeUsage, lost map[string]bool) {
 	}
 }
 
+// MarkPartial is the exported form of markPartial, for root renderer fixtures.
+func MarkPartial(u *core.WorktreeUsage, lost map[string]bool) { markPartial(u, lost) }
+
 // markTailPartial taints a harness partial after record-level tail loss without
 // blanking its measured cost: the completed records survived, so only the lost
 // tail makes the total inexact.
@@ -526,12 +529,12 @@ func readUsage(a agent.Agent, path string) (agent.SessionParse, error) {
 // cannot balloon a status run. A nil budget disables the cap entirely. Once the
 // cumulative cap is spent, further sessions are skipped whole and reported as
 // lost, so totals stay partial instead of reading as complete.
-type usageBudget struct {
+type UsageBudget struct {
 	remaining atomic.Int64
 }
 
-func newUsageBudget(limit int64) *usageBudget {
-	b := &usageBudget{}
+func newUsageBudget(limit int64) *UsageBudget {
+	b := &UsageBudget{}
 	b.remaining.Store(limit)
 	return b
 }
@@ -540,7 +543,7 @@ func newUsageBudget(limit int64) *usageBudget {
 // reservation succeeded. It never makes remaining negative: a session larger
 // than what is left is refused whole instead of partially read. It is atomic so
 // parallel worktree folds share one per-run cap safely.
-func (b *usageBudget) allow(n int64) bool {
+func (b *UsageBudget) allow(n int64) bool {
 	for {
 		rem := b.remaining.Load()
 		if rem < n {
@@ -566,14 +569,15 @@ var errBudgetSkipped = errors.New("session exceeds the usage byte budget; skippe
 // back to the default when unset. A malformed value warns through the progress
 // handle so the disclosure survives the renderer; an explicit 0 disables the
 // cap (nil budget).
-func usageBudgetFromEnv(p *progress) *usageBudget {
+func UsageBudgetFromEnv(p Progress) *UsageBudget {
+	p = progressOrNop(p)
 	raw := os.Getenv(usageByteBudgetEnv)
 	if raw == "" {
 		return newUsageBudget(defaultUsageByteBudget)
 	}
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n < 0 {
-		warnProgress(p, "%s %q is not a non-negative integer; using default %d", usageByteBudgetEnv, raw, defaultUsageByteBudget)
+		p.Warnf("%s %q is not a non-negative integer; using default %d", usageByteBudgetEnv, raw, defaultUsageByteBudget)
 		return newUsageBudget(defaultUsageByteBudget)
 	}
 	if n == 0 {
@@ -585,13 +589,13 @@ func usageBudgetFromEnv(p *progress) *usageBudget {
 // statusSkipUsage reports whether WTM_STATUS_SKIP_USAGE=1 opts out of usage
 // loading entirely, so status skips the catalog, subscriptions and session
 // parses.
-func statusSkipUsage() bool {
+func StatusSkipUsage() bool {
 	return os.Getenv(statusSkipUsageEnv) == "1"
 }
 
 // budgetAllows reports whether the session file fits the remaining budget. When
 // the stat fails the read proceeds so readUsage reports the real open error.
-func budgetAllows(b *usageBudget, path string) bool {
+func budgetAllows(b *UsageBudget, path string) bool {
 	if b == nil {
 		return true
 	}
@@ -642,10 +646,10 @@ func agentByName(name string) (agent.Agent, bool) {
 // hasHarness reports whether any part owns a session from the named harness.
 // Status uses it to load the catalog only when it can be needed, so a Pi-only
 // repo never touches the network.
-func (p worktreePartitions) hasHarness(name string) bool {
+func (p WorktreePartitions) HasHarness(name string) bool {
 	for _, refs := range p {
 		for _, r := range refs {
-			if r.harness == name {
+			if r.Harness == name {
 				return true
 			}
 		}

@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package usage
 
 import (
 	"errors"
@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
 	"wtm/internal/agent"
 	"wtm/internal/fs"
 )
