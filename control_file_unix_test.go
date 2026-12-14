@@ -76,9 +76,9 @@ func TestLoadCatalogRejectsSymlinkToFIFO(t *testing.T) {
 }
 
 func TestReadClaudeAccountRejectsFIFO(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".claude.json")
+	env := sandbox(t)
+	path := filepath.Join(env.ClaudeDir, ".claude.json")
 	mkfifo(t, path)
-	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Dir(path))
 	var subs usage.Subscriptions
 	done := make(chan struct{})
 	go func() { subs = usage.LoadSubscriptions(true); close(done) }()
