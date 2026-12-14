@@ -679,12 +679,25 @@ func renderedCandidateRows(v string, n int) int {
 	return count
 }
 
+// renderedCandidateBullets counts the visible option rows in a rendered picker
+// view by their bullet marker. Unlike renderedCandidateRows it works even when
+// the grid drops the identifying columns at very narrow widths.
+func renderedCandidateBullets(v string) int {
+	count := 0
+	for _, line := range strings.Split(v, "\n") {
+		if strings.Contains(line, "•") {
+			count++
+		}
+	}
+	return count
+}
+
 // TestMultiSelectRendersEveryOption pins the candidate-visibility contract: the
 // rendered field must show one option row per candidate at every width, the way
 // the picker promises. The sweep covers the fencepost widths between the pinned
 // cases so wrap parity drift cannot clip a trailing row unnoticed.
 func TestMultiSelectRendersEveryOption(t *testing.T) {
-	widths := []int{200, 80, 60}
+	widths := []int{200, 80, 60, 55, 50, 44}
 	for w := 61; w <= 199; w++ {
 		widths = append(widths, w)
 	}
@@ -693,6 +706,21 @@ func TestMultiSelectRendersEveryOption(t *testing.T) {
 			v := renderMultiSelectAt(cols)
 			if got := renderedCandidateRows(v, 4); got != 4 {
 				t.Errorf("picker rendered %d/4 candidate rows at %d cols:\n%s", got, cols, v)
+			}
+		})
+	}
+}
+
+// TestMultiSelectRendersEveryOptionNarrow pins the candidate-visibility contract
+// below the pinned widths: every option row stays visible down to very narrow
+// widths, even when the grid drops the identifying columns (which render as
+// date-only rows).
+func TestMultiSelectRendersEveryOptionNarrow(t *testing.T) {
+	for _, cols := range []int{40, 35, 30} {
+		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
+			v := renderMultiSelectAt(cols)
+			if got := renderedCandidateBullets(v); got != 4 {
+				t.Errorf("picker rendered %d/4 option rows at %d cols:\n%s", got, cols, v)
 			}
 		})
 	}
