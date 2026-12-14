@@ -493,6 +493,9 @@ func markPartial(u *core.WorktreeUsage, lost map[string]bool) {
 	}
 }
 
+// MarkPartial is the exported form of markPartial, for root renderer fixtures.
+func MarkPartial(u *core.WorktreeUsage, lost map[string]bool) { markPartial(u, lost) }
+
 // markTailPartial taints a harness partial after record-level tail loss without
 // blanking its measured cost: the completed records survived, so only the lost
 // tail makes the total inexact.

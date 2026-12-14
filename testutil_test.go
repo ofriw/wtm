@@ -344,12 +344,7 @@ func moneyJSONValue(m core.Money) *float64 { return usage.MoneyJSONValue(m) }
 func moneyIsEstimated(m core.Money) bool { return usage.MoneyIsEstimated(m) }
 
 // unpriced is an event with no resolvable rate: both sides unknown, no tiers.
-func unpriced() usage.PricedEvent {
-	var p core.CostPair
-	p.List.AddUnknown()
-	p.Billed.AddUnknown()
-	return usage.NewPricedEvent(p)
-}
+func unpriced() usage.PricedEvent { return usage.UnpricedEvent() }
 
 // pairPricer adapts a list-only pricer to the priced-event fold contract:
 // unit tests care about the pay-as-you-go value, so billed mirrors list.
@@ -361,7 +356,7 @@ func pairPricer(f func(agent.UsageEvent) core.Money) func(agent.UsageEvent) usag
 }
 
 // attemptPath mirrors the cooldown marker location for cache-path fixtures.
-func attemptPath(path string) string { return path + ".attempt" }
+func attemptPath(path string) string { return usage.AttemptPath(path) }
 
 // statusModel digs one harness model row out of a `status --json` worktree row,
 // at the usage.<harness>.models.<model> boundary the machine contract publishes.
@@ -390,20 +385,5 @@ func pinClock(t *testing.T) {
 // lost a session or records, mirroring the report's partial marking so
 // renderer tests can seed a partial WorktreeUsage without a failed session.
 func markPartial(u *core.WorktreeUsage, lost map[string]bool) {
-	if len(lost) == 0 {
-		return
-	}
-	u.Partial = true
-	for name := range lost {
-		h, ok := u.Harnesses[name]
-		if !ok {
-			continue
-		}
-		h.Partial = true
-		h.Cost.AddUnknown()
-		for _, m := range h.Models {
-			m.Partial = true
-			m.Cost.AddUnknown()
-		}
-	}
+	usage.MarkPartial(u, lost)
 }

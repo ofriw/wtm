@@ -178,6 +178,10 @@ type claudeAccount struct {
 // without retaining them, so memory stays flat regardless of history size.
 const claudeAccountMaxBytes = 64 << 20
 
+// ClaudeAccountMaxBytes is the exported form of the account-read cap, so root
+// account-size fixtures stay in lockstep with the production constant.
+const ClaudeAccountMaxBytes = claudeAccountMaxBytes
+
 // readClaudeAccount decodes only the top-level facts, streaming past the history
 // fields instead of buffering the whole file the way fs.ReadJSON would.
 func readClaudeAccount(path string) (*claudeAccount, error) {

@@ -962,7 +962,7 @@ func TestClaudeAccountOversizedWarns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	if err := f.Truncate((64 << 20) + 1); err != nil {
+	if err := f.Truncate(usage.ClaudeAccountMaxBytes + 1); err != nil {
 		t.Fatal(err)
 	}
 	subs := loadSubscriptions(true)

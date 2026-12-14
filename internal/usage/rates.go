@@ -36,6 +36,9 @@ const (
 	// refresh fails, so a price change degrades to old numbers, never to none.
 	ratesCacheTTL     = 24 * time.Hour
 	ratesFetchTimeout = 15 * time.Second
+	// RatesCacheTTL is the exported form of the staleness bound, so root cache
+	// fixtures stay in lockstep with the production constant.
+	RatesCacheTTL = ratesCacheTTL
 	// ratesRetryCooldown bounds retries after a failed fetch. Without it, a
 	// broken network would delay every status run by ratesFetchTimeout. A cache
 	// write failure does not start a cooldown: the next run can still fetch and
@@ -421,6 +424,9 @@ func unpriced() PricedEvent {
 	p.total.Billed.AddUnknown()
 	return p
 }
+
+// UnpricedEvent is the exported form of unpriced, for root renderer fixtures.
+func UnpricedEvent() PricedEvent { return unpriced() }
 
 // priceTiers prices each token class into its displayed tier. The cache-write
 // classes (5m, 1h) collapse into the single write tier, while an unclassified
@@ -1146,6 +1152,10 @@ func markFetchAttempt(path string, cause error) error {
 }
 
 func attemptPath(path string) string { return path + ".attempt" }
+
+// AttemptPath is the exported form of the cooldown marker location, for root
+// cache-path fixtures.
+func AttemptPath(path string) string { return attemptPath(path) }
 
 // fallbackAttemptDir locates cooldown markers when the cache directory is
 // unwritable. fs.UserTempDirName provides the platform-specific path component;
