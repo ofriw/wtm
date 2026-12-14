@@ -842,6 +842,9 @@ func interactive() bool {
 type pickerField struct {
 	*huh.MultiSelect[int]
 	title string
+	// width is the latest field width applied by WithWidth; it anchors the
+	// rebuild that runs when the filter closes.
+	width int
 	// compose rebuilds the grid description and option labels for a field
 	// width; nil when no resize-aware rebuild is needed (see WithWidth).
 	compose func(width int) (description string, labels []string)
@@ -867,7 +870,7 @@ func newPickerField(title, header string, labels []string, width int) *pickerFie
 		Options(opts...).
 		Height(multiSelectHeight(title, header, len(labels), pickerContentWidth(width))).
 		Value(new([]int))
-	return &pickerField{MultiSelect: base, title: title}
+	return &pickerField{MultiSelect: base, title: title, width: width}
 }
 
 // Update forwards the message to the embedded MultiSelect but returns the
@@ -876,7 +879,15 @@ func newPickerField(title, header string, labels []string, width int) *pickerFie
 // the wrapper after the first update and freeze the height at the construction
 // width; huh/v2 group.go replaces each field slot with Update's result.
 func (p *pickerField) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
+	wasFiltering := p.GetFiltering()
 	_, cmd := p.MultiSelect.Update(msg)
+	if wasFiltering && !p.GetFiltering() && p.compose != nil {
+		// The filter closed: apply the latest width's grid and height, which
+		// WithWidth withheld while filtering, or candidates stay clipped until
+		// the next resize.
+		desc, labels := p.compose(p.width)
+		p.rebuild(desc, labels, pickerContentWidth(p.width))
+	}
 	return p, cmd
 }
 
@@ -885,14 +896,19 @@ func (p *pickerField) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
 // inside the frame is width - pickerChromeWidth.
 func (p *pickerField) WithWidth(width int) huh.Field {
 	p.MultiSelect.WithWidth(width)
-	// While filtering, rebuild must not run: Options() resets huh's
-	// filteredOptions to every option while the filter text stays, so a resize
-	// would desync the list from the query and reset the cursor to the first
-	// selected row.
-	if p.compose != nil && !p.GetFiltering() {
-		desc, labels := p.compose(width)
-		p.rebuild(desc, labels, pickerContentWidth(width))
+	p.width = width
+	if p.compose == nil {
+		return p
 	}
+	desc, labels := p.compose(width)
+	content := pickerContentWidth(width)
+	if p.GetFiltering() {
+		// Height only while filtering: applying Options would reset huh's
+		// filteredOptions mid-query, so defer the label rebuild to filter exit.
+		p.Height(multiSelectHeight(p.title, desc, len(labels), content))
+		return p
+	}
+	p.rebuild(desc, labels, content)
 	return p
 }
 

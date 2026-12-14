@@ -698,6 +698,37 @@ func TestMultiSelectRendersEveryOption(t *testing.T) {
 	}
 }
 
+// TestMultiSelectResizeWhileFilteringKeepsEveryOption pins the resize-while-
+// filter contract: a window-size shrink that lands while the filter is open
+// must not leave the field clipped after the filter closes. The height/label
+// rebuild is deferred to filter exit, so every candidate must still render.
+func TestMultiSelectResizeWhileFilteringKeepsEveryOption(t *testing.T) {
+	var sel []int
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 200)
+	f.Value(&sel)
+	form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+
+	m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	form = m.(*huh.Form)
+
+	// Open the filter and type a matcher that keeps all four candidates.
+	m, _ = form.Update(tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}))
+	form = m.(*huh.Form)
+	m, _ = form.Update(tea.KeyPressMsg(tea.Key{Text: "w", Code: 'w'}))
+	form = m.(*huh.Form)
+
+	// Shrink while the filter is open, then close it.
+	m, _ = form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+	form = m.(*huh.Form)
+	m, _ = form.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc}))
+	form = m.(*huh.Form)
+
+	v := form.View()
+	if got := renderedCandidateRows(v, 4); got != 4 {
+		t.Errorf("resized picker while filtering rendered %d/4 candidate rows:\n%s", got, v)
+	}
+}
+
 // TestMultiSelectResizeKeepsEveryOption pins the resize contract through the
 // real form update path (huh/v2 form.go WindowSizeMsg → GroupWidth → WithWidth
 // → WithHeight). Long shared-prefix paths make the label rebuild observable: a
