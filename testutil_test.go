@@ -319,7 +319,7 @@ func runWTM(t *testing.T, dir string, env []string, args ...string) (string, str
 
 // addSession folds one fully billed session. Production folds through
 // usage.AddBilledSession with dedupe masks; tests that need no dedupe use
-// this shorthand, so the shipped code carries no test-only wrapper.
+// this shorthand, so the shipped add path needs no test-only wrapper.
 func addSession(u *core.WorktreeUsage, harness string, events []agent.UsageEvent, price func(agent.UsageEvent) usage.PricedEvent) {
 	usage.AddBilledSession(u, harness, events, nil, nil, price, nowFunc())
 }

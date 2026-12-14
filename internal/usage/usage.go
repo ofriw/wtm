@@ -73,7 +73,7 @@ type PricedEvent struct {
 	tiers core.TokenTiers
 }
 
-// NewPricedEvent is the external constructor for a list/billed total; root
+// NewPricedEvent is the external test seam for a list/billed total: root
 // renderer tests build rows through it instead of reaching into the fields.
 func NewPricedEvent(total core.CostPair) PricedEvent {
 	return PricedEvent{total: total}
