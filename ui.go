@@ -843,8 +843,13 @@ type pickerField struct {
 	*huh.MultiSelect[int]
 	title string
 	// width is the latest field width applied by WithWidth; it anchors the
-	// rebuild that runs when the filter closes.
+	// sizing that runs when the filter closes.
 	width int
+	// query mirrors huh's filter text value (what follows the '/' prompt),
+	// which huh does not expose. A non-empty query after the filter UI closes
+	// means the /query chip line occupies height, and a rebuild must not reset
+	// huh's filteredOptions (which would lose the filtered view).
+	query string
 	// compose rebuilds the grid description and option labels for a field
 	// width; nil when no resize-aware rebuild is needed (see WithWidth).
 	compose func(width int) (description string, labels []string)
@@ -868,6 +873,7 @@ func newPickerField(title, header string, labels []string, width int) *pickerFie
 		Title(title).
 		Description(header).
 		Options(opts...).
+		Width(width).
 		Height(multiSelectHeight(title, header, len(labels), pickerContentWidth(width))).
 		Value(new([]int))
 	return &pickerField{MultiSelect: base, title: title, width: width}
@@ -880,21 +886,73 @@ func newPickerField(title, header string, labels []string, width int) *pickerFie
 // width; huh/v2 group.go replaces each field slot with Update's result.
 func (p *pickerField) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
 	wasFiltering := p.GetFiltering()
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		p.trackQuery(k)
+	}
 	_, cmd := p.MultiSelect.Update(msg)
 	if wasFiltering && !p.GetFiltering() && p.compose != nil {
-		// The filter closed: apply the latest width's grid and height, which
-		// WithWidth withheld while filtering, or candidates stay clipped until
-		// the next resize.
+		// The filter closed. huh's SetFilter keeps the query text, so the
+		// /query chip stays and the filtered view must survive. Rebuilding via
+		// Options() would reset huh's filteredOptions to every option mid-query;
+		// rebuildFiltered re-applies the retained filter afterwards. The chip
+		// line adds one rendered row the group's viewport does not know about
+		// yet, so request a re-measure.
 		desc, labels := p.compose(p.width)
-		p.rebuild(desc, labels, pickerContentWidth(p.width))
+		content := pickerContentWidth(p.width)
+		p.rebuildFiltered(desc, labels, content)
+		if p.query != "" {
+			p.Height(multiSelectHeight(p.title, desc, len(labels), content) +
+				len(wrapLines("/"+p.query, content)))
+			cmd = tea.Batch(cmd, tea.RequestWindowSize)
+		}
 	}
 	return p, cmd
+}
+
+// rebuildFiltered swaps the description and option labels for a new width while
+// keeping a filtered subset active. huh's Options() resets filteredOptions to
+// every option, so a retained filter is re-applied afterwards by re-entering
+// filtering and letting huh recompute the subset from the current filter text.
+func (p *pickerField) rebuildFiltered(desc string, labels []string, width int) {
+	p.rebuild(desc, labels, width)
+	if p.query == "" {
+		return
+	}
+	p.Filtering(true)
+	p.MultiSelect.Update(tea.KeyPressMsg{Code: tea.KeyF5})
+	p.Filtering(false)
+}
+
+// trackQuery mirrors huh's filter text value, which huh does not expose. While
+// filtering, huh appends printable text and trims on backspace; Enter/Esc
+// close the filter UI (SetFilter) retaining the value, and Esc outside
+// filtering clears it (ClearFilter). Nav keys and key combos carry an empty
+// Text, so they never append.
+func (p *pickerField) trackQuery(k tea.KeyPressMsg) {
+	if p.GetFiltering() {
+		if k.Code == tea.KeyBackspace {
+			if r := []rune(p.query); len(r) > 0 {
+				p.query = string(r[:len(r)-1])
+			}
+			return
+		}
+		if k.Text != "" {
+			p.query += k.Text
+		}
+		return
+	}
+	if k.Code == tea.KeyEsc {
+		p.query = ""
+	}
 }
 
 // WithWidth re-applies the width, the label grid, and the height that fits
 // every option at that width. width is the field width; the content width
 // inside the frame is width - pickerChromeWidth.
 func (p *pickerField) WithWidth(width int) huh.Field {
+	if width == p.width {
+		return p
+	}
 	p.MultiSelect.WithWidth(width)
 	p.width = width
 	if p.compose == nil {
@@ -906,6 +964,14 @@ func (p *pickerField) WithWidth(width int) huh.Field {
 		// Height only while filtering: applying Options would reset huh's
 		// filteredOptions mid-query, so defer the label rebuild to filter exit.
 		p.Height(multiSelectHeight(p.title, desc, len(labels), content))
+		return p
+	}
+	if p.query != "" {
+		// A retained filter is active: rebuilding via Options() would lose the
+		// filtered view; refresh only description and height (chip included).
+		p.Description(desc)
+		p.Height(multiSelectHeight(p.title, desc, len(labels), content) +
+			len(wrapLines("/"+p.query, content)))
 		return p
 	}
 	p.rebuild(desc, labels, content)
