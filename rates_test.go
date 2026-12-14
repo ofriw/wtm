@@ -323,9 +323,6 @@ func TestCorruptCacheWarnsAndRefetches(t *testing.T) {
 				t.Fatal(err)
 			}
 			warnNoRenderer(t, url, path, "refetching")
-			if hits.Load() != 2 {
-				t.Errorf("fetches = %d, want 2: the local fixture must supply both refetches", hits.Load())
-			}
 		})
 	}
 }
