@@ -447,15 +447,10 @@ func writeTable(out string, profile colorprofile.Profile) {
 // callers and goldens can pin a width without a TTY; otherwise the stdout TTY
 // width; otherwise 0, meaning unbounded.
 func widthBudget() int {
-	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 {
+	if n := columnsEnv(); n > 0 {
 		return n
 	}
-	if term.IsTerminal(os.Stdout.Fd()) {
-		if w, _, err := term.GetSize(os.Stdout.Fd()); err == nil && w > 0 {
-			return w
-		}
-	}
-	return 0
+	return ttyWidth(os.Stdout.Fd())
 }
 
 // pickerWidth picks the width the interactive picker renders at: the live stderr
@@ -846,8 +841,7 @@ func interactive() bool {
 // labels in lockstep with huh.
 type pickerField struct {
 	*huh.MultiSelect[int]
-	title  string
-	header string
+	title string
 	// compose rebuilds the grid description and option labels for a field
 	// width; nil when no resize-aware rebuild is needed (see WithWidth).
 	compose func(width int) (description string, labels []string)
@@ -873,7 +867,7 @@ func newPickerField(title, header string, labels []string, width int) *pickerFie
 		Options(opts...).
 		Height(multiSelectHeight(title, header, len(labels), pickerContentWidth(width))).
 		Value(new([]int))
-	return &pickerField{MultiSelect: base, title: title, header: header}
+	return &pickerField{MultiSelect: base, title: title}
 }
 
 // Update forwards the message to the embedded MultiSelect but returns the
@@ -919,14 +913,13 @@ func (p *pickerField) rebuild(description string, labels []string, width int) {
 		opts[i] = huh.NewOption(l, i).Selected(chosen[i])
 	}
 	p.MultiSelect = p.MultiSelect.Options(opts...).Description(description)
-	p.header = description
-	p.Height(multiSelectHeight(p.title, p.header, len(labels), width))
+	p.Height(multiSelectHeight(p.title, description, len(labels), width))
 }
 
-// run drives the field through a form, mirroring huh's single-field Run (huh
-// v2 run.go) but keeping the wrapper in the form so WithWidth overrides apply.
+// run drives the field through a form; huh.Run keeps the wrapper in the group,
+// so WithWidth overrides still apply.
 func (p *pickerField) run() error {
-	return huh.NewForm(huh.NewGroup(p)).WithShowHelp(false).Run()
+	return huh.Run(p)
 }
 
 // multiSelectHeight is the total huh field height that shows every option.
