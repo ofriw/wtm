@@ -19,9 +19,7 @@ import (
 // predicate, display labels, and the locked JSON store. Every store test runs
 // under a sandboxed HOME so ~/.wtm/temp.json never touches the host.
 
-// tempTestTime is a fixed, monotonic-free instant so JSON round-trips compare
-// equal.
-var tempTestTime = time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
+var tempTestTime = testutil.TempTestTime
 
 // tempNow is the reference clock for removal paths: past the 1h fixture window.
 var tempNow = tempTestTime.Add(2 * time.Hour)

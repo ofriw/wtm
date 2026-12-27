@@ -136,49 +136,13 @@ func setHomeEnv(t *testing.T, home string) {
 	}
 }
 
-type sandboxEnv struct {
-	Home      string
-	AgentDir  string
-	ClaudeDir string
-}
+// sandboxEnv aliases the shared fixture type; sandbox delegates to
+// testutil.Sandbox so root and leaf-package tests isolate HOME identically.
+type sandboxEnv = testutil.SandboxEnv
 
-// sandbox isolates HOME/agent dirs and pins locale/timezone. On Windows
-// os.UserHomeDir reads USERPROFILE/HOMEDRIVE.
 func sandbox(t *testing.T) sandboxEnv {
 	t.Helper()
-	home := t.TempDir()
-	agent := filepath.Join(home, "pi-agent")
-	if err := os.MkdirAll(filepath.Join(agent, "sessions"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	claude := filepath.Join(home, "claude")
-	if err := os.MkdirAll(filepath.Join(claude, "projects"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	setHomeEnv(t, home)
-	t.Setenv("PI_CODING_AGENT_DIR", agent)
-	t.Setenv("CLAUDE_CONFIG_DIR", claude)
-	// A metered key in the caller's environment would turn every Claude proof
-	// unproven, so the sandbox clears the list the proof reads.
-	for _, k := range []string{
-		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_UNIX_SOCKET",
-		"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "CLAUDE_CODE_USE_BEDROCK",
-		"CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_MANTLE",
-	} {
-		t.Setenv(k, "")
-	}
-	// Clear every host override that changes a price, a proof, or the clock:
-	// a developer's pinned catalog or fake time must never leak into a test.
-	for _, k := range []string{nowEnv, createdAtEnv, "WTM_RATES", "WTM_CLAUDE_PARENT_SCOPE", "CLAUDE_CODE_CUSTOM_OAUTH_URL", progressDelayEnv} {
-		t.Setenv(k, "")
-	}
-	// Point the managed-settings list at a path that does not exist, so a
-	// host's real /etc or /Library file cannot change a covered-cost test.
-	t.Setenv("WTM_MANAGED_SETTINGS", filepath.Join(home, "absent-managed-settings.json"))
-	t.Setenv("TZ", "UTC")
-	t.Setenv("LC_ALL", "C")
-	return sandboxEnv{Home: home, AgentDir: agent, ClaudeDir: claude}
+	return testutil.Sandbox(t)
 }
 
 // settingsFile is the single SSOT for where cmdConfig persists settings.
@@ -200,36 +164,17 @@ func setTTL(t *testing.T, ttl string) {
 // mkSession writes a Pi session header pointing at wtPath and pins its mtime.
 func mkSession(t *testing.T, wtPath, dirName string, mtime time.Time) string {
 	t.Helper()
-	return mkAgentSession(t, agent.PiAgent.ConfigDir(), "sessions", wtPath, dirName, mtime)
+	return testutil.MkAgentSession(t, agent.PiAgent.ConfigDir(), "sessions", wtPath, dirName, mtime, false)
 }
 
 // mkClaudeSession writes Claude metadata before the cwd-bearing conversation
 // record, matching transcripts where the first record cannot identify an owner.
 func mkClaudeSession(t *testing.T, wtPath, dirName string, mtime time.Time) string {
 	t.Helper()
-	return mkAgentSession(t, agent.ClaudeAgent.ConfigDir(), "projects", wtPath, dirName, mtime)
+	return testutil.MkAgentSession(t, agent.ClaudeAgent.ConfigDir(), "projects", wtPath, dirName, mtime, true)
 }
 
-func claudeTranscript(wtPath string) string {
-	return "{\"type\":\"queue-operation\",\"operation\":\"dequeue\",\"cwd\":null}\n" +
-		fmt.Sprintf("{\"type\":\"user\",\"cwd\":%q,\"message\":{\"role\":\"user\",\"content\":\"seed\"}}\n", wtPath)
-}
-
-// mkAgentSession writes one JSONL session header under the harness session
-// subdir, pins its mtime, and returns the file path.
-func mkAgentSession(t *testing.T, configDir, subdir, wtPath, dirName string, mtime time.Time) string {
-	t.Helper()
-	p := filepath.Join(configDir, subdir, dirName, dirName+".jsonl")
-	line := fmt.Sprintf("{\"id\":%q,\"cwd\":%q}\n", dirName, wtPath)
-	if subdir == agent.ClaudeAgent.SessionSubdir {
-		line = claudeTranscript(wtPath)
-	}
-	testutil.WriteFile(t, p, line, 0o644)
-	if err := os.Chtimes(p, mtime, mtime); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
+func claudeTranscript(wtPath string) string { return testutil.ClaudeTranscript(wtPath) }
 
 // capture redirects *target (os.Stdout/os.Stderr) for the duration of fn and
 // returns everything written; a reader goroutine prevents pipe-buffer deadlock.
