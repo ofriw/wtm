@@ -13,6 +13,7 @@ import (
 
 	"wtm/internal/agent"
 	"wtm/internal/fs"
+	"wtm/internal/harness"
 	"wtm/internal/testutil"
 	"wtm/internal/usage"
 
@@ -93,21 +94,23 @@ func TestReadClaudeAccountRejectsFIFO(t *testing.T) {
 }
 
 // TestValidMCPConfigRejectsFIFO pins the unconditional repo vector: a committed
-// .mcp.json symlink/FIFO must be refused with a warning, never opened.
+// .mcp.json symlink/FIFO must be refused with a warning, never opened. It
+// drives the scan through harness.MCPConfigs (the exported boundary) rather
+// than the private validator, so the refusal is pinned end-to-end.
 func TestValidMCPConfigRejectsFIFO(t *testing.T) {
-	path := filepath.Join(t.TempDir(), agent.ProjectMCPFile)
-	mkfifo(t, path)
+	root := t.TempDir()
+	mkfifo(t, filepath.Join(root, agent.ProjectMCPFile))
 	events := make(chan progressEvent, 1)
 	p := &progress{ctx: context.Background(), events: events}
-	done := make(chan bool, 1)
-	go func() { done <- validMCPConfig(path, p) }()
+	done := make(chan map[string]bool, 1)
+	go func() { done <- harness.MCPConfigs(root, p) }()
 	select {
-	case valid := <-done:
-		if valid {
+	case configs := <-done:
+		if configs[agent.ProjectMCPFile] {
 			t.Fatal("a FIFO MCP config must count as absent")
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("validMCPConfig blocked on a FIFO")
+		t.Fatal("MCPConfigs blocked on a FIFO")
 	}
 	select {
 	case ev := <-events:

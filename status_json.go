@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 	"wtm/internal/core"
+	"wtm/internal/harness"
 	"wtm/internal/usage"
 )
 
@@ -123,7 +124,7 @@ func printJSON(v any) error {
 }
 
 func printStatusJSON(wts []core.Worktree, now time.Time, ttl time.Duration, current string) error {
-	active := activeCapabilities(wts)
+	active := harness.ActiveCapabilities(wts)
 	out := make([]jsonWorktree, 0, len(wts))
 	for _, w := range wts {
 		out = append(out, jsonWorktreeFrom(w, now, ttl, active, current))
@@ -132,7 +133,7 @@ func printStatusJSON(wts []core.Worktree, now time.Time, ttl time.Duration, curr
 }
 
 // jsonWorktreeFrom projects one worktree into the machine contract.
-func jsonWorktreeFrom(w core.Worktree, now time.Time, ttl time.Duration, active []capability, current string) jsonWorktree {
+func jsonWorktreeFrom(w core.Worktree, now time.Time, ttl time.Duration, active []harness.Capability, current string) jsonWorktree {
 	j := jsonWorktree{
 		// WHY: branchName() is the SSOT for detached display so JSON matches the table's "(detached)".
 		Path: w.Path, Branch: w.BranchName(), Upstream: w.Upstream.Short, Main: w.Main,
@@ -299,10 +300,10 @@ func inputOutputRatioJSON(u *core.WorktreeUsage) *jsonInputOutputRatio {
 // integrationStates is the stable JSON contract: every capability id is always
 // present, so adding an agent adds a key without changing the shape consumers
 // switch on.
-func integrationStates(w core.Worktree, active []capability) map[string]string {
-	m := make(map[string]string, len(capabilities()))
-	for _, c := range capabilities() {
-		m[c.id] = wideText(w.Caps[c.id], applicable(active, c.id))
+func integrationStates(w core.Worktree, active []harness.Capability) map[string]string {
+	m := make(map[string]string, len(harness.Capabilities()))
+	for _, c := range harness.Capabilities() {
+		m[c.ID()] = harness.WideText(w.Caps[c.ID()], harness.Applicable(active, c.ID()))
 	}
 	return m
 }

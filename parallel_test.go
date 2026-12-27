@@ -8,6 +8,7 @@ import (
 
 	"wtm/internal/agent"
 	"wtm/internal/fs"
+	"wtm/internal/harness"
 )
 
 // indexPaths projects the index to its comparable content: owner cwd → ordered
@@ -64,9 +65,9 @@ func indexWithWorkers(t *testing.T, workers int) agent.SessionIndex {
 	old := fs.ScanWorkers
 	fs.ScanWorkers = workers
 	defer func() { fs.ScanWorkers = old }()
-	idx, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true})
+	idx, err := harness.IndexSessions(agent.Agents(), harness.SessionErrPolicy{FailClosed: true})
 	if err != nil {
-		t.Fatalf("indexSessions(workers=%d): %v", workers, err)
+		t.Fatalf("harness.IndexSessions(workers=%d): %v", workers, err)
 	}
 	return idx
 }

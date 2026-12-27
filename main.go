@@ -1,7 +1,7 @@
 // wtm — worktree manager for the ChunkHound + Pi.dev + Claude Code software factory.
 //
 // This package is the root entry point; module boundaries live in internal/
-// (currently internal/fs, internal/git, internal/testutil). The container
+// (agent, core, fs, git, harness, testutil, usage). The container
 // FS-diff harness under test/ is authoritative for integration, while Go unit
 // tests pin the pure contracts (inventory, JSON schema, width policy). No
 // interfaces. Files left at the root are transient scaffolding that

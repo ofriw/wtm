@@ -2,169 +2,18 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
 	"wtm/internal/agent"
 	"wtm/internal/fs"
+	"wtm/internal/harness"
 	"wtm/internal/testutil"
 )
-
-func TestClaudeMetadataBeforeOwner(t *testing.T) {
-	sandbox(t)
-	owner := t.TempDir()
-	stamp := time.Now().Add(-time.Hour).Truncate(time.Second)
-	path := mkClaudeSession(t, owner, "metadata-first", stamp)
-	idx := mustIndexSessions(t)
-	used, err := sessionLastUsed(owner, idx, false, nil)
-	if !idxContains(idx, owner, path) || err != nil || !used.Equal(stamp) {
-		t.Fatalf("metadata-first transcript not attributed to %s at %s", owner, stamp)
-	}
-}
-
-// Unknown files must survive even when the only indexed owner is removed.
-func TestPurgePreservesUnattributedFiles(t *testing.T) {
-	for _, name := range []string{"malformed", "oversized", "artifact", "late-owner"} {
-		t.Run(name, func(t *testing.T) {
-			sandbox(t)
-			owner := t.TempDir()
-			owned := mkClaudeSession(t, owner, "collision", time.Now())
-			keep := filepath.Join(filepath.Dir(owned), name+".jsonl")
-			content := unownedTranscript(t, name)
-			testutil.WriteFile(t, keep, content, 0o644)
-			idx := mustIndexSessions(t)
-			if name == "late-owner" {
-				testutil.WriteFile(t, keep, claudeTranscript(t.TempDir()), 0o644)
-			}
-			assertPurgeKeepsFile(t, owner, idx, owned, keep)
-		})
-	}
-}
-
-func unownedTranscript(t *testing.T, name string) string {
-	t.Helper()
-	if name == "oversized" {
-		return "{\"cwd\":\"" + strings.Repeat("x", 4<<20) + "\"}\n"
-	}
-	if name == "artifact" {
-		return "{\"type\":\"queue-operation\",\"cwd\":null}\n"
-	}
-	return "not valid JSON\n"
-}
-
-func assertPurgeKeepsFile(t *testing.T, owner string, idx agent.SessionIndex, owned, keep string) {
-	t.Helper()
-	before, err := os.ReadFile(keep)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertOwnedSessionPurged(t, owner, idx, owned)
-	after, err := os.ReadFile(keep)
-	if err != nil || string(after) != string(before) {
-		t.Fatalf("unrelated history changed: %s: %v", keep, err)
-	}
-}
-
-// A transcript can become unreadable after indexing; purge cannot remove it
-// merely because it shares the indexed owner's directory.
-func TestPurgePreservesUnreadableFile(t *testing.T) {
-	sandbox(t)
-	owner := t.TempDir()
-	owned := mkClaudeSession(t, owner, "collision", time.Now())
-	idx := mustIndexSessions(t)
-	keep := filepath.Join(filepath.Dir(owned), "unreadable.jsonl")
-	testutil.WriteFile(t, keep, claudeTranscript(t.TempDir()), 0o644)
-	makeUnreadable(t, keep)
-	assertOwnedSessionPurged(t, owner, idx, owned)
-	if _, err := os.Stat(keep); err != nil {
-		t.Fatalf("unreadable history removed: %v", err)
-	}
-}
-
-func assertOwnedSessionPurged(t *testing.T, owner string, idx agent.SessionIndex, owned string) {
-	t.Helper()
-	n, err := purgeSessions(owner, idx)
-	if err != nil || n != 1 || fs.Exists(owned) {
-		t.Fatalf("purge: count=%d error=%v owned survives=%v", n, err, fs.Exists(owned))
-	}
-}
-
-func makeUnreadable(t *testing.T, path string) {
-	t.Helper()
-	if err := os.Chmod(path, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
-	if f, err := os.Open(path); err == nil {
-		_ = f.Close()
-		t.Skip("host allows reading mode-000 files")
-	}
-}
-
-// TestUnreadableSessionFailClosed pins the one policy split: reclamation must
-// refuse to act on an incomplete index, while read-only discovery discloses the
-// unreadable transcript and reports what it knows.
-func TestUnreadableSessionFailClosed(t *testing.T) {
-	sandbox(t)
-	repo := nativeRepo(t)
-	path := mkClaudeSession(t, repo, "unreadable", time.Now())
-	makeUnreadable(t, path)
-
-	if _, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true}); err == nil || !strings.Contains(err.Error(), path) {
-		t.Fatalf("reclamation index must fail on unreadable transcript %s: %v", path, err)
-	}
-	var idx agent.SessionIndex
-	warned := captureStderr(t, func() {
-		var err error
-		idx, err = indexSessions(agent.Agents(), sessionErrPolicy{})
-		if err != nil {
-			t.Fatalf("discovery index must not fail: %v", err)
-		}
-	})
-	if !strings.Contains(warned, path) || !strings.Contains(warned, warnPrefix) {
-		t.Fatalf("discovery must warn about %s, got %q", path, warned)
-	}
-	if len(idx[fs.Canonical(repo)]) != 0 {
-		t.Fatalf("unreadable transcript indexed as owned: %v", idx[fs.Canonical(repo)])
-	}
-
-	_, errOut, rc := runWTM(t, repo, nil, "status", "--json")
-	if rc != 0 {
-		t.Fatalf("status must not fail on an unreadable transcript: rc=%d stderr=%s", rc, errOut)
-	}
-	if !strings.Contains(errOut, path) {
-		t.Fatalf("status must disclose the unreadable transcript %s: %s", path, errOut)
-	}
-}
-
-// TestReclaimFailsClosedOnUnreadableSession pins the user-facing half of the
-// policy: naming a branch is consent, but reclamation still refuses to run on an
-// index that skipped an unreadable transcript, because that transcript may be
-// the only evidence the worktree is in use.
-func TestReclaimFailsClosedOnUnreadableSession(t *testing.T) {
-	sandbox(t)
-	repo := nativeRepo(t)
-	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
-	testutil.GitWorktreeAdd(t, repo, linked, "feat", "refs/heads/main")
-	session := mkClaudeSession(t, linked, "unreadable", time.Now())
-	makeUnreadable(t, session)
-
-	_, errOut, rc := runWTM(t, repo, nil, "delete", "feat", "--yes")
-	if rc == 0 {
-		t.Fatalf("delete must abort on an unreadable transcript: stderr=%s", errOut)
-	}
-	if !strings.Contains(errOut, session) {
-		t.Fatalf("delete must name the unreadable transcript %s: %s", session, errOut)
-	}
-	if !fs.Exists(linked) {
-		t.Fatalf("worktree removed despite an incomplete session index: %s", linked)
-	}
-}
 
 func TestCorruptNativeMCPStatusConsistent(t *testing.T) {
 	sandbox(t)
@@ -201,7 +50,6 @@ func assertNativeMCPAbsent(t *testing.T, args []string, out string) {
 }
 
 // Table gutters separate columns; spaces inside LAST USED remain part of its cell.
-var statusTableGutter = regexp.MustCompile(`\s{2,}`)
 
 func statusTableCells(line string) []string {
 	return statusTableGutter.Split(strings.TrimSpace(line), -1)
@@ -278,82 +126,73 @@ func assertCLIWorktreeActivity(t *testing.T, repo, path, status string, stamp ti
 	t.Fatalf("worktree absent from status: %s", path)
 }
 
-func unlistableSessionFixture(t *testing.T) (owner, owned, blocked string) {
-	t.Helper()
+// Destructive indexing refuses an unreadable root; display reports the gap
+// without blocking the inventory.
+
+// Table gutters separate columns; spaces inside LAST USED remain part of its cell.
+var statusTableGutter = regexp.MustCompile(`\s{2,}`)
+
+// TestUnreadableSessionFailClosed pins the one policy split: reclamation must
+// refuse to act on an incomplete index, while read-only discovery discloses the
+// unreadable transcript and reports what it knows.
+func TestUnreadableSessionFailClosed(t *testing.T) {
 	sandbox(t)
-	owner = t.TempDir()
-	owned = mkClaudeSession(t, owner, "visible", time.Now())
-	blocked = filepath.Join(agent.ClaudeAgent.ConfigDir(), agent.ClaudeAgent.SessionSubdir, "blocked")
-	testutil.WriteFile(t, filepath.Join(blocked, "inside.jsonl"), claudeTranscript(owner), 0o644)
-	if err := os.Chmod(blocked, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(blocked, 0o755) })
-	if _, err := os.ReadDir(blocked); err == nil {
-		t.Skip("host allows listing mode-000 directories")
-	}
-	return
-}
+	repo := nativeRepo(t)
+	path := mkClaudeSession(t, repo, "unreadable", time.Now())
+	makeUnreadable(t, path)
 
-// Hidden child contents cannot prove inactivity, so reclamation must stop.
-func TestIndexRejectsUnlistableDirectory(t *testing.T) {
-	_, _, blocked := unlistableSessionFixture(t)
-	if _, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true}); err == nil || !strings.Contains(err.Error(), blocked) {
-		t.Fatalf("strict index must identify unreadable child %s: %v", blocked, err)
+	if _, err := harness.IndexSessions(agent.Agents(), harness.SessionErrPolicy{FailClosed: true}); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("reclamation index must fail on unreadable transcript %s: %v", path, err)
 	}
-}
-
-func TestIndexWarnsOnUnlistableDirectory(t *testing.T) {
-	owner, owned, blocked := unlistableSessionFixture(t)
 	var idx agent.SessionIndex
-	warning := captureStderr(t, func() {
+	warned := testutil.CaptureStderr(t, func() {
 		var err error
-		idx, err = indexSessions(agent.Agents(), sessionErrPolicy{})
+		idx, err = harness.IndexSessions(agent.Agents(), harness.SessionErrPolicy{})
 		if err != nil {
-			t.Fatalf("lenient index: %v", err)
+			t.Fatalf("discovery index must not fail: %v", err)
 		}
 	})
-	if !strings.Contains(warning, blocked) || !strings.Contains(warning, warnPrefix) {
-		t.Fatalf("unreadable child warning missing: %q", warning)
+	if !strings.Contains(warned, path) || !strings.Contains(warned, warnPrefix) {
+		t.Fatalf("discovery must warn about %s, got %q", path, warned)
 	}
-	if !idxContains(idx, owner, owned) {
-		t.Fatalf("sibling session not indexed: %s", owned)
+	if len(idx[fs.Canonical(repo)]) != 0 {
+		t.Fatalf("unreadable transcript indexed as owned: %v", idx[fs.Canonical(repo)])
+	}
+
+	_, errOut, rc := runWTM(t, repo, nil, "status", "--json")
+	if rc != 0 {
+		t.Fatalf("status must not fail on an unreadable transcript: rc=%d stderr=%s", rc, errOut)
+	}
+	if !strings.Contains(errOut, path) {
+		t.Fatalf("status must disclose the unreadable transcript %s: %s", path, errOut)
 	}
 }
 
-// A dangling symlink named like a session holds nothing to attribute or purge,
-// so the walk must skip it instead of failing the index.
-func TestIndexSkipsDanglingSessionSymlink(t *testing.T) {
+// TestReclaimFailsClosedOnUnreadableSession pins the user-facing half of the
+// policy: naming a branch is consent, but reclamation still refuses to run on an
+// index that skipped an unreadable transcript, because that transcript may be
+// the only evidence the worktree is in use.
+// TestReclaimFailsClosedOnUnreadableSession pins the user-facing half of the
+// policy: naming a branch is consent, but reclamation still refuses to run on an
+// index that skipped an unreadable transcript, because that transcript may be
+// the only evidence the worktree is in use.
+func TestReclaimFailsClosedOnUnreadableSession(t *testing.T) {
 	sandbox(t)
-	owner := t.TempDir()
-	owned := mkClaudeSession(t, owner, "real", time.Now())
-	ghost := filepath.Join(filepath.Dir(owned), "ghost.jsonl")
-	if err := os.Symlink(filepath.Join(t.TempDir(), "gone"), ghost); err != nil {
-		t.Fatal(err)
-	}
+	repo := nativeRepo(t)
+	linked := fs.Canonical(filepath.Join(filepath.Dir(repo), "linked"))
+	testutil.GitWorktreeAdd(t, repo, linked, "feat", "refs/heads/main")
+	session := mkClaudeSession(t, linked, "unreadable", time.Now())
+	makeUnreadable(t, session)
 
-	idx, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true})
-	if err != nil {
-		t.Fatalf("dangling symlink must not abort indexing: %v", err)
+	_, errOut, rc := runWTM(t, repo, nil, "delete", "feat", "--yes")
+	if rc == 0 {
+		t.Fatalf("delete must abort on an unreadable transcript: stderr=%s", errOut)
 	}
-	if !idxContains(idx, owner, owned) {
-		t.Fatalf("sibling session not indexed: %s", owned)
+	if !strings.Contains(errOut, session) {
+		t.Fatalf("delete must name the unreadable transcript %s: %s", session, errOut)
 	}
-}
-
-// With no harness state dir resolvable (no env override, no HOME), every
-// harness silently contributes nothing: an empty index, no error.
-func TestIndexSessionsWithoutHome(t *testing.T) {
-	sandbox(t)
-	t.Setenv("PI_CODING_AGENT_DIR", "")
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	t.Setenv("HOME", "") // os.UserHomeDir fails; harness state is unknowable
-	idx, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true})
-	if err != nil {
-		t.Fatalf("indexSessions without HOME: %v", err)
-	}
-	if len(idx) != 0 {
-		t.Fatalf("index without HOME must be empty, got %v", idx)
+	if !fs.Exists(linked) {
+		t.Fatalf("worktree removed despite an incomplete session index: %s", linked)
 	}
 }
 
@@ -374,66 +213,3 @@ func TestAgentDescriptorsComplete(t *testing.T) {
 
 // TestClaudeOwnerRecordBound pins agent.MaxSessionOwnerRecords: an owner within the
 // bound is indexed, one past it is unknown, and unknown history survives purge.
-func TestClaudeOwnerRecordBound(t *testing.T) {
-	sandbox(t)
-	owner := t.TempDir()
-	inside := mkClaudeSession(t, owner, "inside", time.Now())
-	dir := filepath.Dir(inside)
-	atBound := filepath.Join(dir, "at-bound.jsonl")
-	testutil.WriteFile(t, atBound, cwdAfterRecords(owner, agent.MaxSessionOwnerRecords-1), 0o644)
-	pastBound := filepath.Join(dir, "past-bound.jsonl")
-	testutil.WriteFile(t, pastBound, cwdAfterRecords(owner, agent.MaxSessionOwnerRecords), 0o644)
-
-	idx := mustIndexSessions(t)
-	if !idxContains(idx, owner, atBound) {
-		t.Fatalf("owner at record %d must be indexed", agent.MaxSessionOwnerRecords-1)
-	}
-	if idxContains(idx, owner, pastBound) {
-		t.Fatalf("owner past record %d must be unknown", agent.MaxSessionOwnerRecords)
-	}
-	n, err := purgeSessions(owner, idx)
-	if err != nil || n != 2 {
-		t.Fatalf("purge: count=%d error=%v, want 2", n, err)
-	}
-	if !fs.Exists(pastBound) {
-		t.Fatalf("history past the owner bound must survive purge: %s", pastBound)
-	}
-}
-
-// cwdAfterRecords builds a Claude transcript with `before` cwd-less metadata
-// records before the user record that carries the owner cwd.
-func cwdAfterRecords(owner string, before int) string {
-	var b strings.Builder
-	for i := 0; i < before; i++ {
-		b.WriteString("{\"type\":\"queue-operation\",\"operation\":\"dequeue\",\"cwd\":null}\n")
-	}
-	fmt.Fprintf(&b, "{\"type\":\"user\",\"cwd\":%q,\"message\":{\"role\":\"user\",\"content\":\"seed\"}}\n", owner)
-	return b.String()
-}
-
-// Destructive indexing refuses an unreadable root; display reports the gap
-// without blocking the inventory.
-func TestIndexUnreadableSessionRootIsFatal(t *testing.T) {
-	sandbox(t)
-	owner := t.TempDir()
-	mkClaudeSession(t, owner, "visible", time.Now())
-	root := filepath.Join(agent.ClaudeAgent.ConfigDir(), agent.ClaudeAgent.SessionSubdir)
-	if err := os.Chmod(root, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
-	if _, err := os.ReadDir(root); err == nil {
-		t.Skip("host allows listing mode-000 session root")
-	}
-	if _, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: true}); err == nil || !strings.Contains(err.Error(), root) {
-		t.Fatalf("strict index on unreadable root = %v, want error naming %s", err, root)
-	}
-	warning := captureStderr(t, func() {
-		if _, err := indexSessions(agent.Agents(), sessionErrPolicy{}); err != nil {
-			t.Fatalf("display index on unreadable root: %v", err)
-		}
-	})
-	if !strings.Contains(warning, root) {
-		t.Fatalf("display warning must name %s, got %q", root, warning)
-	}
-}

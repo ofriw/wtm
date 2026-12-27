@@ -11,6 +11,7 @@ import (
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/harness"
 )
 
 // add.go — create a worktree, then seed it with the source's agent harness and
@@ -83,16 +84,16 @@ func tempTTL(o addOptions) (time.Duration, error) {
 }
 
 func seedWorktree(src, path string, noIndex bool) (bool, error) {
-	if err := copyHarness(src, path); err != nil {
+	if err := harness.CopyHarness(src, path); err != nil {
 		return false, fmt.Errorf("copy agent harness: %w", err)
 	}
-	if err := copyChunkHound(src, path); err != nil {
+	if err := harness.CopyChunkHound(src, path); err != nil {
 		return false, fmt.Errorf("copy ChunkHound workspace: %w", err)
 	}
-	if err := rewriteRootGuard(path); err != nil {
+	if err := harness.RewriteRootGuard(path); err != nil {
 		return false, err
 	}
-	if err := patchDatabasePath(src, path); err != nil {
+	if err := harness.PatchDatabasePath(src, path); err != nil {
 		return false, err
 	}
 	return indexSeed(path, noIndex)
@@ -105,8 +106,8 @@ func indexSeed(path string, noIndex bool) (bool, error) {
 	if noIndex {
 		return false, nil
 	}
-	switch err := runIndex(path); {
-	case errors.Is(err, errNoChunkHound):
+	switch err := harness.RunIndex(path); {
+	case errors.Is(err, harness.ErrNoChunkHound):
 		warnIfChunkHoundExpected(path)
 		return false, nil
 	case err != nil:
@@ -119,7 +120,7 @@ func indexSeed(path string, noIndex bool) (bool, error) {
 // warnIfChunkHoundExpected warns that indexing was skipped for a worktree that
 // carries a ChunkHound workspace, whose copied db is therefore not refreshed.
 func warnIfChunkHoundExpected(path string) {
-	if hasChunkHoundWorkspace(path) {
+	if harness.HasChunkHoundWorkspace(path) {
 		warnf("chunkhound not on PATH; skipped indexing %s; search results for this worktree may be stale", path)
 	}
 }
@@ -545,7 +546,7 @@ func addWorktree(g *globals, branchArg string, o addOptions) error {
 	if err := git.WorktreeAdd(p.root, p.path, p.branch, p.base, p.attach); err != nil {
 		return err
 	}
-	hadIndex := hasChunkHoundDB(p.source.path)
+	hadIndex := harness.HasChunkHoundDB(p.source.path)
 	indexed, err := seedWorktree(p.source.path, p.path, o.noIndex)
 	if err != nil {
 		return rollbackAdd(p.root, p.path, p.branch, p.attach, err)

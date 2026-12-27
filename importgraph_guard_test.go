@@ -31,6 +31,7 @@ var importGraphRules = []importRule{
 	{"internal/git", []string{"wtm/internal/fs"}, []string{"wtm/internal/testutil"}},
 	{"internal/core", []string{"wtm/internal/fs", "wtm/internal/git"}, []string{"wtm/internal/testutil"}},
 	{"internal/usage", []string{"wtm/internal/agent", "wtm/internal/core", "wtm/internal/fs"}, []string{"wtm/internal/testutil"}},
+	{"internal/harness", []string{"wtm/internal/agent", "wtm/internal/core", "wtm/internal/fs", "wtm/internal/git", "wtm/internal/usage"}, []string{"wtm/internal/testutil"}},
 	{"internal/testutil", nil, nil},
 }
 

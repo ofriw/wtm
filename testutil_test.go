@@ -17,6 +17,7 @@ import (
 	"wtm/internal/core"
 
 	"wtm/internal/fs"
+	"wtm/internal/harness"
 	"wtm/internal/testutil"
 	"wtm/internal/usage"
 )
@@ -332,3 +333,20 @@ func pinClock(t *testing.T) {
 func markPartial(u *core.WorktreeUsage, lost map[string]bool) {
 	usage.MarkPartial(u, lost)
 }
+
+// mustIndexSessions builds the session index once for a test, failing on error.
+func mustIndexSessions(t *testing.T) agent.SessionIndex {
+	t.Helper()
+	idx, err := harness.IndexSessions(agent.Agents(), harness.SessionErrPolicy{FailClosed: true})
+	if err != nil {
+		t.Fatalf("IndexSessions: %v", err)
+	}
+	return idx
+}
+
+func safetySession(t *testing.T, a agent.Agent, name, content string, age time.Time) string {
+	t.Helper()
+	return testutil.SafetySession(t, a.ConfigDir(), a.SessionSubdir, name, content, age)
+}
+
+func makeUnreadable(t *testing.T, path string) { testutil.MakeUnreadable(t, path) }

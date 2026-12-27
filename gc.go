@@ -10,6 +10,7 @@ import (
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/harness"
 )
 
 // gc.go — remove UNUSED worktrees and their agent session history.
@@ -580,7 +581,7 @@ func purgeRemoteWorktree(root string, w core.Worktree, plan remotePlan, res *gcR
 }
 
 func purgeWorktreeSessions(path string, res *gcResult, idx agent.SessionIndex) {
-	n, err := purgeSessions(path, idx)
+	n, err := harness.PurgeSessions(path, idx)
 	res.SessionsPurged += n
 	if err != nil {
 		res.Failed = append(res.Failed, gcFailure{Path: path, Error: "purge sessions: " + err.Error()})

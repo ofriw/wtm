@@ -1,4 +1,4 @@
-package main
+package harness
 
 import (
 	"os"
@@ -13,7 +13,7 @@ import (
 
 // TestSessionLastUsedCountsDescendant pins that last-used follows the newest
 // session under the worktree, including descendant cwds. It exercises the root
-// orchestration (SessionsUnder + sessionLastUsed) on the stable boundary.
+// orchestration (SessionsUnder + SessionLastUsed) on the stable boundary.
 func TestSessionLastUsedCountsDescendant(t *testing.T) {
 	base := t.TempDir()
 	root := fs.Canonical(filepath.Join(base, "repo"))
@@ -32,7 +32,7 @@ func TestSessionLastUsedCountsDescendant(t *testing.T) {
 		t.Fatal(err)
 	}
 	idx := agent.SessionIndex{root: {{Path: exact}}, sub: {{Path: descendant}}}
-	got, err := sessionLastUsed(root, idx, false, nil)
+	got, err := SessionLastUsed(root, idx, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

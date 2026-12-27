@@ -9,6 +9,8 @@ import (
 
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"wtm/internal/harness"
 )
 
 // ui_test.go — pure width-budget and color contracts for ui.go. No TTY, no clock.
@@ -599,7 +601,7 @@ func TestDropZeroColumnsAllDropped(t *testing.T) {
 // dropped column is named on stderr (stdout stays machine-clean), so a missing
 // column reads as hidden, not absent.
 func TestDropZeroColumnsDisclosesHiddenColumns(t *testing.T) {
-	header := strings.ToUpper(capabilities()[0].id)
+	header := strings.ToUpper(harness.Capabilities()[0].ID())
 	headers := []string{"PATH", header}
 	rows := [][]string{{"/x", "yes"}}
 	t.Run("capability warns", func(t *testing.T) {

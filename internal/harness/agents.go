@@ -1,4 +1,4 @@
-package main
+package harness
 
 import (
 	"context"
@@ -19,15 +19,15 @@ import (
 
 // agents.go — the agent-harness registry plus every operation shared by all
 // harnesses (Pi.dev, Claude Code): discovery, owner indexing, and session
-// purge. The usage report loader and attribution live in usage_report.go;
-// event pricing lives in usage.go/rates.go.
+// purge. Descriptors live in internal/agent; the usage report loader and
+// attribution live in internal/usage.
 
 // capabilityOf is the agent's integration descriptor: registering the agent in
 // agent.Agents() adds its cell token, --wide column and JSON key automatically.
-func capabilityOf(a agent.Agent) capability {
-	return capability{
+func capabilityOf(a agent.Agent) Capability {
+	return Capability{
 		id: a.Name, token: a.StatusToken,
-		probe: func(in capInput) core.CapState { return presentIf(wiredOf(a, in)) },
+		probe: func(in CapInput) core.CapState { return presentIf(wiredOf(a, in)) },
 	}
 }
 
@@ -35,7 +35,7 @@ func capabilityOf(a agent.Agent) capability {
 // path is present, either as a validated MCP config or as a plain file. MCP
 // configs are validated because a corrupt one must not read healthy; a harness
 // settings file is only a presence signal, so plain existence is enough.
-func wiredOf(a agent.Agent, in capInput) bool {
+func wiredOf(a agent.Agent, in CapInput) bool {
 	for _, rel := range a.StatusFiles {
 		present, recognized := in.mcp[rel]
 		if present || (!recognized && fs.Exists(filepath.Join(in.root, rel))) {
@@ -45,9 +45,9 @@ func wiredOf(a agent.Agent, in capInput) bool {
 	return false
 }
 
-// mcpConfigFiles is the deduped union of every agent's MCP configs. Both
+// MCPConfigFiles is the deduped union of every agent's MCP configs. Both
 // harnesses read the repo-root project file, so seeding must see it once.
-func mcpConfigFiles() []string {
+func MCPConfigFiles() []string {
 	seen := map[string]bool{}
 	var files []string
 	for _, a := range agent.Agents() {
@@ -66,8 +66,9 @@ func mcpConfigFiles() []string {
 // must never report a corrupt file as a healthy MCP setup. The warning goes
 // through the progress handle because this runs during discovery, under the
 // renderer.
-func mcpConfigs(root string, p *progress) map[string]bool {
-	files := mcpConfigFiles()
+func MCPConfigs(root string, p Progress) map[string]bool {
+	p = progressOrNop(p)
+	files := MCPConfigFiles()
 	configs := make(map[string]bool, len(files))
 	for _, rel := range files {
 		configs[rel] = validMCPConfig(filepath.Join(root, rel), p)
@@ -88,7 +89,7 @@ func anyMCPConfig(configs map[string]bool) bool {
 
 // validMCPConfig reports whether path holds parseable JSON, warning through p
 // when it exists but cannot be read as JSON.
-func validMCPConfig(path string, p *progress) bool {
+func validMCPConfig(path string, p Progress) bool {
 	if !fs.Exists(path) {
 		return false
 	}
@@ -106,7 +107,7 @@ func validMCPConfig(path string, p *progress) bool {
 // follows the worktree, ignored or not). Each harness's remaining seed
 // files/dirs copy per-file only when git ignores them: tracked ones already
 // arrived with the checkout, untracked-and-unignored ones are never touched.
-func copyHarness(srcRoot, dstRoot string) error {
+func CopyHarness(srcRoot, dstRoot string) error {
 	if err := seedMCPConfigs(srcRoot, dstRoot); err != nil {
 		return err
 	}
@@ -119,7 +120,7 @@ func copyHarness(srcRoot, dstRoot string) error {
 }
 
 func seedMCPConfigs(srcRoot, dstRoot string) error {
-	for _, rel := range mcpConfigFiles() {
+	for _, rel := range MCPConfigFiles() {
 		src, dst := filepath.Join(srcRoot, rel), filepath.Join(dstRoot, rel)
 		if fs.Exists(src) && !fs.Exists(dst) {
 			if err := fs.CopyFile(src, dst); err != nil {
@@ -215,18 +216,23 @@ func copyIgnoredFile(srcRoot, dstRoot, rel string) error {
 // sessionErrPolicy decides what an unreadable session does. Reclamation fails
 // closed: an incomplete index can misclassify a worktree UNUSED and GC it.
 // Read-only discovery warns and reports what it knows.
-type sessionErrPolicy struct {
-	failClosed bool
-	p          *progress
+type SessionErrPolicy struct {
+	FailClosed bool
+	P          Progress
 }
+
+// progress returns the normalized render handle: a nil interface becomes the
+// nop renderer, whose Warnf is the plain-stderr path. A typed-nil root
+// progress handle passes through and keeps its nil-safe plain-stderr Warnf.
+func (pol SessionErrPolicy) progress() Progress { return progressOrNop(pol.P) }
 
 // sessionErr reports one unreadable session: fatal when failClosed, else a
 // warning through the progress handle (plain stderr when it is nil).
-func (pol sessionErrPolicy) sessionErr(err error) error {
-	if pol.failClosed {
+func (pol SessionErrPolicy) sessionErr(err error) error {
+	if pol.FailClosed {
 		return err
 	}
-	warnProgress(pol.p, "%v", err)
+	warnProgress(pol.P, "%v", err)
 	return nil
 }
 
@@ -235,11 +241,11 @@ func (pol sessionErrPolicy) sessionErr(err error) error {
 type sessionScan struct {
 	idx        agent.SessionIndex
 	unverified []core.UnverifiedSession
-	pol        sessionErrPolicy
+	pol        SessionErrPolicy
 	collect    bool
 }
 
-func indexSessions(ags []agent.Agent, pol sessionErrPolicy) (agent.SessionIndex, error) {
+func IndexSessions(ags []agent.Agent, pol SessionErrPolicy) (agent.SessionIndex, error) {
 	s := sessionScan{idx: agent.SessionIndex{}, pol: pol}
 	if err := s.scan(ags); err != nil {
 		return nil, err
@@ -249,15 +255,15 @@ func indexSessions(ags []agent.Agent, pol sessionErrPolicy) (agent.SessionIndex,
 
 // indexSessionsStrict refreshes both harnesses. Structural failures abort;
 // unknown owners remain evidence rather than being silently treated as absent.
-func indexSessionsStrict(p *progress) (agent.SessionIndex, []core.UnverifiedSession, error) {
-	s := sessionScan{idx: agent.SessionIndex{}, pol: sessionErrPolicy{failClosed: true, p: p}, collect: true}
+func IndexSessionsStrict(p Progress) (agent.SessionIndex, []core.UnverifiedSession, error) {
+	s := sessionScan{idx: agent.SessionIndex{}, pol: SessionErrPolicy{FailClosed: true, P: p}, collect: true}
 	err := s.scan(agent.Agents())
 	return s.idx, s.unverified, err
 }
 
 func (s *sessionScan) scan(ags []agent.Agent) error {
 	for _, a := range ags {
-		if err := s.pol.p.abort(); err != nil {
+		if err := s.pol.progress().Abort(); err != nil {
 			return err
 		}
 		if err := s.walk(a); err != nil {
@@ -295,12 +301,12 @@ func (s *sessionScan) walk(a agent.Agent) error {
 	if base == "" {
 		return nil
 	}
-	s.pol.p.detail(a.Name)
-	if err := s.pol.p.abort(); err != nil {
+	s.pol.progress().Detail(a.Name)
+	if err := s.pol.progress().Abort(); err != nil {
 		return err
 	}
-	cands, unverified, walkErrs := collectSessions(a, base, target, s.pol.p)
-	if err := s.pol.p.abort(); err != nil {
+	cands, unverified, walkErrs := collectSessions(a, base, target, s.pol.progress())
+	if err := s.pol.progress().Abort(); err != nil {
 		return err
 	}
 	if err := s.reportWalkFindings(walkErrs, unverified); err != nil {
@@ -345,14 +351,15 @@ type unverifiedFile struct {
 // Walk and classification errors are returned, not applied: the caller owns the
 // error policy, so a lenient run reports and continues while a strict run
 // aborts. Order is WalkDir's, which keeps the index deterministic.
-func collectSessions(a agent.Agent, base, target string, prog *progress) ([]sessionCandidate, []unverifiedFile, []error) {
+func collectSessions(a agent.Agent, base, target string, prog Progress) ([]sessionCandidate, []unverifiedFile, []error) {
+	prog = progressOrNop(prog)
 	var (
 		cands      []sessionCandidate
 		unverified []unverifiedFile
 		errs       []error
 	)
 	werr := filepath.WalkDir(base, func(p string, d iofs.DirEntry, err error) error {
-		if aerr := prog.abort(); aerr != nil {
+		if aerr := prog.Abort(); aerr != nil {
 			return aerr
 		}
 		if err != nil {
@@ -374,7 +381,7 @@ func collectSessions(a agent.Agent, base, target string, prog *progress) ([]sess
 		return nil
 	})
 	// WalkDir returns the walkFn's abort error on interrupt; the caller checks
-	// prog.abort() after this and surfaces it, so it is not a walk finding. Any
+	// prog.Abort() after this and surfaces it, so it is not a walk finding. Any
 	// other walk failure is a real finding and joins errs. runProgressProgram
 	// translates the context errors to errInterrupted at the top level.
 	if werr != nil && !errors.Is(werr, context.Canceled) && !errors.Is(werr, context.DeadlineExceeded) {
@@ -401,13 +408,13 @@ func (s *sessionScan) readOwners(a agent.Agent, cands []sessionCandidate) []owne
 	var processed atomic.Int64
 	return fs.MapParallel(len(cands), fs.ScanWorkers, func(i int) ownerRead {
 		c := cands[i]
-		if err := s.pol.p.abort(); err != nil {
+		if err := s.pol.progress().Abort(); err != nil {
 			return ownerRead{candidate: c, err: err}
 		}
 		cwd, err := a.ReadSessionOwner(c.path)
 		n := processed.Add(1)
 		if n%sessionProgressEvery == 0 {
-			s.pol.p.detail(fmt.Sprintf("%s · %d files", a.Name, n))
+			s.pol.progress().Detail(fmt.Sprintf("%s · %d files", a.Name, n))
 		}
 		if err != nil || !filepath.IsAbs(cwd) {
 			return ownerRead{candidate: c, err: err}
@@ -420,7 +427,7 @@ func (s *sessionScan) readOwners(a agent.Agent, cands []sessionCandidate) []owne
 // and its warnings never depend on completion order.
 func (s *sessionScan) mergeReads(a agent.Agent, reads []ownerRead) error {
 	for _, r := range reads {
-		if err := s.pol.p.abort(); err != nil {
+		if err := s.pol.progress().Abort(); err != nil {
 			return err
 		}
 		if r.cwd == "" {
@@ -480,7 +487,7 @@ func (s *sessionScan) unknown(p string, err error) error {
 	if err != nil {
 		return s.pol.sessionErr(fmt.Errorf("read session %s: %w", p, err))
 	}
-	warnProgress(s.pol.p, "unverified session ownership: %s", p)
+	warnProgress(s.pol.P, "unverified session ownership: %s", p)
 	return nil
 }
 
@@ -509,7 +516,7 @@ func sessionGroup(base, p string) string {
 // subdirectory. sessionsUnder includes nested worktrees' sessions for the
 // parent: that over-approximates COST attribution and is conservative for
 // reclamation and harmless for display.
-func sessionLastUsed(wtPath string, idx agent.SessionIndex, strict bool, p *progress) (time.Time, error) {
+func SessionLastUsed(wtPath string, idx agent.SessionIndex, strict bool, p Progress) (time.Time, error) {
 	var newest time.Time
 	for _, r := range usage.SessionsUnder(wtPath, idx) {
 		mtime, err := sessionMtime(r.Path)
@@ -540,7 +547,7 @@ func sessionMtime(p string) (time.Time, error) {
 // purgeSessions deletes only confirmed owned files. Unknown and unrelated
 // history must survive lossy directory collisions; remove directories only
 // when empty. GC purges by default; --keep-sessions opts out.
-func purgeSessions(wtPath string, idx agent.SessionIndex) (int, error) {
+func PurgeSessions(wtPath string, idx agent.SessionIndex) (int, error) {
 	n := 0
 	for _, r := range idx[fs.Canonical(wtPath)] {
 		if err := verifyPurgeSession(wtPath, r); err != nil {

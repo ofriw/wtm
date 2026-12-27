@@ -337,6 +337,7 @@ func TestWithProgressRendererPTY(t *testing.T) {
 	go func() {
 		errCh <- withProgressTo(slaveErr, &g, progressOptions{}, func(p *progress) error {
 			p.phase("demo", 1)
+			p.Warnf("broken %s %d", "session", 7)
 			p.advance(1)
 			// Hold the phase until a frame carries it: a phase that ends between
 			// frames is never visible, and a sleep would only guess the cadence.
@@ -358,7 +359,7 @@ func TestWithProgressRendererPTY(t *testing.T) {
 		t.Fatalf("withProgressTo error = %v, want the work error", err)
 	}
 	stderr := crToLF(outStream.text())
-	for _, want := range []string{"demo", "✗ failed"} {
+	for _, want := range []string{"demo", warnPrefix + "broken session 7", "✗ failed"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("renderer output missing %q; stderr:\n%s", want, stderr)
 		}
@@ -387,7 +388,7 @@ func TestProgressFastTransientSilentPTY(t *testing.T) {
 			p.detail(fmt.Sprintf("worktree-%d", i))
 			p.advance(1)
 		}
-		p.notice("warning: broken session")
+		p.Warnf("broken %s", "session")
 		return nil
 	})
 	_ = slaveErr.Close()

@@ -1,4 +1,4 @@
-package main
+package harness
 
 import (
 	"context"
@@ -14,12 +14,14 @@ import (
 )
 
 // chunkhound.go — the only file that knows ChunkHound's workspace layout.
+// Exported names are the root call surface (add/status seeding); tests in
+// this package use them directly.
 
 const (
-	chunkhoundConfigFile = ".chunkhound.json"
+	ChunkhoundConfigFile = ".chunkhound.json"
 	chunkhoundDir        = ".chunkhound"
 	chunkhoundDBDirName  = "db"
-	rootGuardName        = "chunks.db.root.json"
+	RootGuardName        = "chunks.db.root.json"
 )
 
 // indexTimeout bounds a hung indexer: the offline stub finishes in ms and a
@@ -27,37 +29,37 @@ const (
 // A var, not a const, so tests can shrink the bound without sleeping for real.
 var indexTimeout = 5 * time.Minute
 
-// errNoChunkHound means the chunkhound binary is not on PATH: ChunkHound is
+// ErrNoChunkHound means the chunkhound binary is not on PATH: ChunkHound is
 // optional, so the index step is skipped instead of failed.
-var errNoChunkHound = errors.New("chunkhound not on PATH")
+var ErrNoChunkHound = errors.New("chunkhound not on PATH")
 
 // hasChunkHoundWorkspace reports whether root carries a ChunkHound setup. The
 // existence paths come from the same helpers the capability registry uses for
 // its ChunkHound state, so the two views cannot drift.
-func hasChunkHoundWorkspace(root string) bool {
-	return fs.Exists(filepath.Join(root, chunkhoundConfigFile)) || fs.Exists(chunkhoundDBPath(root))
+func HasChunkHoundWorkspace(root string) bool {
+	return fs.Exists(filepath.Join(root, ChunkhoundConfigFile)) || fs.Exists(ChunkhoundDBPath(root))
 }
 
 // hasChunkHoundDB reports whether root carries the database file, the only
 // workspace part that gives a copied index. Config alone means a fresh index is
 // built. copyChunkHound still copies the directory: a copy rule, not presence.
-func hasChunkHoundDB(root string) bool {
-	return fs.Exists(chunkhoundDBPath(root))
+func HasChunkHoundDB(root string) bool {
+	return fs.Exists(ChunkhoundDBPath(root))
 }
 
 func chunkhoundDBDir(root string) string {
 	return filepath.Join(root, chunkhoundDir, chunkhoundDBDirName)
 }
 
-func chunkhoundDBPath(root string) string {
+func ChunkhoundDBPath(root string) string {
 	return filepath.Join(chunkhoundDBDir(root), "chunks.db")
 }
 
 // copyChunkHound replicates config and db from srcRoot to dstRoot. Live daemon
 // state is never copied: it is root-specific and lies about a running daemon.
-func copyChunkHound(srcRoot, dstRoot string) error {
-	if src := filepath.Join(srcRoot, chunkhoundConfigFile); fs.Exists(src) {
-		if err := fs.CopyFile(src, filepath.Join(dstRoot, chunkhoundConfigFile)); err != nil {
+func CopyChunkHound(srcRoot, dstRoot string) error {
+	if src := filepath.Join(srcRoot, ChunkhoundConfigFile); fs.Exists(src) {
+		if err := fs.CopyFile(src, filepath.Join(dstRoot, ChunkhoundConfigFile)); err != nil {
 			return err
 		}
 	}
@@ -72,8 +74,8 @@ func copyChunkHound(srcRoot, dstRoot string) error {
 // rewriteRootGuard points the db's recorded root at the new worktree. This is
 // the one mandatory transform: chunkhound refuses to open a db whose path
 // differs (DuckDBIndexedRootMismatchError). Unknown keys are preserved.
-func rewriteRootGuard(dstRoot string) error {
-	p := filepath.Join(chunkhoundDBDir(dstRoot), rootGuardName)
+func RewriteRootGuard(dstRoot string) error {
+	p := filepath.Join(chunkhoundDBDir(dstRoot), RootGuardName)
 	if !fs.Exists(p) {
 		return nil
 	}
@@ -125,14 +127,14 @@ func applyPatchedDB(p string, m, db map[string]json.RawMessage) error {
 // user intent needs no rewrite). Only a present-but-unparseable config or
 // database object warns: it is treated as absent (no rewrite, no healthy
 // claim) rather than failing the run or passing silently.
-func patchDatabasePath(srcRoot, dstRoot string) error {
-	p := filepath.Join(dstRoot, chunkhoundConfigFile)
+func PatchDatabasePath(srcRoot, dstRoot string) error {
+	p := filepath.Join(dstRoot, ChunkhoundConfigFile)
 	if !fs.Exists(p) {
 		return nil
 	}
 	var m map[string]json.RawMessage
 	if err := fs.ReadJSON(p, &m); err != nil {
-		warnf("%s is not valid JSON (%s); leaving unpatched", p, err)
+		warnPlainf("%s is not valid JSON (%s); leaving unpatched", p, err)
 		return nil
 	}
 	raw, ok := m["database"]
@@ -141,7 +143,7 @@ func patchDatabasePath(srcRoot, dstRoot string) error {
 	}
 	var db map[string]json.RawMessage
 	if json.Unmarshal(raw, &db) != nil {
-		warnf("%s has an unparseable database object; leaving unpatched", p)
+		warnPlainf("%s has an unparseable database object; leaving unpatched", p)
 		return nil
 	}
 	if changed, err := rewriteDBPath(srcRoot, dstRoot, db); err != nil || !changed {
@@ -155,7 +157,7 @@ func patchDatabasePath(srcRoot, dstRoot string) error {
 // chunkhound's progress goes to stderr so wtm's stdout stays machine-clean.
 // A binary missing from PATH reports errNoChunkHound so the caller can skip
 // indexing; every other failure is a real error and stays fatal.
-func runIndex(root string) error {
+func RunIndex(root string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), indexTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "chunkhound", "index", root)
@@ -164,7 +166,7 @@ func runIndex(root string) error {
 	cmd.Env = append(os.Environ(), "CHUNKHOUND_NO_PROMPTS=1")
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return errNoChunkHound
+			return ErrNoChunkHound
 		}
 		// Go discards ctx.Err() when the killed child's Wait returns an ExitError,
 		// so the deadline is only visible here; otherwise the failure reads as

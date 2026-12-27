@@ -1,4 +1,4 @@
-package main
+package harness
 
 import (
 	"encoding/json"
@@ -12,23 +12,23 @@ import (
 	"wtm/internal/testutil"
 )
 
-// chunkhound_test.go — Tier-1 contracts for chunkhound.go. runIndex shells out
+// chunkhound_test.go — Tier-1 contracts for chunkhound.go. RunIndex shells out
 // to the real chunkhound binary; apart from the timeout test below (which plants
 // a hung stub on PATH) it is deliberately never called here.
 
 func TestHasChunkHoundWorkspace(t *testing.T) {
 	t.Run("config only", func(t *testing.T) {
 		dir := t.TempDir()
-		testutil.WriteFile(t, filepath.Join(dir, chunkhoundConfigFile), "{}", 0o644)
-		if !hasChunkHoundWorkspace(dir) {
+		testutil.WriteFile(t, filepath.Join(dir, ChunkhoundConfigFile), "{}", 0o644)
+		if !HasChunkHoundWorkspace(dir) {
 			t.Fatal("config alone must count as a workspace")
 		}
 	})
 
 	t.Run("db only", func(t *testing.T) {
 		dir := t.TempDir()
-		testutil.WriteFile(t, chunkhoundDBPath(dir), "DB", 0o644)
-		if !hasChunkHoundWorkspace(dir) {
+		testutil.WriteFile(t, ChunkhoundDBPath(dir), "DB", 0o644)
+		if !HasChunkHoundWorkspace(dir) {
 			t.Fatal("db alone must count as a workspace")
 		}
 	})
@@ -38,13 +38,13 @@ func TestHasChunkHoundWorkspace(t *testing.T) {
 		if err := os.MkdirAll(chunkhoundDBDir(dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if hasChunkHoundWorkspace(dir) {
+		if HasChunkHoundWorkspace(dir) {
 			t.Fatal("empty db dir is not a workspace")
 		}
 	})
 
 	t.Run("neither", func(t *testing.T) {
-		if hasChunkHoundWorkspace(t.TempDir()) {
+		if HasChunkHoundWorkspace(t.TempDir()) {
 			t.Fatal("empty dir is not a workspace")
 		}
 	})
@@ -53,10 +53,10 @@ func TestHasChunkHoundWorkspace(t *testing.T) {
 func TestRewriteRootGuard(t *testing.T) {
 	t.Run("rewrites canonical slash form and preserves unknown keys", func(t *testing.T) {
 		dst := t.TempDir()
-		guard := filepath.Join(chunkhoundDBDir(dst), rootGuardName)
+		guard := filepath.Join(chunkhoundDBDir(dst), RootGuardName)
 		testutil.WriteFile(t, guard, `{"indexed_root_path":"/old","extra":1}`, 0o644)
-		if err := rewriteRootGuard(dst); err != nil {
-			t.Fatalf("rewriteRootGuard: %v", err)
+		if err := RewriteRootGuard(dst); err != nil {
+			t.Fatalf("RewriteRootGuard: %v", err)
 		}
 		var m map[string]json.RawMessage
 		if err := fs.ReadJSON(guard, &m); err != nil {
@@ -72,16 +72,16 @@ func TestRewriteRootGuard(t *testing.T) {
 	})
 
 	t.Run("missing guard is a no-op", func(t *testing.T) {
-		if err := rewriteRootGuard(t.TempDir()); err != nil {
+		if err := RewriteRootGuard(t.TempDir()); err != nil {
 			t.Fatalf("missing guard = %v, want nil", err)
 		}
 	})
 
 	t.Run("malformed guard errors naming the path", func(t *testing.T) {
 		dst := t.TempDir()
-		guard := filepath.Join(chunkhoundDBDir(dst), rootGuardName)
+		guard := filepath.Join(chunkhoundDBDir(dst), RootGuardName)
 		testutil.WriteFile(t, guard, "{not json", 0o644)
-		err := rewriteRootGuard(dst)
+		err := RewriteRootGuard(dst)
 		if err == nil {
 			t.Fatal("malformed guard must error")
 		}
@@ -100,15 +100,15 @@ func chJSONString(t *testing.T, s string) string {
 	return string(b)
 }
 
-// chRunPatch writes body as the dst config, runs patchDatabasePath and returns
+// chRunPatch writes body as the dst config, runs PatchDatabasePath and returns
 // the resulting config exactly as it landed on disk.
 func chRunPatch(t *testing.T, srcRoot, dstRoot, body string) string {
 	t.Helper()
-	testutil.WriteFile(t, filepath.Join(dstRoot, chunkhoundConfigFile), body, 0o644)
-	if err := patchDatabasePath(srcRoot, dstRoot); err != nil {
-		t.Fatalf("patchDatabasePath: %v", err)
+	testutil.WriteFile(t, filepath.Join(dstRoot, ChunkhoundConfigFile), body, 0o644)
+	if err := PatchDatabasePath(srcRoot, dstRoot); err != nil {
+		t.Fatalf("PatchDatabasePath: %v", err)
 	}
-	b, err := os.ReadFile(filepath.Join(dstRoot, chunkhoundConfigFile))
+	b, err := os.ReadFile(filepath.Join(dstRoot, ChunkhoundConfigFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,11 +217,11 @@ func TestPatchDatabasePath(t *testing.T) {
 func TestCopyChunkHound(t *testing.T) {
 	t.Run("config only", func(t *testing.T) {
 		src, dst := t.TempDir(), t.TempDir()
-		testutil.WriteFile(t, filepath.Join(src, chunkhoundConfigFile), `{"a":1}`, 0o644)
-		if err := copyChunkHound(src, dst); err != nil {
-			t.Fatalf("copyChunkHound: %v", err)
+		testutil.WriteFile(t, filepath.Join(src, ChunkhoundConfigFile), `{"a":1}`, 0o644)
+		if err := CopyChunkHound(src, dst); err != nil {
+			t.Fatalf("CopyChunkHound: %v", err)
 		}
-		if b, _ := os.ReadFile(filepath.Join(dst, chunkhoundConfigFile)); string(b) != `{"a":1}` {
+		if b, _ := os.ReadFile(filepath.Join(dst, ChunkhoundConfigFile)); string(b) != `{"a":1}` {
 			t.Fatalf("config = %q", b)
 		}
 		if fs.Exists(chunkhoundDBDir(dst)) {
@@ -231,36 +231,36 @@ func TestCopyChunkHound(t *testing.T) {
 
 	t.Run("db only", func(t *testing.T) {
 		src, dst := t.TempDir(), t.TempDir()
-		testutil.WriteFile(t, chunkhoundDBPath(src), "DB", 0o644)
-		if err := copyChunkHound(src, dst); err != nil {
-			t.Fatalf("copyChunkHound: %v", err)
+		testutil.WriteFile(t, ChunkhoundDBPath(src), "DB", 0o644)
+		if err := CopyChunkHound(src, dst); err != nil {
+			t.Fatalf("CopyChunkHound: %v", err)
 		}
-		if b, _ := os.ReadFile(chunkhoundDBPath(dst)); string(b) != "DB" {
+		if b, _ := os.ReadFile(ChunkhoundDBPath(dst)); string(b) != "DB" {
 			t.Fatalf("db = %q, want DB", b)
 		}
-		if fs.Exists(filepath.Join(dst, chunkhoundConfigFile)) {
+		if fs.Exists(filepath.Join(dst, ChunkhoundConfigFile)) {
 			t.Fatal("config must not be created")
 		}
 	})
 
 	t.Run("both", func(t *testing.T) {
 		src, dst := t.TempDir(), t.TempDir()
-		testutil.WriteFile(t, filepath.Join(src, chunkhoundConfigFile), "CFG", 0o644)
-		testutil.WriteFile(t, chunkhoundDBPath(src), "DB", 0o644)
-		if err := copyChunkHound(src, dst); err != nil {
-			t.Fatalf("copyChunkHound: %v", err)
+		testutil.WriteFile(t, filepath.Join(src, ChunkhoundConfigFile), "CFG", 0o644)
+		testutil.WriteFile(t, ChunkhoundDBPath(src), "DB", 0o644)
+		if err := CopyChunkHound(src, dst); err != nil {
+			t.Fatalf("CopyChunkHound: %v", err)
 		}
-		if !fs.Exists(filepath.Join(dst, chunkhoundConfigFile)) || !fs.Exists(chunkhoundDBPath(dst)) {
+		if !fs.Exists(filepath.Join(dst, ChunkhoundConfigFile)) || !fs.Exists(ChunkhoundDBPath(dst)) {
 			t.Fatal("both artifacts must land")
 		}
 	})
 
 	t.Run("neither", func(t *testing.T) {
 		src, dst := t.TempDir(), t.TempDir()
-		if err := copyChunkHound(src, dst); err != nil {
-			t.Fatalf("copyChunkHound: %v", err)
+		if err := CopyChunkHound(src, dst); err != nil {
+			t.Fatalf("CopyChunkHound: %v", err)
 		}
-		if fs.Exists(filepath.Join(dst, chunkhoundConfigFile)) || fs.Exists(chunkhoundDBDir(dst)) {
+		if fs.Exists(filepath.Join(dst, ChunkhoundConfigFile)) || fs.Exists(chunkhoundDBDir(dst)) {
 			t.Fatal("nothing must land")
 		}
 	})
@@ -270,8 +270,8 @@ func TestCopyChunkHound(t *testing.T) {
 		if err := os.MkdirAll(chunkhoundDBDir(src), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := copyChunkHound(src, dst); err != nil {
-			t.Fatalf("copyChunkHound: %v", err)
+		if err := CopyChunkHound(src, dst); err != nil {
+			t.Fatalf("CopyChunkHound: %v", err)
 		}
 		if !fs.Exists(chunkhoundDBDir(dst)) {
 			t.Fatal("copy rule must preserve an existing db dir")
@@ -284,8 +284,8 @@ func TestChunkhoundPaths(t *testing.T) {
 	if got, want := chunkhoundDBDir(root), filepath.Join(root, chunkhoundDir, chunkhoundDBDirName); got != want {
 		t.Fatalf("chunkhoundDBDir = %q, want %q", got, want)
 	}
-	if got, want := chunkhoundDBPath(root), filepath.Join(chunkhoundDBDir(root), "chunks.db"); got != want {
-		t.Fatalf("chunkhoundDBPath = %q, want %q", got, want)
+	if got, want := ChunkhoundDBPath(root), filepath.Join(chunkhoundDBDir(root), "chunks.db"); got != want {
+		t.Fatalf("ChunkhoundDBPath = %q, want %q", got, want)
 	}
 }
 
@@ -306,9 +306,9 @@ func TestRunIndexTimeoutMessage(t *testing.T) {
 	indexTimeout = 50 * time.Millisecond
 	t.Cleanup(func() { indexTimeout = old })
 
-	err := runIndex(t.TempDir())
+	err := RunIndex(t.TempDir())
 	if err == nil {
-		t.Fatal("runIndex succeeded, want a timeout error")
+		t.Fatal("RunIndex succeeded, want a timeout error")
 	}
 	if !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("error %q must name the timeout", err)

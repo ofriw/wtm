@@ -1,4 +1,4 @@
-package main
+package harness
 
 import (
 	"fmt"
@@ -13,12 +13,12 @@ import (
 func requireSessionTime(t *testing.T, owner string, idx agent.SessionIndex, want time.Time) {
 	t.Helper()
 	for _, strict := range []bool{false, true} {
-		got, err := sessionLastUsed(owner, idx, strict, nil)
+		got, err := SessionLastUsed(owner, idx, strict, nil)
 		if err != nil || !got.Equal(want) {
 			t.Fatalf("last used (strict=%v) = %s, %v; want %s", strict, got, err, want)
 		}
 	}
-	if got, err := sessionLastUsed(owner, idx, false, nil); err != nil || !got.Equal(want) {
+	if got, err := SessionLastUsed(owner, idx, false, nil); err != nil || !got.Equal(want) {
 		t.Fatalf("display last used = %s, %v; want %s", got, err, want)
 	}
 }
@@ -31,7 +31,7 @@ func TestSharedSessionSafetyLastUsedContract(t *testing.T) {
 		content := fmt.Sprintf("{\"cwd\":%q}\n", owner)
 		safetySession(t, a, "old", content, newest.Add(-time.Hour))
 		safetySession(t, a, "new", content, newest)
-		idx, _, err := indexSessionsStrict(nil)
+		idx, _, err := IndexSessionsStrict(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +50,7 @@ func TestSharedSessionSafetyReplacedIndexedFile(t *testing.T) {
 		target := filepath.Join(t.TempDir(), "foreign.jsonl")
 		testutil.WriteFile(t, target, "{}\n", 0o600)
 		testutil.MustSymlink(t, target, p)
-		if _, err := sessionLastUsed(owner, idx, true, nil); err == nil {
+		if _, err := SessionLastUsed(owner, idx, true, nil); err == nil {
 			t.Fatal("indexed transcript replaced by a symlink must stop removal checks")
 		}
 	})
@@ -69,7 +69,7 @@ func TestSharedSessionSafetySymlinkedRoot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		idx, evidence, err := indexSessionsStrict(nil)
+		idx, evidence, err := IndexSessionsStrict(nil)
 		if err != nil || len(evidence) != 0 || !idxContains(idx, owner, resolved) {
 			t.Fatalf("symlinked root must retain verified ownership: %v, %v, %v", idx, evidence, err)
 		}

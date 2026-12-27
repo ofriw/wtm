@@ -1,4 +1,4 @@
-package main
+package harness
 
 import (
 	"fmt"
@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 	"wtm/internal/agent"
+	"wtm/internal/core"
 	"wtm/internal/testutil"
 )
 
@@ -24,7 +25,7 @@ func requirePurgeRefused(t *testing.T, owner string, idx agent.SessionIndex, kee
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := purgeSessions(owner, idx)
+	n, err := PurgeSessions(owner, idx)
 	if err == nil || n != 0 {
 		t.Fatalf("unsafe purge: removed=%d error=%v", n, err)
 	}
@@ -60,7 +61,7 @@ func TestPurgeRejectsReplacedFileLink(t *testing.T) {
 func TestPurgeUsesHarnessOwnerParser(t *testing.T) {
 	forSessionAgents(t, func(t *testing.T, a agent.Agent) {
 		owner, p, idx := purgeSafetyFixture(t, a)
-		testutil.WriteFile(t, p, cwdAfterRecords(owner, 1), 0o600)
+		testutil.WriteFile(t, p, testutil.CwdAfterRecords(owner, 1), 0o600)
 		if a.Name == agent.PiAgent.Name {
 			requirePurgeRefused(t, owner, idx, p)
 		} else {
@@ -122,15 +123,15 @@ func TestPurgeSupportsIndexedRootSymlink(t *testing.T) {
 
 func requireRootPolicy(t *testing.T, root string) {
 	t.Helper()
-	if _, _, err := indexSessionsStrict(nil); err == nil || !strings.Contains(err.Error(), root) {
+	if _, _, err := IndexSessionsStrict(nil); err == nil || !strings.Contains(err.Error(), root) {
 		t.Fatalf("strict scan accepted unreadable root: %v", err)
 	}
-	warning := captureStderr(t, func() {
-		if _, err := indexSessions(agent.Agents(), sessionErrPolicy{}); err != nil {
+	warning := testutil.CaptureStderr(t, func() {
+		if _, err := IndexSessions(agent.Agents(), SessionErrPolicy{}); err != nil {
 			t.Fatalf("display scan failed: %v", err)
 		}
 	})
-	if !strings.Contains(warning, root) || !strings.Contains(warning, warnPrefix) {
+	if !strings.Contains(warning, root) || !strings.Contains(warning, core.WarnPrefix) {
 		t.Fatalf("display omitted root warning: %q", warning)
 	}
 }

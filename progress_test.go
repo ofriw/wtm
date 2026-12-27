@@ -284,6 +284,20 @@ func TestPlainProgressOnPipe(t *testing.T) {
 	}
 }
 
+// TestProgressWarnfOnPipe pins Warnf on a real *progress via withProgressTo.
+func TestProgressWarnfOnPipe(t *testing.T) {
+	var g globals
+	g.progress = progressAlways
+	var out strings.Builder
+	err := withProgressTo(&out, &g, progressOptions{}, func(p *progress) error { p.Warnf("broken %s %d", "session", 7); return nil })
+	if err != nil {
+		t.Fatalf("withProgressTo: %v", err)
+	}
+	if got := out.String(); !strings.Contains(got, warnPrefix+"broken session 7") {
+		t.Errorf("progress = %q, want Warnf warning", got)
+	}
+}
+
 // TestFastTransientFlushesNotices pins the fast-path disclosure contract: a run
 // that beats the silence window drops its frames, but every notice still
 // prints. Otherwise a warning would appear or vanish depending on machine speed.

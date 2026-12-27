@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"wtm/internal/core"
+	"wtm/internal/harness"
 	"wtm/internal/usage"
 
 	"charm.land/lipgloss/v2"
@@ -22,7 +23,7 @@ import (
 type columnContext struct {
 	now    time.Time
 	ttl    time.Duration
-	active []capability
+	active []harness.Capability
 }
 
 // colStyle is the semantic style key of a fixed column. The UI maps the key to
@@ -174,8 +175,8 @@ func cellTemp(w core.Worktree, c columnContext) string {
 func cellIntegrations(w core.Worktree, c columnContext) string {
 	var tokens []string
 	for _, capItem := range c.active {
-		if s := w.Caps[capItem.id]; s != core.CapAbsent {
-			tokens = append(tokens, capItem.groupedToken(s))
+		if s := w.Caps[capItem.ID()]; s != core.CapAbsent {
+			tokens = append(tokens, capItem.GroupedToken(s))
 		}
 	}
 	if len(tokens) == 0 {
@@ -260,7 +261,7 @@ func allColumns() []worktreeColumn {
 // any column's rank and floor by header name. A function (not a package var)
 // so the registry has no hidden ordering dependency on package initialization
 // and the slice cannot be mutated at runtime.
-func columnRegistry() map[string]worktreeColumn { return columnRegistryFor(capabilities()) }
+func columnRegistry() map[string]worktreeColumn { return columnRegistryFor(harness.Capabilities()) }
 
 // fixedStyledColumns are the headers that must carry a style key: the columns
 // whose presentation is not plain data. Init panics if the registry loses a
@@ -295,7 +296,7 @@ func init() {
 // columnRegistryFor builds the registry for the given capabilities and panics
 // when a capability header would overwrite a core column. The capability list
 // is a parameter so the collision guard is testable with a synthetic entry.
-func columnRegistryFor(caps []capability) map[string]worktreeColumn {
+func columnRegistryFor(caps []harness.Capability) map[string]worktreeColumn {
 	cols := allColumns()
 	r := make(map[string]worktreeColumn, len(cols)+len(caps))
 	core := make(map[string]bool, len(cols))
@@ -304,13 +305,34 @@ func columnRegistryFor(caps []capability) map[string]worktreeColumn {
 		core[c.header] = true
 	}
 	for _, c := range caps {
-		col := c.column()
+		col := capabilityColumn(c)
 		if core[col.header] {
-			panic(fmt.Sprintf("capability %q collides with core column %q", c.id, col.header))
+			panic(fmt.Sprintf("capability %q collides with core column %q", c.ID(), col.header))
 		}
 		r[col.header] = col
 	}
 	return r
+}
+
+// capabilityColumn is the --wide projection of one harness capability: one
+// column per capability, generated from the registry so the schema never
+// grows by hand. It stays at root (per #15, held until #16) because it
+// produces the root worktreeColumn type; the capability itself lives in
+// internal/harness.
+func capabilityColumn(c harness.Capability) worktreeColumn {
+	return worktreeColumn{
+		header: strings.ToUpper(c.ID()),
+		cell: func(w core.Worktree, ctx columnContext) string {
+			return harness.WideText(w.Caps[c.ID()], harness.Applicable(ctx.active, c.ID()))
+		},
+		// Rank 1 elides capability columns before any core column gives up
+		// width; the grouped INTEGRATIONS cell covers narrow terminals, so
+		// --wide columns are a luxury, not a necessity. Floor 0 makes the
+		// elision whole-column: a capability column is dropped, never rendered
+		// as a sliver, so a budget that fits no capability column yields the
+		// core columns alone.
+		shrinkRank: 1,
+	}
 }
 
 func columnHeaders(cols []worktreeColumn) []string {
@@ -336,7 +358,7 @@ func columnRightAligns(cols []worktreeColumn) []string {
 func gridRows(cols []worktreeColumn, wts []core.Worktree, ctx columnContext) [][]string {
 	// WHY here, not in the caller: a caller that forgot applicability would
 	// render every INTEGRATIONS cell as "-" with no error.
-	ctx.active = activeCapabilities(wts)
+	ctx.active = harness.ActiveCapabilities(wts)
 	rows := make([][]string, 0, len(wts))
 	for _, w := range wts {
 		row := make([]string, len(cols))
@@ -352,15 +374,15 @@ func gridRows(cols []worktreeColumn, wts []core.Worktree, ctx columnContext) [][
 // --wide view that expands every registered capability into its own column.
 // Both share coreColumns and the wide tail comes from the capability registry,
 // so no core list is hand-maintained twice. Column order in --wide follows
-// capabilities(): project integrations first (chunkhound, mcp), then agents in
+// harness.Capabilities(): project integrations first (chunkhound, mcp), then agents in
 // agents() order (pi, claude). Reordering agents() changes the column order.
 func statusColumnsFor(wide bool) []worktreeColumn {
 	if !wide {
 		return slices.Clone(statusColumns)
 	}
 	cols := slices.Clone(coreColumns)
-	for _, c := range capabilities() {
-		cols = append(cols, c.column())
+	for _, c := range harness.Capabilities() {
+		cols = append(cols, capabilityColumn(c))
 	}
 	return cols
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/term"
 
 	"wtm/internal/core"
+	"wtm/internal/harness"
 	"wtm/internal/usage"
 )
 
@@ -173,7 +174,7 @@ func statusCellRenderer(styles map[string]worktreeColumn) cellRenderer {
 		if styled, ok := statusColumnStyle(styles[header].style, value); ok {
 			return styled.Render(value)
 		}
-		if isCapabilityHeader(header) {
+		if harness.IsCapabilityHeader(header) {
 			return capabilityCellStyle(value).Render(value)
 		}
 		return value

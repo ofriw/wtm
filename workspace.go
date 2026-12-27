@@ -10,6 +10,7 @@ import (
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/harness"
 )
 
 // workspace.go — the worktree/workspace discovery pipeline that fills the core
@@ -70,7 +71,9 @@ func loadWorkspaceProgress(g *globals, failClosed bool) (workspace, error) {
 // removal bypasses idleness, not strict session-read safety. gc owns its
 // renderer because the interactive picker must not run underneath one.
 func loadGCWorkspace(g *globals, paths []string) (workspace, error) {
-	sessions := sessionDiscovery(indexSessionsStrict)
+	sessions := sessionDiscovery(func(p *progress) (agent.SessionIndex, []core.UnverifiedSession, error) {
+		return harness.IndexSessionsStrict(p)
+	})
 	if len(paths) > 0 {
 		sessions = discoverySessions(true)
 	}
@@ -108,12 +111,12 @@ func buildWorktree(g git.Worktree, idx agent.SessionIndex, ups map[string]git.Up
 
 func worktreeInventory(g git.Worktree, idx agent.SessionIndex, ups map[string]git.Upstream, p *progress, now time.Time) core.Worktree {
 	pth := fs.Canonical(g.Path)
-	configs := mcpConfigs(pth, p)
+	configs := harness.MCPConfigs(pth, p)
 	return core.Worktree{
 		Path: pth, Branch: g.Branch, Upstream: ups[g.Branch], Main: g.Main,
 		// Dirty is set lazily by the gc picker; status does not use it.
 		LastUsed: worktreeLastUsed(pth, idx, p, now),
-		Caps:     capabilityStates(capInput{root: pth, mcp: configs}),
+		Caps:     harness.CapabilityStates(harness.NewCapInput(pth, configs)),
 		Created:  worktreeCreated(pth, now),
 	}
 }
@@ -259,7 +262,7 @@ func emitWarning(p *progress, text string) {
 
 func discoverySessions(failClosed bool) sessionDiscovery {
 	return func(p *progress) (agent.SessionIndex, []core.UnverifiedSession, error) {
-		idx, err := indexSessions(agent.Agents(), sessionErrPolicy{failClosed: failClosed, p: p})
+		idx, err := harness.IndexSessions(agent.Agents(), harness.SessionErrPolicy{FailClosed: failClosed, P: p})
 		return idx, nil, err
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/harness"
 	"wtm/internal/testutil"
 	"wtm/internal/usage"
 )
@@ -154,7 +155,7 @@ func wtlChunkHoundIgnored(t *testing.T, repo string, now time.Time) time.Time {
 	t.Helper()
 	want := now.Add(-2 * time.Hour) // .git mtime; the only commit is the 2020 seed
 	setMtime(t, filepath.Join(repo, ".git"), want)
-	ch := filepath.Join(repo, chunkhoundDir, "db", "chunks.db")
+	ch := harness.ChunkhoundDBPath(repo)
 	testutil.WriteFile(t, ch, "db", 0o644)
 	setMtime(t, ch, now.Add(-time.Hour))
 	return want
@@ -307,8 +308,8 @@ func TestDiscover(t *testing.T) {
 	testutil.GitWorktreeAdd(t, repo, linkedB, "feat-b", "refs/heads/main")
 
 	// Inventory: main has config+db, linked-a has mcp, linked-b has none.
-	testutil.WriteFile(t, filepath.Join(repo, chunkhoundConfigFile), "{}", 0o644)
-	testutil.WriteFile(t, chunkhoundDBPath(repo), "db", 0o644)
+	testutil.WriteFile(t, filepath.Join(repo, harness.ChunkhoundConfigFile), "{}", 0o644)
+	testutil.WriteFile(t, harness.ChunkhoundDBPath(repo), "db", 0o644)
 	testutil.WriteFile(t, filepath.Join(linkedA, agent.ProjectMCPFile), "{}", 0o644)
 	mkSession(t, repo, "main-s", now.Add(-3*time.Hour))
 	mkSession(t, linkedA, "a-s", now.Add(-time.Hour))
@@ -318,8 +319,8 @@ func TestDiscover(t *testing.T) {
 	for _, p := range []string{repo, linkedA, linkedB} {
 		backdateGitActivity(t, p, now.Add(-10*time.Hour))
 	}
-	setMtime(t, filepath.Join(repo, chunkhoundConfigFile), now.Add(-10*time.Hour))
-	setMtime(t, chunkhoundDBPath(repo), now.Add(-10*time.Hour))
+	setMtime(t, filepath.Join(repo, harness.ChunkhoundConfigFile), now.Add(-10*time.Hour))
+	setMtime(t, harness.ChunkhoundDBPath(repo), now.Add(-10*time.Hour))
 	setMtime(t, filepath.Join(linkedA, agent.ProjectMCPFile), now.Add(-10*time.Hour))
 
 	wts, _, err := discover(repo, nil, false, time.Now())
@@ -394,14 +395,14 @@ func TestDiscoverUpstreamsUnavailableReachesNotice(t *testing.T) {
 // that an "either capability" check would miss.
 func TestBuildWorktreeMCPFiles(t *testing.T) {
 	empty := buildWorktree(git.Worktree{Path: t.TempDir(), Main: true}, agent.SessionIndex{}, nil, nil, nil, time.Now())
-	for _, c := range capabilities() {
-		if empty.Caps[c.id] != core.CapAbsent {
-			t.Fatalf("empty root: %s = %v, want absent", c.id, empty.Caps[c.id])
+	for _, c := range harness.Capabilities() {
+		if empty.Caps[c.ID()] != core.CapAbsent {
+			t.Fatalf("empty root: %s = %v, want absent", c.ID(), empty.Caps[c.ID()])
 		}
 	}
 	// Every MCP config lights mcp; it also lights the harness that reads it.
 	owners := map[string][]string{agent.ProjectMCPFile: {"mcp"}, agent.PiNativeMCPFile: {"mcp", "pi"}}
-	for _, rel := range mcpConfigFiles() {
+	for _, rel := range harness.MCPConfigFiles() {
 		t.Run(rel, func(t *testing.T) {
 			want, ok := owners[rel]
 			if !ok {
@@ -506,8 +507,8 @@ func TestWideColumnsShrinkable(t *testing.T) {
 	}
 	// Capability columns must have a shrink rank so they elide in narrow
 	// terminals instead of overflowing the budget.
-	for _, c := range capabilities() {
-		col := c.column()
+	for _, c := range harness.Capabilities() {
+		col := capabilityColumn(c)
 		if col.shrinkRank == 0 {
 			t.Errorf("capability column %q has shrinkRank 0 (pinned); want > 0", col.header)
 		}
@@ -518,9 +519,9 @@ func TestWideColumnsShrinkable(t *testing.T) {
 	// Dynamic shrink priority must include capability columns when present.
 	headers := columnHeaders(wideCols)
 	priority := dynamicShrinkPriority(headers, registry)
-	for _, c := range capabilities() {
-		if !slices.Contains(priority, strings.ToUpper(c.id)) {
-			t.Errorf("capability column %q not in dynamic shrink priority", strings.ToUpper(c.id))
+	for _, c := range harness.Capabilities() {
+		if !slices.Contains(priority, strings.ToUpper(c.ID())) {
+			t.Errorf("capability column %q not in dynamic shrink priority", strings.ToUpper(c.ID()))
 		}
 	}
 }
@@ -1060,19 +1061,19 @@ func TestPrintStatusJSON(t *testing.T) {
 		t.Fatalf("upstream lost in JSON: %+v", got)
 	}
 	// The integrations contract: present->yes, partial->partial, an applicable
-	// absence->-. Expectation is derived from capabilities() so registering a
+	// absence->-. Expectation is derived from harness.Capabilities() so registering a
 	// new integration needs no test edit; the pinned state->word mapping is the
 	// contract. wts[0] carries mcp/pi/claude, so they are applicable (not n/a)
 	// and read "-" for wts[1].
 	integrations := func(state map[string]core.CapState) map[string]string {
-		want := make(map[string]string, len(capabilities()))
-		for _, c := range capabilities() {
-			want[c.id] = "-"
-			switch state[c.id] {
+		want := make(map[string]string, len(harness.Capabilities()))
+		for _, c := range harness.Capabilities() {
+			want[c.ID()] = "-"
+			switch state[c.ID()] {
 			case core.CapPresent:
-				want[c.id] = "yes"
+				want[c.ID()] = "yes"
 			case core.CapPartial:
-				want[c.id] = "partial"
+				want[c.ID()] = "partial"
 			}
 		}
 		return want
@@ -1207,8 +1208,8 @@ func TestWideColumnOrder(t *testing.T) {
 		t.Fatalf("--wide core prefix = %v, want %v", headers[:len(core)], core)
 	}
 	var caps []string
-	for _, c := range capabilities() {
-		caps = append(caps, strings.ToUpper(c.id))
+	for _, c := range harness.Capabilities() {
+		caps = append(caps, strings.ToUpper(c.ID()))
 	}
 	for i, want := range caps {
 		if headers[len(core)+i] != want {

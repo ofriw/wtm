@@ -10,6 +10,7 @@ import (
 	"wtm/internal/agent"
 	"wtm/internal/core"
 	"wtm/internal/git"
+	"wtm/internal/harness"
 	"wtm/internal/testutil"
 )
 
@@ -176,7 +177,7 @@ func TestStrictActivityRejectsSessionHeaderReadFailure(t *testing.T) {
 func TestStrictActivityRejectsSessionStatFailure(t *testing.T) {
 	repo, _ := strictActivityFixture(t)
 	p := mkSession(t, repo, "removed", time.Unix(1, 0))
-	idx, _, err := indexSessionsStrict(nil)
+	idx, _, err := harness.IndexSessionsStrict(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +194,7 @@ func TestStrictActivityAllowsAbsentSessionsDirectory(t *testing.T) {
 	if err := os.Remove(filepath.Join(agent.PiAgent.ConfigDir(), "sessions")); err != nil {
 		t.Fatal(err)
 	}
-	idx, unverified, err := indexSessionsStrict(nil)
+	idx, unverified, err := harness.IndexSessionsStrict(nil)
 	if err != nil || len(idx) != 0 || len(unverified) != 0 {
 		t.Fatalf("missing sessions = %v, %v, %v", idx, unverified, err)
 	}

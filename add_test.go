@@ -13,6 +13,7 @@ import (
 	"wtm/internal/core"
 	"wtm/internal/fs"
 	"wtm/internal/git"
+	"wtm/internal/harness"
 	"wtm/internal/testutil"
 )
 
@@ -66,7 +67,7 @@ func TestIndexSeedSkipsWithoutChunkHound(t *testing.T) {
 
 	t.Run("warns when a workspace would have been indexed", func(t *testing.T) {
 		dir := t.TempDir()
-		testutil.WriteFile(t, filepath.Join(dir, chunkhoundConfigFile), `{"llm":{"provider":"openai"}}`, 0o644)
+		testutil.WriteFile(t, filepath.Join(dir, harness.ChunkhoundConfigFile), `{"llm":{"provider":"openai"}}`, 0o644)
 		var indexed bool
 		var err error
 		errOut := captureStderr(t, func() { indexed, err = indexSeed(dir, false) })
@@ -80,7 +81,7 @@ func TestIndexSeedSkipsWithoutChunkHound(t *testing.T) {
 
 	t.Run("--no-index stays silent even with a workspace", func(t *testing.T) {
 		dir := t.TempDir()
-		testutil.WriteFile(t, chunkhoundDBPath(dir), "DB", 0o644)
+		testutil.WriteFile(t, harness.ChunkhoundDBPath(dir), "DB", 0o644)
 		var indexed bool
 		var err error
 		errOut := captureStderr(t, func() { indexed, err = indexSeed(dir, true) })
@@ -97,7 +98,7 @@ func TestWarnIfChunkHoundExpected(t *testing.T) {
 		t.Fatalf("no workspace must stay silent, got %q", out)
 	}
 	dir := t.TempDir()
-	testutil.WriteFile(t, filepath.Join(dir, chunkhoundConfigFile), `{}`, 0o644)
+	testutil.WriteFile(t, filepath.Join(dir, harness.ChunkhoundConfigFile), `{}`, 0o644)
 	if out := captureStderr(t, func() { warnIfChunkHoundExpected(dir) }); !strings.Contains(out, "chunkhound not on PATH") {
 		t.Fatalf("workspace must warn, got %q", out)
 	}
@@ -197,13 +198,13 @@ func TestAddFromSource(t *testing.T) {
 	repo := addTestRepo(t)
 	src := fs.Canonical(filepath.Join(filepath.Dir(repo), "src"))
 	testutil.GitWorktreeAdd(t, repo, src, "src-branch", "refs/heads/main")
-	testutil.WriteFile(t, filepath.Join(src, chunkhoundConfigFile), `{"src":true}`, 0o644)
+	testutil.WriteFile(t, filepath.Join(src, harness.ChunkhoundConfigFile), `{"src":true}`, 0o644)
 	target := addTarget(repo, "wt-from")
 	res := addResultOf(t, &globals{root: repo}, "wt-from", "--from", src, "--no-index")
 	if res.Source != src {
 		t.Fatalf("source = %q, want --from worktree %q", res.Source, src)
 	}
-	if b, _ := os.ReadFile(filepath.Join(target, chunkhoundConfigFile)); string(b) != `{"src":true}` {
+	if b, _ := os.ReadFile(filepath.Join(target, harness.ChunkhoundConfigFile)); string(b) != `{"src":true}` {
 		t.Fatalf("harness not seeded from --from source: %q", b)
 	}
 }
@@ -218,14 +219,14 @@ func TestAddSeedsFromStartPointWorktree(t *testing.T) {
 	repo := addTestRepo(t)
 	base := fs.Canonical(filepath.Join(filepath.Dir(repo), "wt-base"))
 	testutil.GitWorktreeAdd(t, repo, base, "base-branch", "refs/heads/main")
-	testutil.WriteFile(t, filepath.Join(base, chunkhoundConfigFile), `{"from":"base"}`, 0o644)
+	testutil.WriteFile(t, filepath.Join(base, harness.ChunkhoundConfigFile), `{"from":"base"}`, 0o644)
 
 	target := addTarget(repo, "wt-child")
 	res := addResultOf(t, &globals{root: repo}, "wt-child", "refs/heads/base-branch", "--no-index")
 	if res.Source != base {
 		t.Fatalf("source = %q, want start-point worktree %q", res.Source, base)
 	}
-	if b, _ := os.ReadFile(filepath.Join(target, chunkhoundConfigFile)); string(b) != `{"from":"base"}` {
+	if b, _ := os.ReadFile(filepath.Join(target, harness.ChunkhoundConfigFile)); string(b) != `{"from":"base"}` {
 		t.Fatalf("harness not seeded from start-point worktree: %q", b)
 	}
 }
@@ -313,11 +314,11 @@ func TestAddAttachStaleOnlyWhenSkippedWithCopiedIndex(t *testing.T) {
 			sandbox(t)
 			repo, _ := attachRepo(t)
 			if tc.withDB {
-				testutil.WriteFile(t, chunkhoundDBPath(repo), "DB", 0o644)
+				testutil.WriteFile(t, harness.ChunkhoundDBPath(repo), "DB", 0o644)
 			}
 			if tc.withDBDir {
-				testutil.WriteFile(t, filepath.Join(repo, chunkhoundConfigFile), "{}", 0o644)
-				if err := os.MkdirAll(chunkhoundDBDir(repo), 0o755); err != nil {
+				testutil.WriteFile(t, filepath.Join(repo, harness.ChunkhoundConfigFile), "{}", 0o644)
+				if err := os.MkdirAll(filepath.Dir(harness.ChunkhoundDBPath(repo)), 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -366,7 +367,7 @@ func TestAddAttachEqualTreeDoesNotClaimStaleIndex(t *testing.T) {
 	tree := testutil.MustGit(t, repo, "rev-parse", "HEAD^{tree}")
 	empty := testutil.MustGit(t, repo, "commit-tree", tree, "-p", "HEAD", "-m", "empty")
 	testutil.MustGit(t, repo, "update-ref", "refs/heads/feature/equal", empty)
-	testutil.WriteFile(t, chunkhoundDBPath(repo), "DB", 0o644)
+	testutil.WriteFile(t, harness.ChunkhoundDBPath(repo), "DB", 0o644)
 
 	var res addResult
 	errOut := captureStderr(t, func() {
@@ -674,7 +675,7 @@ func TestAddAttachRejectsOccupiedPath(t *testing.T) {
 func TestAddAttachFailedSeedKeepsBranch(t *testing.T) {
 	sandbox(t)
 	repo, tip := attachRepo(t)
-	testutil.WriteFile(t, filepath.Join(chunkhoundDBDir(repo), rootGuardName), "{not json", 0o644)
+	testutil.WriteFile(t, filepath.Join(filepath.Dir(harness.ChunkhoundDBPath(repo)), harness.RootGuardName), "{not json", 0o644)
 
 	err := addWorktree(&globals{root: repo}, "feature/attach", addOptions{noIndex: true})
 	if err == nil || !strings.Contains(err.Error(), "existing branch was left untouched") {
@@ -855,13 +856,13 @@ func TestAddMissingBranchUsage(t *testing.T) {
 }
 
 // TestSeedBadRootGuardKeepsPartialWorktree pins the observed contract: a
-// malformed root guard is reached AFTER copyChunkHound, so the checkout is
+// malformed root guard is reached AFTER CopyChunkHound, so the checkout is
 // dirty and add.go deliberately keeps it. (The approved plan described a clean
 // rollback; the code is the SSOT and the clean path is unreachable here.)
 func TestSeedBadRootGuardKeepsPartialWorktree(t *testing.T) {
 	sandbox(t)
 	repo := addTestRepo(t)
-	testutil.WriteFile(t, filepath.Join(chunkhoundDBDir(repo), rootGuardName), "{not json", 0o644)
+	testutil.WriteFile(t, filepath.Join(filepath.Dir(harness.ChunkhoundDBPath(repo)), harness.RootGuardName), "{not json", 0o644)
 	target := addTarget(repo, "wt-badguard")
 	err := addWorktree(&globals{root: repo}, "wt-badguard", addOptions{noIndex: true})
 	if err == nil {
@@ -968,7 +969,7 @@ func linkedMainFixture(t *testing.T) (repo, linked string) {
 	testutil.GitTestBranch(t, repo, "main")
 	linked = fs.Canonical(filepath.Join(filepath.Dir(repo), "wt-main"))
 	testutil.MustGit(t, repo, "worktree", "add", "-q", linked, "main")
-	testutil.WriteFile(t, filepath.Join(linked, chunkhoundConfigFile), `{"from":"main-linked"}`, 0o644)
+	testutil.WriteFile(t, filepath.Join(linked, harness.ChunkhoundConfigFile), `{"from":"main-linked"}`, 0o644)
 	return repo, linked
 }
 
@@ -984,7 +985,7 @@ func assertAddSeed(t *testing.T, res addResult, base, src, marker string) {
 	if res.Base != base || fs.Canonical(res.Source) != fs.Canonical(src) {
 		t.Fatalf("seed = (%q,%q), want (%q,%q)", res.Base, res.Source, base, src)
 	}
-	b, err := os.ReadFile(filepath.Join(res.Path, chunkhoundConfigFile))
+	b, err := os.ReadFile(filepath.Join(res.Path, harness.ChunkhoundConfigFile))
 	if err != nil || string(b) != marker {
 		t.Fatalf("seeded marker = %q (%v), want %q", b, err, marker)
 	}
@@ -1026,7 +1027,7 @@ func TestAddDefaultSourceFollowsCheckedOutDefaultBranch(t *testing.T) {
 		sandbox(t)
 		repo, linked := linkedMainFixture(t)
 		testutil.GitTestRemoteHead(t, repo, "origin", "main")
-		testutil.WriteFile(t, chunkhoundDBPath(linked), "DB", 0o644)
+		testutil.WriteFile(t, harness.ChunkhoundDBPath(linked), "DB", 0o644)
 		advanceWorktree(t, linked, "local.txt", "local", "local main")
 		res, errOut := addCapturingStderr(t, repo, "feature/child", "--no-index")
 		assertAddSeed(t, res, "refs/remotes/origin/main", linked, `{"from":"main-linked"}`)
@@ -1054,7 +1055,7 @@ func TestAddDefaultSourceFollowsCheckedOutDefaultBranch(t *testing.T) {
 		repo := addTestRepo(t)
 		testutil.GitTestRemoteHead(t, repo, "origin", "main")
 		advanceWorktree(t, repo, "local.txt", "local", "local main")
-		testutil.WriteFile(t, filepath.Join(repo, chunkhoundConfigFile), `{"from":"central"}`, 0o644)
+		testutil.WriteFile(t, filepath.Join(repo, harness.ChunkhoundConfigFile), `{"from":"central"}`, 0o644)
 		res, errOut := addCapturingStderr(t, repo, "feature/child", "--no-index")
 		assertAddSeed(t, res, "refs/remotes/origin/main", repo, `{"from":"central"}`)
 		assertSeedWarning(t, errOut, true, false)
@@ -1065,7 +1066,7 @@ func TestAddDefaultSourceFollowsCheckedOutDefaultBranch(t *testing.T) {
 		testutil.GitTestCommit(t, repo)
 		testutil.GitTestBranch(t, repo, "main")
 		testutil.GitTestRemoteHead(t, repo, "origin", "main")
-		testutil.WriteFile(t, filepath.Join(repo, chunkhoundConfigFile), `{"from":"central"}`, 0o644)
+		testutil.WriteFile(t, filepath.Join(repo, harness.ChunkhoundConfigFile), `{"from":"central"}`, 0o644)
 		res, errOut := addCapturingStderr(t, repo, "feature/child", "--no-index")
 		assertAddSeed(t, res, "refs/remotes/origin/main", repo, `{"from":"central"}`)
 		assertSeedWarning(t, errOut, false, false)
@@ -1079,7 +1080,7 @@ func TestAddDefaultSourceFollowsCheckedOutDefaultBranch(t *testing.T) {
 		if err := os.MkdirAll(from, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		testutil.WriteFile(t, filepath.Join(from, chunkhoundConfigFile), `{"from":"explicit"}`, 0o644)
+		testutil.WriteFile(t, filepath.Join(from, harness.ChunkhoundConfigFile), `{"from":"explicit"}`, 0o644)
 		res, errOut := addCapturingStderr(t, repo, "feature/child", "--from", from, "--no-index")
 		assertAddSeed(t, res, "refs/remotes/origin/main", from, `{"from":"explicit"}`)
 		assertSeedWarning(t, errOut, false, false)
@@ -1096,7 +1097,7 @@ func TestAddDefaultSourceFollowsCheckedOutDefaultBranch(t *testing.T) {
 				if err := os.RemoveAll(linked); err != nil {
 					t.Fatal(err)
 				}
-				testutil.WriteFile(t, filepath.Join(repo, chunkhoundConfigFile), `{"from":"central"}`, 0o644)
+				testutil.WriteFile(t, filepath.Join(repo, harness.ChunkhoundConfigFile), `{"from":"central"}`, 0o644)
 				args := []string{"feature/child", "--no-index"}
 				if start != "" {
 					args = []string{"feature/child", start, "--no-index"}
@@ -1126,7 +1127,7 @@ func TestAddSkipsWorktreeWithoutGitLink(t *testing.T) {
 				if err := os.Remove(filepath.Join(linked, ".git")); err != nil {
 					t.Fatal(err)
 				}
-				testutil.WriteFile(t, filepath.Join(repo, chunkhoundConfigFile), `{"from":"central"}`, 0o644)
+				testutil.WriteFile(t, filepath.Join(repo, harness.ChunkhoundConfigFile), `{"from":"central"}`, 0o644)
 				args := []string{"feature/child", "--no-index"}
 				if start != "" {
 					args = []string{"feature/child", start, "--no-index"}
@@ -1201,7 +1202,7 @@ func TestAddTempUsesClockSeam(t *testing.T) {
 func TestAddTempFailedSeedLeavesNoRecord(t *testing.T) {
 	sandbox(t)
 	repo := addTestRepo(t)
-	testutil.WriteFile(t, filepath.Join(chunkhoundDBDir(repo), rootGuardName), "{not json", 0o644)
+	testutil.WriteFile(t, filepath.Join(filepath.Dir(harness.ChunkhoundDBPath(repo)), harness.RootGuardName), "{not json", 0o644)
 	target := addTarget(repo, "tmp/wt-badtemp")
 	err := addWorktree(&globals{root: repo}, "wt-badtemp", addOptions{temp: true, ttl: "30m", noIndex: true})
 	if err == nil {

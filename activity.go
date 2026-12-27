@@ -7,6 +7,7 @@ import (
 
 	"wtm/internal/agent"
 	"wtm/internal/core"
+	"wtm/internal/harness"
 )
 
 // activity.go — the root-side activity orchestration: the permanent-worktree
@@ -64,7 +65,7 @@ func keepPermanentsOlderThan(wts []core.Worktree, newest, now time.Time, p *prog
 // ride along so the caller can scope them per candidate instead of failing
 // globally.
 func freshWorktreeActivity(path string, now time.Time) (time.Time, []core.UnverifiedSession, error) {
-	idx, unverified, err := indexSessionsStrict(nil)
+	idx, unverified, err := harness.IndexSessionsStrict(nil)
 	if err != nil {
 		return time.Time{}, nil, fmt.Errorf("refresh agent sessions: %w", err)
 	}
@@ -102,7 +103,7 @@ func readWorktreeActivityStrict(path string, idx agent.SessionIndex, now time.Ti
 // collectActivity merges agent sessions, the checkout backlink and Git
 // modification times, clamping any future timestamp to now.
 func collectActivity(path string, idx agent.SessionIndex, now time.Time, strict bool, p *progress) (time.Time, error) {
-	newest, err := sessionLastUsed(path, idx, strict, p)
+	newest, err := harness.SessionLastUsed(path, idx, strict, p)
 	if err != nil {
 		return newest, err
 	}
