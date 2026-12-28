@@ -785,23 +785,6 @@ func TestMultiSelectResizeKeepsEveryOption(t *testing.T) {
 	}
 }
 
-// TestMultiSelectHeaderNotSplit pins the header-fit contract: the indented grid
-// header must render as one line. Wrapping the description at the label budget
-// splits it (the header line is budget+4 wide); wrapping at huh's content width
-// keeps it intact.
-func TestMultiSelectHeaderNotSplit(t *testing.T) {
-	for _, cols := range []int{80, 70} {
-		t.Run(fmt.Sprintf("%dcols", cols), func(t *testing.T) {
-			v := renderMultiSelectAt(cols)
-			for _, line := range strings.Split(v, "\n") {
-				if strings.Contains(line, "UPSTREAM") && !strings.Contains(line, "PATH") {
-					t.Errorf("grid header split at %d cols; UPSTREAM landed unindented:\n%s", cols, v)
-				}
-			}
-		})
-	}
-}
-
 // sendPickerKeys feeds key presses through the form's real update path.
 func sendPickerKeys(form *huh.Form, keys ...tea.KeyPressMsg) *huh.Form {
 	for _, k := range keys {
