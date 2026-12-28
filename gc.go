@@ -345,14 +345,30 @@ func gcPickerField(candidates []core.Worktree, now time.Time, ttl time.Duration,
 	// rebuilds both the description (policy + grid header) and the option
 	// labels; a stale grid would render every row truncated and identical.
 	compose := func(width int) (string, []string) {
-		budget := pickerBudgetFromWidth(width)
+		// No budget reserved for the #id suffix: reserving it drops BRANCH at fencepost widths (44 cols).
+		budget := max(1, pickerBudgetFromWidth(width))
 		header, body, _ := pickerGrid(candidates, columnContext{now: now, ttl: ttl}, budget)
-		return gcPickerDescription(candidates, keepRemote, header), body
+		return gcPickerDescription(candidates, keepRemote, header), indexedPickerLabels(body)
 	}
 	desc, body := compose(width)
 	p := newPickerField(gcPickerTitle(len(candidates)), desc, body, width)
 	p.compose = compose
 	return p
+}
+
+// indexedPickerLabels suffixes each label with its index (no leading space on an empty grid row, so #10 fits the narrowest wrap).
+// huh toggles by option label (Key), so at narrow widths where the grid
+// drops identifying columns, a unique suffix keeps Space scoped to the
+// highlighted row even when labels would otherwise collide.
+func indexedPickerLabels(labels []string) []string {
+	out := make([]string, len(labels))
+	for i, l := range labels {
+		out[i] = fmt.Sprintf("%s #%d", l, i)
+		if l == "" {
+			out[i] = fmt.Sprintf("#%d", i)
+		}
+	}
+	return out
 }
 
 // pickerGrid renders the candidate grid at a width budget. Budgeting the

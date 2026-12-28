@@ -679,13 +679,17 @@ func renderedCandidateRows(v string, n int) int {
 	return count
 }
 
+func hasExactID(v string, id int) bool {
+	return slices.Contains(strings.FieldsFunc(v, func(r rune) bool { return r != '#' && (r < '0' || r > '9') }), fmt.Sprintf("#%d", id))
+}
+
 // renderedCandidateBullets counts the visible option rows in a rendered picker
 // view by their bullet marker. Unlike renderedCandidateRows it works even when
 // the grid drops the identifying columns at very narrow widths.
 func renderedCandidateBullets(v string) int {
 	count := 0
 	for _, line := range strings.Split(v, "\n") {
-		if strings.Contains(line, "•") {
+		if strings.Contains(line, "•") || strings.Contains(line, "✓") {
 			count++
 		}
 	}
@@ -827,6 +831,53 @@ func TestMultiSelectFilterSurvivesAcceptAndResize(t *testing.T) {
 			t.Errorf("ctrl+a selected %v, want [0]", sel)
 		}
 	})
+}
+
+// TestMultiSelectNarrowResizeSelectsOnlyHighlighted pins the always-ID
+// contract: at narrow widths (down to 7 cols, PATH/BRANCH dropped) each row
+// shows its #index, and one Space press toggles only the highlighted candidate.
+func TestMultiSelectNarrowResizeSelectsOnlyHighlighted(t *testing.T) {
+	var sel []int
+	cands := multiSelectFixtureCandidates(12)
+	now := time.Now()
+	for i := range cands { // identical incl. date: only #index distinguishes rows
+		cands[i].Path, cands[i].Branch, cands[i].LastUsed = cands[0].Path, cands[0].Branch, cands[0].LastUsed
+	}
+	f := gcPickerField(cands, now, 0, false, 200)
+	f.Value(&sel)
+	form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+	m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	form = m.(*huh.Form)
+	m, _ = form.Update(tea.WindowSizeMsg{Width: 40, Height: 100})
+	form = m.(*huh.Form)
+	v := form.View()
+	for i := range cands {
+		if !hasExactID(v, i) {
+			t.Errorf("row %d at 40 cols misses #%d:\n%s", i, i, v)
+		}
+	}
+	m, _ = form.Update(tea.WindowSizeMsg{Width: 35, Height: 100})
+	form = m.(*huh.Form)
+	if got := renderedCandidateBullets(form.View()); got != 12 {
+		t.Errorf("35 cols misses rows (%d/12 bullets):\n%s", got, form.View())
+	}
+	sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}))
+	if !slices.Equal(sel, []int{0}) {
+		t.Errorf("Space at 35 cols selected %v, want [0]", sel)
+	}
+	for _, w := range []int{7, 8, 9} { // budget floors at 1, never 0 (unbounded grid clips #index away)
+		m, _ = form.Update(tea.WindowSizeMsg{Width: w, Height: 100})
+		form = m.(*huh.Form)
+		for i := range cands {
+			if v := form.View(); !hasExactID(v, i) {
+				t.Errorf("%d cols misses #%d:\n%s", w, i, v)
+			}
+		}
+	}
+	sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeySpace})) // toggles only #0 back off
+	if len(sel) != 0 {
+		t.Errorf("Space at 9 cols left %v, want [] (only #0 toggled)", sel)
+	}
 }
 
 // TestMultiSelectQueryChipDoesNotClipAtNarrowWidth pins the chip-height
