@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
@@ -844,12 +845,15 @@ type pickerField struct {
 	title string
 	// width is the latest field width applied by WithWidth; it anchors the
 	// sizing that runs when the filter closes.
-	width int
+	width, hcap int
+	// mirror mirrors huh's filter textinput; query/chip derive from it.
+	mirror textinput.Model
 	// query mirrors huh's filter text value (what follows the '/' prompt),
 	// which huh does not expose. A non-empty query after the filter UI closes
 	// means the /query chip line occupies height, and a rebuild must not reset
 	// huh's filteredOptions (which would lose the filtered view).
 	query string
+	chip  bool
 	// compose rebuilds the grid description and option labels for a field
 	// width; nil when no resize-aware rebuild is needed (see WithWidth).
 	compose func(width int) (description string, labels []string)
@@ -876,7 +880,31 @@ func newPickerField(title, header string, labels []string, width int) *pickerFie
 		Width(width).
 		Height(multiSelectHeight(title, header, len(labels), pickerContentWidth(width))).
 		Value(new([]int))
-	return &pickerField{MultiSelect: base, title: title, width: width}
+	return &pickerField{MultiSelect: base, title: title, width: width, mirror: textinput.New()}
+}
+
+func isEscKey(msg tea.Msg) bool { // huh matches plain "esc" only (key.Matches): Alt+Esc must not clear/rebuild state huh kept
+	k, ok := msg.(tea.KeyPressMsg)
+	return ok && k.Code == tea.KeyEsc && k.Mod == 0
+}
+
+func isEmptyNavKey(msg tea.Msg) bool {
+	k, ok := msg.(tea.KeyPressMsg)
+	return ok && (k.Code == tea.KeyDown || k.Mod == tea.ModCtrl && (k.Code == 'n' || k.Code == 'd'))
+}
+
+// safeHovered: huh Hovered panics on cursor<0 — it indexes filteredOptions[cursor] when len>0, so a nav-poisoned empty subset (cursor=-1) crashes; recover as no-hover so rebuilds can proceed.
+func (p *pickerField) safeHovered() (v int, ok bool) {
+	defer func() {
+		if recover() != nil {
+			v, ok = 0, false
+		}
+	}()
+	return p.Hovered()
+}
+func isSetFilterKey(msg tea.Msg) bool {
+	k, ok := msg.(tea.KeyPressMsg)
+	return ok && k.Mod == 0 && (k.Code == tea.KeyEnter || k.Code == tea.KeyEsc) // huh: plain "enter"/"esc" only
 }
 
 // Update forwards the message to the embedded MultiSelect but returns the
@@ -886,71 +914,136 @@ func newPickerField(title, header string, labels []string, width int) *pickerFie
 // width; huh/v2 group.go replaces each field slot with Update's result.
 func (p *pickerField) Update(msg tea.Msg) (huh.Model, tea.Cmd) {
 	wasFiltering := p.GetFiltering()
-	if k, ok := msg.(tea.KeyPressMsg); ok {
-		p.trackQuery(k)
+	if k, ok := msg.(tea.KeyPressMsg); !wasFiltering && p.hcap > 0 && ok && (k.String() == "space" || k.String() == "x") && p.hcap <= p.chromeHeight() {
+		return p, nil // zero rows: never toggle an invisible candidate
 	}
-	_, cmd := p.MultiSelect.Update(msg)
-	if wasFiltering && !p.GetFiltering() && p.compose != nil {
-		// The filter closed. huh's SetFilter keeps the query text, so the
-		// /query chip stays and the filtered view must survive. Rebuilding via
-		// Options() would reset huh's filteredOptions to every option mid-query;
-		// rebuildFiltered re-applies the retained filter afterwards. The chip
-		// line adds one rendered row the group's viewport does not know about
-		// yet, so request a re-measure.
-		desc, labels := p.compose(p.width)
-		content := pickerContentWidth(p.width)
-		p.rebuildFiltered(desc, labels, content)
-		if p.query != "" {
-			p.Height(multiSelectHeight(p.title, desc, len(labels), content) +
-				len(wrapLines("/"+p.query, content)))
-			cmd = tea.Batch(cmd, tea.RequestWindowSize)
+	// Mirror clears where huh clears: ClearFilter, SetFilter on empty subset.
+	clearFilter := !wasFiltering && isEscKey(msg) && p.mirror.Value() != ""
+	hovered, hadFiltered := p.safeHovered() // pre-Esc capture: huh's clear resets the cursor before any rebuild sees it
+	empty := !hadFiltered
+	if wasFiltering && p.compose != nil && p.mirror.Value() != "" { // paste updates huh's filter text but not filteredOptions, so huh emptiness can be stale either way; the mirror against current labels is authoritative
+		_, labels := p.compose(p.width)
+		q := strings.ToLower(p.mirror.Value())
+		empty = !slices.ContainsFunc(labels, func(l string) bool { return strings.Contains(strings.ToLower(l), q) })
+	}
+	setFilterEmpty := wasFiltering && isSetFilterKey(msg) && empty
+	if wasFiltering && empty && isEmptyNavKey(msg) {
+		return p, nil // Down on empty subset sets huh cursor=min(c+1,-1); swallow preserves it for accept.
+	}
+	if wasFiltering {
+		p.mirror.Focus()    // idempotent; mirror is never rendered, blink is moot
+		switch msg.(type) { // runes, editing/cursor keys, pastes land identically
+		case tea.KeyPressMsg, tea.PasteMsg:
+			p.mirror, _ = p.mirror.Update(msg)
 		}
+	}
+	var cmd tea.Cmd
+	if wasFiltering && isSetFilterKey(msg) && !hadFiltered && !empty {
+		p.MultiSelect.Update(tea.KeyPressMsg{Code: tea.KeyF5}) // neutral while filtering: huh recomputes filteredOptions from the intact text, so SetFilter below neither clears it nor leaves the keymap disabled
+	}
+	_, cmd = p.MultiSelect.Update(msg)
+	if setFilterEmpty {
+		p.MultiSelect.Update(tea.KeyPressMsg{Code: tea.KeyEsc}) // post-exit Esc = huh ClearFilter: clears retained text/options a stale pasted subset kept
+	}
+	if clearFilter || setFilterEmpty {
+		p.mirror.SetValue("")
+	}
+	p.query = p.mirror.Value()
+	p.chip = p.query != ""
+	// Filter exit rebuilds synchronously; batch RequestWindowSize so huh
+	// reapplies its cap (rebuild reset height uncapped, may exceed terminal).
+	if p.compose != nil && ((wasFiltering && !p.GetFiltering()) || clearFilter) {
+		desc, labels := p.compose(p.width)
+		if clearFilter {
+			p.rebuild(desc, labels, pickerContentWidth(p.width), hovered, hadFiltered)
+		} else {
+			p.rebuildFiltered(desc, labels, pickerContentWidth(p.width))
+		}
+		cmd = tea.Batch(cmd, tea.RequestWindowSize)
 	}
 	return p, cmd
 }
 
-// rebuildFiltered swaps the description and option labels for a new width while
-// keeping a filtered subset active. huh's Options() resets filteredOptions to
-// every option, so a retained filter is re-applied afterwards by re-entering
-// filtering and letting huh recompute the subset from the current filter text.
+// setHeight sets computed height (+ chip line when retained). width is
+// huh's content width, matching multiSelectHeight.
+func (p *pickerField) setHeight(desc string, options, width int) {
+	h := multiSelectHeight(p.title, desc, options, width)
+	if p.chip && !p.GetFiltering() {
+		h += len(wrapLines("/"+p.query, width))
+	}
+	if p.hcap > 0 { // short-terminal cap: batched keys stay in capped viewport
+		h = min(h, p.hcap)
+	}
+	p.Height(h)
+}
+
+// restoreHover: setHeight, Home, then a single Down scan to target.
+func (p *pickerField) restoreHover(target int, ok bool, labels []string, desc string, width int) bool {
+	p.setHeight(desc, len(labels), width)
+	if p.GetFiltering() { // Home/Down would move huh's filter cursor, desyncing it from mirror
+		return true
+	}
+	p.MultiSelect.Update(tea.KeyPressMsg{Code: tea.KeyHome})
+	for range len(labels) {
+		if h, had := p.safeHovered(); ok && had && h == target {
+			return true
+		}
+		p.MultiSelect.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	return false
+}
+
+// rebuildFiltered: Options() resets filteredOptions to all options, so re-enter filtering to recompute the retained subset from the filter text.
 func (p *pickerField) rebuildFiltered(desc string, labels []string, width int) {
-	p.rebuild(desc, labels, width)
-	if p.query == "" {
+	hovered, had := p.safeHovered()
+	p.rebuild(desc, labels, width, 0, false) // restore once below, after the visible list settles
+	if !p.chip {
+		p.restoreHover(hovered, had, labels, desc, width)
 		return
 	}
 	p.Filtering(true)
 	p.MultiSelect.Update(tea.KeyPressMsg{Code: tea.KeyF5})
 	p.Filtering(false)
+	if !slices.ContainsFunc(labels, func(l string) bool { return strings.Contains(strings.ToLower(l), strings.ToLower(p.query)) }) { // empty subset: clear first so Space never sees an empty list; had=true lands the captured hover via the scan
+		p.MultiSelect.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+		p.mirror.SetValue("")
+		p.chip, p.query, had = false, "", true
+	}
+	p.restoreHover(hovered, had, labels, desc, width)
 }
-
-// trackQuery mirrors huh's filter text value, which huh does not expose. While
-// filtering, huh appends printable text and trims on backspace; Enter/Esc
-// close the filter UI (SetFilter) retaining the value, and Esc outside
-// filtering clears it (ClearFilter). Nav keys and key combos carry an empty
-// Text, so they never append.
-func (p *pickerField) trackQuery(k tea.KeyPressMsg) {
-	if p.GetFiltering() {
-		if k.Code == tea.KeyBackspace {
-			if r := []rune(p.query); len(r) > 0 {
-				p.query = string(r[:len(r)-1])
-			}
-			return
-		}
-		if k.Text != "" {
-			p.query += k.Text
-		}
-		return
+func (p *pickerField) chromeHeight() int { // non-candidate lines (title+description+chip); huh's viewport gets hcap-chrome rows
+	desc := ""
+	if p.compose != nil {
+		desc, _ = p.compose(p.width)
 	}
-	if k.Code == tea.KeyEsc {
-		p.query = ""
+	h := multiSelectHeight(p.title, desc, 0, pickerContentWidth(p.width))
+	if p.chip {
+		h += len(wrapLines("/"+p.query, pickerContentWidth(p.width)))
 	}
+	return h
+}
+func (p *pickerField) WithHeight(h int) huh.Field { // cap, then restore highlighted candidate into capped viewport via Home/Down scan; setHeight reapplies cap synchronously
+	p.hcap = h
+	p.MultiSelect.WithHeight(h)
+	if p.compose != nil {
+		target, ok := p.safeHovered()
+		desc, labels := p.compose(p.width)
+		p.restoreHover(target, ok, labels, desc, pickerContentWidth(p.width))
+	}
+	return p
 }
 
 // WithWidth re-applies the width, the label grid, and the height that fits
 // every option at that width. width is the field width; the content width
 // inside the frame is width - pickerChromeWidth.
 func (p *pickerField) WithWidth(width int) huh.Field {
+	p.hcap = 0 // WindowSizeMsg only: Group.WithHeight re-imposes current-terminal cap later in same Update
 	if width == p.width {
+		// Restore uncapped height: huh may have capped it for a short terminal.
+		if p.compose != nil {
+			desc, labels := p.compose(p.width)
+			p.setHeight(desc, len(labels), pickerContentWidth(p.width))
+		}
 		return p
 	}
 	p.MultiSelect.WithWidth(width)
@@ -963,18 +1056,16 @@ func (p *pickerField) WithWidth(width int) huh.Field {
 	if p.GetFiltering() {
 		// Height only while filtering: applying Options would reset huh's
 		// filteredOptions mid-query, so defer the label rebuild to filter exit.
-		p.Height(multiSelectHeight(p.title, desc, len(labels), content))
+		p.setHeight(desc, len(labels), content)
 		return p
 	}
-	if p.query != "" {
-		// A retained filter is active: rebuilding via Options() would lose the
-		// filtered view; refresh only description and height (chip included).
-		p.Description(desc)
-		p.Height(multiSelectHeight(p.title, desc, len(labels), content) +
-			len(wrapLines("/"+p.query, content)))
+	if p.chip {
+		// Retained filter: rebuild under it; chip height rides rebuild.
+		p.rebuildFiltered(desc, labels, content)
 		return p
 	}
-	p.rebuild(desc, labels, content)
+	hovered, had := p.safeHovered()
+	p.rebuild(desc, labels, content, hovered, had)
 	return p
 }
 
@@ -982,7 +1073,7 @@ func (p *pickerField) WithWidth(width int) huh.Field {
 // preserving the selected candidate ids (options are keyed by candidate index,
 // so selection survives the rebuild). The height is recomputed from the new
 // labels so every candidate stays visible at the new width.
-func (p *pickerField) rebuild(description string, labels []string, width int) {
+func (p *pickerField) rebuild(description string, labels []string, width int, target int, ok bool) {
 	var chosen map[int]bool
 	if vals, ok := p.GetValue().([]int); ok {
 		chosen = make(map[int]bool, len(vals))
@@ -995,7 +1086,8 @@ func (p *pickerField) rebuild(description string, labels []string, width int) {
 		opts[i] = huh.NewOption(l, i).Selected(chosen[i])
 	}
 	p.MultiSelect = p.MultiSelect.Options(opts...).Description(description)
-	p.Height(multiSelectHeight(p.title, description, len(labels), width))
+	p.setHeight(description, len(labels), width)
+	p.restoreHover(target, ok, labels, description, width)
 }
 
 // run drives the field through a form; huh.Run keeps the wrapper in the group,

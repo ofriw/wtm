@@ -678,7 +678,6 @@ func renderedCandidateRows(v string, n int) int {
 	}
 	return count
 }
-
 func hasExactID(v string, id int) bool {
 	return slices.Contains(strings.FieldsFunc(v, func(r rune) bool { return r != '#' && (r < '0' || r > '9') }), fmt.Sprintf("#%d", id))
 }
@@ -765,6 +764,49 @@ func TestMultiSelectResizeWhileFilteringKeepsEveryOption(t *testing.T) {
 	}
 }
 
+// Short resize while filtering must not move huh's filter cursor (Home in
+// restoreHover) away from the mirror: typed text appends, not prepends.
+func TestMultiSelectShortResizeWhileFilteringKeepsCursor(t *testing.T) {
+	form, sel := pickerFormAt200(t, multiSelectFixtureCandidates(4))
+	upd := func(m tea.Msg) { mm, _ := form.Update(m); form = mm.(*huh.Form) }
+	for _, r := range "/wt" {
+		upd(tea.KeyPressMsg(tea.Key{Text: string(r), Code: r}))
+	}
+	upd(tea.WindowSizeMsg{Width: 60, Height: 8})
+	upd(tea.KeyPressMsg(tea.Key{Text: "1", Code: '1'}))
+	if v := ansi.Strip(form.View()); !strings.Contains(v, "/wt1") || strings.Contains(v, "/1wt") {
+		t.Fatalf("filter after short resize lost cursor sync:\n%s", v)
+	}
+	upd(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+	upd(tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}))
+	if !slices.Equal(*sel, []int{0}) {
+		t.Errorf("Space after accepted /wt1 selected %v, want [0]", *sel)
+	}
+}
+
+func TestMultiSelectEscTwiceAfterResizeWhileFiltering(t *testing.T) {
+	form, sel := pickerFormAt200(t, multiSelectFixtureCandidates(4))
+	upd := func(m tea.Msg) { mm, _ := form.Update(m); form = mm.(*huh.Form) }
+	upd(tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}))
+	for _, r := range "wt1" {
+		upd(tea.KeyPressMsg(tea.Key{Text: string(r), Code: r}))
+	}
+	upd(tea.WindowSizeMsg{Width: 60, Height: 100})
+	upd(tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc}))
+	found := slices.ContainsFunc(strings.Split(form.View(), "\n"), func(line string) bool { return strings.Contains(line, "wt1") && hasExactID(line, 0) })
+	if !found {
+		t.Fatalf("first Esc after resize did not render rebuilt wt1 #0 row:\n%s", form.View())
+	}
+	upd(tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc})) // no follow-up WindowSizeMsg
+	if v := form.View(); renderedCandidateRows(v, 4) != 4 {
+		t.Fatalf("two Esc after resize rendered %d/4 wtN rows:\n%s", renderedCandidateRows(v, 4), v)
+	}
+	upd(tea.KeyPressMsg(tea.Key{Code: 'a', Mod: tea.ModCtrl}))
+	if !slices.Equal(*sel, []int{0, 1, 2, 3}) {
+		t.Errorf("ctrl+a after two Esc selected %v, want [0 1 2 3]", *sel)
+	}
+}
+
 // TestMultiSelectResizeKeepsEveryOption pins the resize contract through the
 // real form update path (huh/v2 form.go WindowSizeMsg → GroupWidth → WithWidth
 // → WithHeight). Long shared-prefix paths make the label rebuild observable: a
@@ -831,6 +873,44 @@ func TestMultiSelectFilterSurvivesAcceptAndResize(t *testing.T) {
 			t.Errorf("ctrl+a selected %v, want [0]", sel)
 		}
 	})
+
+	// Accept then shrink: labels must rebuild at the new width under the
+	// retained filter, and clearing the filter must restore one identifiable
+	// row per candidate at that width.
+	t.Run("accept-then-shrink-keeps-filter", func(t *testing.T) {
+		var sel []int
+		f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 200)
+		f.Value(&sel)
+		form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+		m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+		form = m.(*huh.Form)
+		form = sendPickerKeys(form,
+			tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}),
+			tea.KeyPressMsg(tea.Key{Text: "w", Code: 'w'}),
+			tea.KeyPressMsg(tea.Key{Text: "t", Code: 't'}),
+			tea.KeyPressMsg(tea.Key{Text: "1", Code: '1'}),
+			tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}),
+		)
+		m, _ = form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+		form = m.(*huh.Form)
+		m, _ = form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+		form = m.(*huh.Form)
+		v := form.View()
+		if got := renderedCandidateBullets(v); got != 1 || !strings.Contains(v, "wt1") {
+			t.Fatalf("accepted filter after shrink rendered %d bullets (wt1 visible: %v), want 1 with branch:\n%s", got, strings.Contains(v, "wt1"), v)
+		}
+		sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: 'a', Mod: tea.ModCtrl}))
+		if !slices.Equal(sel, []int{0}) {
+			t.Errorf("ctrl+a after shrink selected %v, want [0]", sel)
+		}
+		form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc}))
+		v = form.View()
+		for i := 1; i <= 4; i++ {
+			if !strings.Contains(v, fmt.Sprintf("wt%d", i)) {
+				t.Errorf("clearing filter after shrink lost branch row wt%d:\n%s", i, v)
+			}
+		}
+	})
 }
 
 // TestMultiSelectNarrowResizeSelectsOnlyHighlighted pins the always-ID
@@ -880,6 +960,267 @@ func TestMultiSelectNarrowResizeSelectsOnlyHighlighted(t *testing.T) {
 	}
 }
 
+// TestMultiSelectPastedFilterAccept pins the paste contract: a bracketed
+// paste into the filter must survive acceptance, so ctrl+a selects only the
+// matching candidates.
+func TestMultiSelectPastedFilterAccept(t *testing.T) {
+	var sel []int
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 200)
+	f.Value(&sel)
+	form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+	m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	form = m.(*huh.Form)
+	form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}))
+	m, _ = form.Update(tea.PasteMsg{Content: "wt1"})
+	form = m.(*huh.Form)
+	form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+	m, _ = form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	form = m.(*huh.Form)
+	if got := renderedCandidateBullets(form.View()); got != 1 {
+		t.Fatalf("accepted pasted /wt1 rendered %d bullets, want 1:\n%s", got, form.View())
+	}
+	sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: 'a', Mod: tea.ModCtrl}))
+	if !slices.Equal(sel, []int{0}) {
+		t.Errorf("ctrl+a after pasted filter selected %v, want [0]", sel)
+	}
+}
+
+// TestMultiSelectPastedUnmatchedAccept pins unmatched-pasted-filter acceptance: the /zzz chip must clear and rows must stay visible.
+func TestMultiSelectPastedUnmatchedAccept(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		w, h, min int
+	}{{"200x100", 200, 100, 4}, {"60x6", 60, 6, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			form, _ := pickerFormAt200(t, multiSelectFixtureCandidates(4))
+			upd := func(msg tea.Msg) { m, _ := form.Update(msg); form = m.(*huh.Form) }
+			if tc.w != 200 {
+				upd(tea.WindowSizeMsg{Width: tc.w, Height: tc.h})
+			}
+			upd(tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}))
+			upd(tea.PasteMsg{Content: "zzz"})
+			upd(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+			upd(tea.WindowSizeMsg{Width: tc.w, Height: tc.h})
+			v := form.View()
+			if strings.Contains(v, "/zzz") {
+				t.Errorf("unmatched pasted chip retained:\n%s", v)
+			}
+			if got := renderedCandidateBullets(v); got < tc.min {
+				t.Errorf("%s rendered %d bullets, want >=%d:\n%s", tc.name, got, tc.min, v)
+			}
+		})
+	}
+}
+
+// TestMultiSelectPasteAtMovedCursor: from non-matching /w1, paste 't' between
+// w and 1 yields /wt1; accepting it keeps 1 bullet, Space selects [0], one
+// Enter completes, Esc clears the chip, and a new filter starts clean.
+func TestMultiSelectPasteAtMovedCursor(t *testing.T) {
+	setup := func() (*huh.Form, *[]int) {
+		var sel []int
+		f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 200)
+		f.Value(&sel)
+		form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+		m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+		form = m.(*huh.Form)
+		for _, r := range "/w1" {
+			form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Text: string(r), Code: r}))
+		}
+		form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeyLeft}))
+		m, _ = form.Update(tea.PasteMsg{Content: "t"})
+		form = sendPickerKeys(m.(*huh.Form), tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+		if got := renderedCandidateBullets(form.View()); got != 1 {
+			t.Fatalf("accepted pasted-at-cursor /wt1 rendered %d bullets, want 1:\n%s", got, form.View())
+		}
+		return form, &sel
+	}
+	form, sel := setup()
+	form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}))
+	if !slices.Equal(*sel, []int{0}) {
+		t.Errorf("Space after pasted-at-cursor filter selected %v, want [0]", *sel)
+	}
+	m, cmd := form.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	form = m.(*huh.Form)
+	var queue []tea.Msg
+	if cmd != nil {
+		queue = drainCmd(cmd)
+	}
+	for len(queue) > 0 {
+		var c tea.Cmd
+		m, c = form.Update(queue[0])
+		form, queue = m.(*huh.Form), queue[1:]
+		if c != nil {
+			queue = append(queue, drainCmd(c)...)
+		}
+	}
+	if form.State != huh.StateCompleted {
+		t.Errorf("single Enter after accept left state %v, want StateCompleted", form.State)
+	}
+	form, _ = setup()
+	form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc}))
+	if v := form.View(); renderedCandidateBullets(v) != 4 { // chip text-cleared proven by the clean /wt filter below ("/wt1" also occurs in paths)
+		t.Errorf("Esc after accept kept chip/rows:\n%s", v)
+	}
+	form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}), tea.KeyPressMsg(tea.Key{Text: "w", Code: 'w'}), tea.KeyPressMsg(tea.Key{Text: "t", Code: 't'}))
+	if v := form.View(); strings.Contains(v, "/wtwt1") || !strings.Contains(v, "/wt") {
+		t.Errorf("new filter after Esc rendered:\n%s", v)
+	}
+}
+
+// pickerFormAt200 builds a real Form at 200 cols bound to sel.
+func pickerFormAt200(t *testing.T, cands []core.Worktree) (*huh.Form, *[]int) {
+	t.Helper()
+	var sel []int
+	f := gcPickerField(cands, time.Now(), 0, false, 200)
+	f.Value(&sel)
+	form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+	m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	return m.(*huh.Form), &sel
+}
+
+// TestMultiSelectPathFilterResizeNoPanic pins the empty-result contract: a
+// filter that matched at the old width but matches nothing at the new width
+// must not leave an empty option list behind.
+func TestMultiSelectPathFilterResizeNoPanic(t *testing.T) {
+	var sel []int
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 200)
+	f.Value(&sel)
+	form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+	m, _ := form.Update(tea.WindowSizeMsg{Width: 200, Height: 100})
+	form = m.(*huh.Form)
+	form = sendPickerKeys(form,
+		tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}),
+		tea.KeyPressMsg(tea.Key{Text: "s", Code: 's'}),
+		tea.KeyPressMsg(tea.Key{Text: "b", Code: 'b'}),
+		tea.KeyPressMsg(tea.Key{Text: "x", Code: 'x'}),
+		tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}),
+	)
+	m, _ = form.Update(tea.WindowSizeMsg{Width: 60, Height: 100})
+	form = m.(*huh.Form)
+	form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+	if got := renderedCandidateBullets(form.View()); got != 4 {
+		t.Fatalf("unmatched-after-shrink filter rendered %d bullets, want 4:\n%s", got, form.View())
+	}
+	sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}))
+	if !slices.Equal(sel, []int{0}) {
+		t.Errorf("Space after unmatched filter selected %v, want [0]", sel)
+	}
+}
+
+func TestMultiSelectRebuildKeepsHighlight(t *testing.T) { // Esc-clear/resize keep #1 ([0 1]); End+resize keeps last (#3, or #11 under retained /wt1), so Space toggles exactly the highlighted candidate.
+	base := []tea.KeyPressMsg{{Code: tea.KeySpace}, {Text: "/", Code: '/'}, {Text: "w", Code: 'w'}, {Text: "t", Code: 't'}, {Code: tea.KeyEnter}, {Code: tea.KeyDown}}
+	for _, tr := range []struct {
+		name string
+		msg  tea.Msg
+		n    int
+		prep []tea.KeyPressMsg
+		want []int
+	}{{"esc-clear", tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc}), 4, base, []int{0, 1}}, {"resize-60", tea.WindowSizeMsg{Width: 60, Height: 100}, 4, base, []int{0, 1}}, {"end-resize-60", tea.WindowSizeMsg{Width: 60, Height: 100}, 4, []tea.KeyPressMsg{{Code: tea.KeyEnd}}, []int{3}}, {"end-resize-retained-filter", tea.WindowSizeMsg{Width: 60, Height: 100}, 12, []tea.KeyPressMsg{{Text: "/", Code: '/'}, {Text: "w", Code: 'w'}, {Text: "t", Code: 't'}, {Text: "1", Code: '1'}, {Code: tea.KeyEnter}, {Code: tea.KeyEnd}}, []int{11}}} {
+		t.Run(tr.name, func(t *testing.T) {
+			form, sel := pickerFormAt200(t, multiSelectFixtureCandidates(tr.n))
+			form = sendPickerKeys(form, tr.prep...)
+			m, _ := form.Update(tr.msg)
+			form = sendPickerKeys(m.(*huh.Form), tea.KeyPressMsg{Code: tea.KeySpace})
+			if !slices.Equal(*sel, tr.want) {
+				t.Errorf("Space selected %v, want %v:\n%s", *sel, tr.want, form.View())
+			}
+		})
+	}
+}
+
+func TestMultiSelectClearUnmatchedFilterAfterResizeKeepsCursor(t *testing.T) { // /wt2 hovered #1 unmatched at 35 cols: clear must keep cursor on #1.
+	form, sel := pickerFormAt200(t, multiSelectFixtureCandidates(4))
+	upd := func(m tea.Msg) { mm, _ := form.Update(m); form = mm.(*huh.Form) }
+	form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}), tea.KeyPressMsg(tea.Key{Text: "w", Code: 'w'}), tea.KeyPressMsg(tea.Key{Text: "t", Code: 't'}), tea.KeyPressMsg(tea.Key{Text: "2", Code: '2'}), tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+	upd(tea.WindowSizeMsg{Width: 35, Height: 100})
+	upd(tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}))
+	if !slices.Equal(*sel, []int{1}) {
+		t.Errorf("Space selected %v, want [1]", *sel)
+	}
+}
+
+func TestMultiSelectPartialFilterAfterResizeKeepsRemaining(t *testing.T) { // /needle: #0 PATH-only, #1 BRANCH at 200; at 60 PATH hidden, retained filter must keep [#1].
+	c := multiSelectFixtureCandidates(4)
+	c[0].Path += "/needle"
+	c[1].Branch = "needle1"
+	form, sel := pickerFormAt200(t, c)
+	upd := func(m tea.Msg) { mm, _ := form.Update(m); form = mm.(*huh.Form) }
+	upd(tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}))
+	upd(tea.PasteMsg{Content: "needle"})
+	upd(tea.KeyPressMsg{Code: tea.KeyEnter})
+	upd(tea.WindowSizeMsg{Width: 60, Height: 100})
+	upd(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	if got := renderedCandidateBullets(form.View()); got != 1 || !slices.Equal(*sel, []int{1}) {
+		t.Errorf("partial resize: bullets=%d sel=%v, want 1/[1]:\n%s", got, *sel, form.View())
+	}
+}
+
+// TestMultiSelectHeightResizeRestoresRows pins the height-only resize
+// contract: growing the terminal at unchanged width must restore rows that
+// huh capped while the terminal was short.
+func TestMultiSelectHeightResizeRestoresRows(t *testing.T) {
+	var sel []int
+	f := gcPickerField(multiSelectFixtureCandidates(4), time.Now(), 0, false, 80)
+	f.Value(&sel)
+	form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+	m, _ := form.Update(tea.WindowSizeMsg{Width: 80, Height: 5})
+	form = m.(*huh.Form)
+	m, _ = form.Update(tea.WindowSizeMsg{Width: 80, Height: 100})
+	form = m.(*huh.Form)
+	if got := renderedCandidateRows(form.View(), 4); got != 4 {
+		t.Errorf("height-only growth rendered %d/4 candidate rows:\n%s", got, form.View())
+	}
+}
+
+// TestMultiSelectFilterExitKeepsHeightCap pins the short-terminal cap: at
+// 80x7 huh caps the field; after a filter-exit rebuild, batched Down/Space
+// keys (no follow-up WindowSizeMsg) must only reach rows in the capped view.
+func TestMultiSelectFilterExitKeepsHeightCap(t *testing.T) {
+	run := func(query string, clear bool) {
+		var sel []int
+		f := gcPickerField(multiSelectFixtureCandidates(12), time.Now(), 0, false, 80)
+		f.Value(&sel)
+		form := huh.NewForm(huh.NewGroup(f)).WithShowHelp(false)
+		m, _ := form.Update(tea.WindowSizeMsg{Width: 80, Height: 7})
+		form = m.(*huh.Form)
+		// Batched keys: no WindowSizeMsg after filter exit; safety must not
+		// depend on the async RequestWindowSize re-measure landing first.
+		exit := func(k tea.KeyPressMsg) { form = sendPickerKeys(form, k) }
+		for i := 0; i < 11; i++ {
+			form = sendPickerKeys(form, tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+		if !hasExactID(form.View(), 11) {
+			t.Fatalf("/%s: 11 Downs pre-filter did not reach visible #11:\n%s", query, form.View())
+		}
+		for _, r := range "/" + query {
+			form = sendPickerKeys(form, tea.KeyPressMsg{Text: string(r), Code: r})
+		}
+		exit(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if clear {
+			exit(tea.KeyPressMsg{Code: tea.KeyEsc})
+		}
+		for i := 0; i < 11; i++ {
+			form = sendPickerKeys(form, tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+		view := form.View() // immediately before Space; no WindowSizeMsg since exit
+		hl := ""
+		for _, l := range strings.Split(view, "\n") {
+			if strings.Contains(l, ">") {
+				hl = l
+			}
+		}
+		if !hasExactID(hl, 11) {
+			t.Fatalf("/%s: highlighted row %q is not visible #11:\n%s", query, hl, view)
+		}
+		form = sendPickerKeys(form, tea.KeyPressMsg{Code: tea.KeySpace})
+		if !slices.Equal(sel, []int{11}) {
+			t.Errorf("/%s: Space selected %v, want visible [11]", query, sel)
+		}
+	}
+	run("wt1", true)
+	run("zzz", false)
+}
+
 // TestMultiSelectQueryChipDoesNotClipAtNarrowWidth pins the chip-height
 // contract: closing a filter (Enter or Esc; both retain the query) leaves the
 // /query chip line on screen, and the height must include it or the last
@@ -925,6 +1266,68 @@ func BenchmarkReviewStatusCell(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		for j, h := range headers {
 			render(h, row[j])
+		}
+	}
+}
+func TestMultiSelectAltEscEnterKeepAcceptedFilter(t *testing.T) { // huh matches plain esc/enter only: Alt+Esc after accept must not clear, Alt+Enter while filtering must not accept/setFilterEmpty; plain keys still work.
+	esc := func(mod tea.KeyMod) tea.KeyPressMsg { return tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc, Mod: mod}) }
+	enter := func(mod tea.KeyMod) tea.KeyPressMsg { return tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter, Mod: mod}) }
+	form, sel := pickerFormAt200(t, multiSelectFixtureCandidates(4))
+	form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}))
+	m, _ := form.Update(tea.PasteMsg{Content: "wt1"})
+	form = sendPickerKeys(m.(*huh.Form), enter(tea.ModAlt), enter(0), esc(tea.ModAlt), tea.KeyPressMsg(tea.Key{Code: 'a', Mod: tea.ModCtrl}))
+	if !slices.Equal(*sel, []int{0}) {
+		t.Errorf("Alt+Enter/Alt+Esc + Ctrl+A selected %v, want [0]", *sel)
+	}
+	form = sendPickerKeys(form, esc(0))
+	if got := renderedCandidateBullets(form.View()); got != 4 {
+		t.Errorf("plain Esc rendered %d bullets, want 4 (clear):\n%s", got, form.View())
+	}
+}
+func TestMultiSelectFilteredHiddenAfterResize(t *testing.T) { // f1: accepted /wt1 + End->#11 at 200; shrinking to 60x8 must keep highlighted #11 rendered so immediate Space=[11]; 60x5 renders 0 rows so Space is a no-op.
+	setup := func(h int) (*huh.Form, *[]int) {
+		form, sel := pickerFormAt200(t, multiSelectFixtureCandidates(12))
+		upd := func(m tea.Msg) { mm, _ := form.Update(m); form = mm.(*huh.Form) }
+		for _, r := range "/wt1" {
+			upd(tea.KeyPressMsg(tea.Key{Text: string(r), Code: r}))
+		}
+		form = sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}), tea.KeyPressMsg(tea.Key{Code: tea.KeyEnd}))
+		upd(tea.WindowSizeMsg{Width: 60, Height: h})
+		return form, sel
+	}
+	form, sel := setup(8)
+	if !slices.ContainsFunc(strings.Split(form.View(), "\n"), func(l string) bool { return strings.Contains(l, ">") && hasExactID(l, 11) }) {
+		t.Fatalf("highlighted #11 row hidden after resize to 60x8:\n%s", form.View())
+	}
+	sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}))
+	if !slices.Equal(*sel, []int{11}) {
+		t.Errorf("Space after resize selected %v, want [11]", *sel)
+	}
+	form, sel = setup(5)
+	if got := renderedCandidateBullets(form.View()); got != 0 {
+		t.Fatalf("60x5 rendered %d rows, want 0:\n%s", got, form.View())
+	}
+	sendPickerKeys(form, tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}))
+	if len(*sel) != 0 {
+		t.Errorf("Space with zero visible rows selected %v, want []", *sel)
+	}
+}
+
+func TestPickerEmptyFilterNavNoPanic(t *testing.T) { // rows in order: typed/pasted unmatched "zzz" + Ctrl+D, exit Enter/Esc (4 evidence sequences), then typed Down+Enter control; each ends Space+200x100 resize.
+	for i, seq := range [][]tea.Msg{
+		{tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}), tea.KeyPressMsg(tea.Key{Text: "z", Code: 'z'}), tea.KeyPressMsg(tea.Key{Text: "z", Code: 'z'}), tea.KeyPressMsg(tea.Key{Text: "z", Code: 'z'}), tea.KeyPressMsg(tea.Key{Code: 'd', Mod: tea.ModCtrl}), tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}), tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}), tea.WindowSizeMsg{Width: 200, Height: 100}},
+		{tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}), tea.KeyPressMsg(tea.Key{Text: "z", Code: 'z'}), tea.KeyPressMsg(tea.Key{Text: "z", Code: 'z'}), tea.KeyPressMsg(tea.Key{Text: "z", Code: 'z'}), tea.KeyPressMsg(tea.Key{Code: 'd', Mod: tea.ModCtrl}), tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc}), tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}), tea.WindowSizeMsg{Width: 200, Height: 100}},
+		{tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}), tea.PasteMsg{Content: "zzz"}, tea.KeyPressMsg(tea.Key{Code: 'd', Mod: tea.ModCtrl}), tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}), tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}), tea.WindowSizeMsg{Width: 200, Height: 100}},
+		{tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}), tea.PasteMsg{Content: "zzz"}, tea.KeyPressMsg(tea.Key{Code: 'd', Mod: tea.ModCtrl}), tea.KeyPressMsg(tea.Key{Code: tea.KeyEsc}), tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}), tea.WindowSizeMsg{Width: 200, Height: 100}},
+		{tea.KeyPressMsg(tea.Key{Text: "/", Code: '/'}), tea.KeyPressMsg(tea.Key{Text: "z", Code: 'z'}), tea.KeyPressMsg(tea.Key{Text: "z", Code: 'z'}), tea.KeyPressMsg(tea.Key{Text: "z", Code: 'z'}), tea.KeyPressMsg(tea.Key{Code: tea.KeyDown}), tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}), tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}), tea.WindowSizeMsg{Width: 200, Height: 100}},
+	} {
+		form, sel := pickerFormAt200(t, multiSelectFixtureCandidates(4))
+		upd := func(msg tea.Msg) { m, _ := form.Update(msg); form = m.(*huh.Form) }
+		for _, msg := range seq {
+			upd(msg)
+		}
+		if got := renderedCandidateBullets(form.View()); got != 4 || !slices.Equal(*sel, []int{0}) {
+			t.Fatalf("row %d: recovered %d/4 bullets, Space selected %v, want 4/[0]:\n%s", i, got, *sel, form.View())
 		}
 	}
 }
