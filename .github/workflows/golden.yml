@@ -4,6 +4,9 @@ name: golden-update
 # a PR forces a human to inspect every byte-level diff before it can land.
 on:
   workflow_dispatch:
+  # Weekly: latest-chunkhound upgrades reach goldens as a reviewed PR.
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
 
 permissions:
   contents: read
@@ -56,4 +59,4 @@ jobs:
           git push origin "$branch"
           gh pr create --base "$BASE_REF" --head "$branch" \
             --title "chore: regenerate container goldens" \
-            --body "Automated golden refresh via workflow_dispatch. Inspect every diff before merging."
+            --body "Automated golden refresh. Inspect every diff before merging."
