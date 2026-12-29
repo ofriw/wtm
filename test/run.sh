@@ -86,7 +86,7 @@ if ((BUILD)); then
     [[ -n ${WTM_CACHE_FROM:-} ]] && build+=(--cache-from "$WTM_CACHE_FROM")
     [[ -n ${WTM_CACHE_TO:-} ]] && build+=(--cache-to "$WTM_CACHE_TO")
   fi
-  "${build[@]}" --platform "$PLATFORM" -t "$IMAGE" "$TEST_DIR"
+  "${build[@]}" --build-arg "CHUNKHOUND_BUST=${WTM_CHUNKHOUND_BUST:-}" --platform "$PLATFORM" -t "$IMAGE" "$TEST_DIR"
 fi
 
 if ((${#SCENARIOS[@]} == 0)); then

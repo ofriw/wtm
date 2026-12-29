@@ -4,6 +4,9 @@ name: golden-update
 # a PR forces a human to inspect every byte-level diff before it can land.
 on:
   workflow_dispatch:
+  # Weekly: latest-chunkhound upgrades reach goldens as a reviewed PR.
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
 
 permissions:
   contents: read
@@ -33,7 +36,11 @@ jobs:
         env:
           WTM_CACHE_FROM: type=gha,scope=golden-linux/amd64
           WTM_CACHE_TO: type=gha,mode=max,scope=golden-linux/amd64
-        run: test/run.sh --update
+        run: |
+          # Daily UTC cache-bust: re-resolve latest chunkhound at build, not cache.
+          WTM_CHUNKHOUND_BUST=$(date -u +%F)
+          export WTM_CHUNKHOUND_BUST
+          test/run.sh --update
       - name: Open golden-refresh PR
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,4 +60,4 @@ jobs:
           git push origin "$branch"
           gh pr create --base "$BASE_REF" --head "$branch" \
             --title "chore: regenerate container goldens" \
-            --body "Automated golden refresh via workflow_dispatch. Inspect every diff before merging."
+            --body "Automated golden refresh. Inspect every diff before merging."

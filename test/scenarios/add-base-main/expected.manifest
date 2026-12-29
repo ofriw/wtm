@@ -8,6 +8,7 @@ d	755	-	/SBX/repo-wtbase
 d	755	-	/SBX/repo-wtbase/.chunkhound
 d	755	-	/SBX/repo-wtbase/.chunkhound/db
 f	644	volatile	/SBX/repo-wtbase/.chunkhound/db/chunks.db
+f	644	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	/SBX/repo-wtbase/.chunkhound/db/chunks.db.chunkhound.lock
 f	644	ff6c39cd280e688a64ec2e69a59735ce45cb68619deae09ae15c9435d997d232	/SBX/repo-wtbase/.chunkhound/db/chunks.db.root.json
 f	644	d27a7b27928ac59834eccd9ee7b83920cbc61f07ab0e69bb1b3f9d8ab80a4901	/SBX/repo-wtbase/.git
 f	644	5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03	/SBX/repo-wtbase/README.md

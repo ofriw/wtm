@@ -8,6 +8,7 @@ d	755	-	/SBX/repo-wt-master
 d	755	-	/SBX/repo-wt-master/.chunkhound
 d	755	-	/SBX/repo-wt-master/.chunkhound/db
 f	644	volatile	/SBX/repo-wt-master/.chunkhound/db/chunks.db
+f	644	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	/SBX/repo-wt-master/.chunkhound/db/chunks.db.chunkhound.lock
 f	644	0b15149943942a3acfd0a8e738ffcfc01199b98878cbc1ffe41143f7a8e2f43f	/SBX/repo-wt-master/.chunkhound/db/chunks.db.root.json
 f	644	23517ff2720394597bf4267a243a31af65fd58830ad74885059e13b94150baaf	/SBX/repo-wt-master/.git
 f	644	5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03	/SBX/repo-wt-master/README.md
