@@ -13,6 +13,7 @@ d	755	-	/SBX/repo
 d	755	-	/SBX/repo/.chunkhound
 d	755	-	/SBX/repo/.chunkhound/db
 f	644	volatile	/SBX/repo/.chunkhound/db/chunks.db
+f	644	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	/SBX/repo/.chunkhound/db/chunks.db.chunkhound.lock
 f	644	57ee23d2982265ccb67de3cc017d34d170b3bc3e840e281a77bcba90ed186fc6	/SBX/repo/.chunkhound/db/chunks.db.root.json
 d	755	-	/SBX/repo/.git
 f	644	4a6689419b00b11700c9b6246bcfa8936c8f5e1e824db3a7e57030e2d1c1a684	/SBX/repo/.git/COMMIT_EDITMSG

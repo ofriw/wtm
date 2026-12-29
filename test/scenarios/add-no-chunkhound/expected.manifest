@@ -12,6 +12,7 @@ d	755	-	/SBX/repo-feature-wt-stale/.chunkhound
 f	644	3997678397a7df5e638224cc3bc5aad73babc2e9c6f32feb1c11ab9012627217	/SBX/repo-feature-wt-stale/.chunkhound.json
 d	755	-	/SBX/repo-feature-wt-stale/.chunkhound/db
 f	644	volatile	/SBX/repo-feature-wt-stale/.chunkhound/db/chunks.db
+f	644	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	/SBX/repo-feature-wt-stale/.chunkhound/db/chunks.db.chunkhound.lock
 f	644	88848f359fcf947854e1cb990c1920801637c8b841b99961f347828c0520bd45	/SBX/repo-feature-wt-stale/.chunkhound/db/chunks.db.root.json
 f	644	9dcfe4e1eabf0b6f484344d6f38a84b84f65901a01322ce166723f66628a0ac6	/SBX/repo-feature-wt-stale/.git
 f	644	5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03	/SBX/repo-feature-wt-stale/README.md
@@ -19,6 +20,7 @@ d	755	-	/SBX/repo/.chunkhound
 f	644	3997678397a7df5e638224cc3bc5aad73babc2e9c6f32feb1c11ab9012627217	/SBX/repo/.chunkhound.json
 d	755	-	/SBX/repo/.chunkhound/db
 f	644	volatile	/SBX/repo/.chunkhound/db/chunks.db
+f	644	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	/SBX/repo/.chunkhound/db/chunks.db.chunkhound.lock
 f	644	57ee23d2982265ccb67de3cc017d34d170b3bc3e840e281a77bcba90ed186fc6	/SBX/repo/.chunkhound/db/chunks.db.root.json
 d	755	-	/SBX/repo/.git
 f	644	4a6689419b00b11700c9b6246bcfa8936c8f5e1e824db3a7e57030e2d1c1a684	/SBX/repo/.git/COMMIT_EDITMSG

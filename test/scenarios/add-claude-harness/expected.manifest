@@ -8,6 +8,7 @@ d	755	-	/SBX/repo-wt-claude
 d	755	-	/SBX/repo-wt-claude/.chunkhound
 d	755	-	/SBX/repo-wt-claude/.chunkhound/db
 f	644	volatile	/SBX/repo-wt-claude/.chunkhound/db/chunks.db
+f	644	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	/SBX/repo-wt-claude/.chunkhound/db/chunks.db.chunkhound.lock
 f	644	fb16c5e38eb3e96a69566ba05f4a349555e5b5aa8a742f59f58a304dc42c0cb0	/SBX/repo-wt-claude/.chunkhound/db/chunks.db.root.json
 d	755	-	/SBX/repo-wt-claude/.claude
 f	644	9227d6df0aaa82495b2822098ff50f6be7c3e13167b738a6b86f7ebd55ba92b4	/SBX/repo-wt-claude/.claude/settings.local.json

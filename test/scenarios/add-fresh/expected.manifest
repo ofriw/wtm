@@ -8,6 +8,7 @@ d	755	-	/SBX/repo-wt-fresh
 d	755	-	/SBX/repo-wt-fresh/.chunkhound
 d	755	-	/SBX/repo-wt-fresh/.chunkhound/db
 f	644	volatile	/SBX/repo-wt-fresh/.chunkhound/db/chunks.db
+f	644	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	/SBX/repo-wt-fresh/.chunkhound/db/chunks.db.chunkhound.lock
 f	644	d2269727a53e748ed117ea536ccdf559e4a68f05acf1458ee393a9b8c36a939e	/SBX/repo-wt-fresh/.chunkhound/db/chunks.db.root.json
 f	644	a5e63620ba7944a5e264d9ec9c05724368f56ac78cbd57068444625dad3c6b8b	/SBX/repo-wt-fresh/.git
 f	644	5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03	/SBX/repo-wt-fresh/README.md
