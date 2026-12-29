@@ -38,7 +38,8 @@ jobs:
           WTM_CACHE_TO: type=gha,mode=max,scope=golden-linux/amd64
         run: |
           # Daily UTC cache-bust: re-resolve latest chunkhound at build, not cache.
-          export WTM_CHUNKHOUND_BUST=$(date -u +%F)
+          WTM_CHUNKHOUND_BUST=$(date -u +%F)
+          export WTM_CHUNKHOUND_BUST
           test/run.sh --update
       - name: Open golden-refresh PR
         env:

@@ -127,7 +127,8 @@ jobs:
           WTM_CACHE_TO: type=gha,mode=max,scope=golden-${{ matrix.platform }}
         run: |
           # Daily UTC cache-bust: re-resolve latest chunkhound at build, not cache.
-          export WTM_CHUNKHOUND_BUST=$(date -u +%F)
+          WTM_CHUNKHOUND_BUST=$(date -u +%F)
+          export WTM_CHUNKHOUND_BUST
           test/run.sh --platform "$PLATFORM"
 
   # Tier 4: cross-compile every supported OS/arch with a static, trimmed binary.
