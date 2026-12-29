@@ -33,7 +33,10 @@ jobs:
         env:
           WTM_CACHE_FROM: type=gha,scope=golden-linux/amd64
           WTM_CACHE_TO: type=gha,mode=max,scope=golden-linux/amd64
-        run: test/run.sh --update
+        run: |
+          # Daily UTC cache-bust: re-resolve latest chunkhound at build, not cache.
+          export WTM_CHUNKHOUND_BUST=$(date -u +%F)
+          test/run.sh --update
       - name: Open golden-refresh PR
         env:
           GH_TOKEN: ${{ github.token }}
